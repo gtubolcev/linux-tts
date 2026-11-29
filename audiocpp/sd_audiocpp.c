@@ -83,9 +83,9 @@
 #include "tts-module.h"
 
 /* libaudiocpp phonemizes with espeak-ng, which is one global engine in the
- * process (voice, data, output buffer); our own Kokoro front end uses it too.
- * Every call into the library that can phonemize runs under our lock, or the
- * two collide (SIGSEGV in espeak_TextToPhonemes, 2026-11-24 and -25). */
+ * process (voice, data, output buffer); our own Kokoro front end uses it too,
+ * on the same data directory.  Every call into the library that can phonemize
+ * runs under our lock, or the two collide (SIGSEGV in espeak_TextToPhonemes, 2026-11-24 and -25). */
 #ifdef AUDIOCPP_KOKORO
 #define ESPEAK_BEGIN() espeak_g2p_foreign_begin (!m->kokoro)
 #define ESPEAK_END() espeak_g2p_foreign_end ()
