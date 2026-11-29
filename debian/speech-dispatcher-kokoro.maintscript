@@ -1,0 +1,1 @@
+symlink_to_dir /usr/share/speech-dispatcher-kokoro/espeak-ng-data/voices /usr/lib/x86_64-linux-gnu/espeak-ng-data/voices 0.1.1+git20261129~
