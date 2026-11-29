@@ -206,18 +206,19 @@ if get_option('kokoro').require(onnx_ok and espeak.found() and espeak_prog.found
       command: [find_program('sh'), files('kokoro/vulkan-conf.sh'), '@INPUT@', '@OUTPUT@'],
       install: true, install_dir: conf_dir)
   endif
-  # ru_dict from the espeak-ng master rules, which honour the stress mark
-  # U+0301; the rest of espeak-ng-data is linked to the system's at install
+  # ru-kokoro_dict (voice ru-kokoro) from the espeak-ng master rules, which
+  # honour the stress mark U+0301; the system's ru stays for Piper; the rest of espeak-ng-data is linked to the system's at install
   espeak_data = espeak.get_variable(pkgconfig: 'libdir', default_value: get_option('prefix') / get_option('libdir')) / 'espeak-ng-data'
   espeak_data = get_option('espeak_data') != '' ? get_option('espeak_data') : espeak_data
   kokoro_data = get_option('datadir') / 'speech-dispatcher-kokoro' / 'espeak-ng-data'
   custom_target('ru_dict',
     input: files('kokoro/espeak-ru/ru_rules', 'kokoro/espeak-ru/ru_list', 'kokoro/espeak-ru/ru_emoji'),
-    output: 'ru_dict',
+    output: 'ru-kokoro_dict',
     command: [find_program('kokoro/compile-ru-dict.sh'), espeak_prog, espeak_data,
               meson.current_source_dir() / 'kokoro' / 'espeak-ru', '@OUTPUT@'],
     install: true, install_dir: kokoro_data)
-  meson.add_install_script('kokoro/link-espeak-data.sh', espeak_data, kokoro_data)
+  meson.add_install_script('kokoro/link-espeak-data.sh', espeak_data, kokoro_data,
+    meson.current_source_dir() / 'kokoro' / 'espeak-ru' / 'ru-kokoro.voice')
   # misaki's English dictionaries (kokoro/misaki-lexicon.py) and the tagger's
   # data (kokoro/en-tagger-export.py)
   install_data('kokoro/misaki/us-gold.tsv', 'kokoro/misaki/us-silver.tsv',

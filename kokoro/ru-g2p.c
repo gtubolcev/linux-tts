@@ -118,12 +118,15 @@ seat_acute (const gchar *bare, int vowel_n)
 
 /* ------------------------------------------------------------ espeak */
 
+/* the voice with our stress-aware dictionary, next to the system's "ru" */
+#define RU_VOICE "ru-kokoro"
+
 RuG2p *
 ru_g2p_new (const gchar *dict, const gchar *espeak_path, GError **error)
 {
   RuG2p *g;
 
-  if (!espeak_g2p_init (espeak_path, error) || !espeak_g2p_check_voice ("ru", error))
+  if (!espeak_g2p_init (espeak_path, error) || !espeak_g2p_check_voice (RU_VOICE, error))
     return NULL;
   g = g_new0 (RuG2p, 1);
   if (dict != NULL)
@@ -470,7 +473,7 @@ ru_g2p_phonemize_marked (RuG2p *g, const gchar *marked)
   s = replace_all (s, "»", "”");
   s = replace_all (s, "(", "«");
   s = replace_all (s, ")", "»");
-  ps = espeak_g2p_phonemize ("ru", s);
+  ps = espeak_g2p_phonemize (RU_VOICE, s);
   g_free (s);
   g_strstrip (ps);
   for (guint i = 0; i < G_N_ELEMENTS (e2m); i++)
