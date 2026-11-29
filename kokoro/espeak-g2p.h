@@ -2,9 +2,10 @@
  * espeak-g2p - text to IPA with espeak-ng, as Kokoro's front ends do
  *
  * espeak-ng is one global engine: the calls take a lock and switch its voice
- * when needed.  A program that also loads audio.cpp must run every call into
- * libaudiocpp between espeak_g2p_foreign_begin/end: the library drives the same
- * engine with its own voice, data and lock.
+ * when needed.  A program that also loads audio.cpp runs every call into
+ * libaudiocpp between espeak_g2p_foreign_begin/end (the lock): the library
+ * drives the same engine with its own voice.  Both use one data directory
+ * (voice "ru" with the system's dictionary for Piper, "ru-kokoro" with ours).
  *
  * Copyright (C) 2026 Grigory Tuboltsev
  * SPDX-License-Identifier: GPL-3.0-or-later
@@ -19,9 +20,8 @@
  * first path */
 gboolean espeak_g2p_init (const gchar *path, GError **error);
 /* around a call into code that uses espeak-ng by itself (libaudiocpp): keeps
- * our own calls out meanwhile and forgets the voice we had set.  @uses_espeak:
- * the code really phonemizes with espeak-ng (it then gets the default data,
- * ours come back with our next call) */
+ * our own calls out meanwhile and forgets the voice we had set.  @uses_espeak
+ * is unused (kept for the callers) */
 void espeak_g2p_foreign_begin (gboolean uses_espeak);
 void espeak_g2p_foreign_end (void);
 /* whether espeak-ng has the voice @voice ("ru", "en-us") */
