@@ -741,6 +741,25 @@ audiocpp_load (gpointer model, GError **error)
         }
     }
 #endif
+#ifdef AUDIOCPP_KOKORO
+  gchar *shared_data = NULL;
+  /* libaudiocpp's Piper runs espeak-ng on the same data directory as our
+   * front end (voices ru and ru-kokoro side by side), so neither restarts the
+   * engine for the other */
+  if (strcmp (m->family, "piper_tts") == 0 && cfg_kokoro_data != NULL && *cfg_kokoro_data != '\0')
+    {
+      shared_data = g_build_filename (cfg_kokoro_data, "espeak-ng-data", NULL);
+      if (!g_file_test (shared_data, G_FILE_TEST_IS_DIR))
+        g_clear_pointer (&shared_data, g_free);
+    }
+  if (shared_data != NULL)
+    {
+      if (so == NULL)
+        so = audiocpp_options_create ();
+      audiocpp_options_set (so, "piper_tts.espeak_data_path", shared_data);
+      g_free (shared_data);
+    }
+#endif
   ESPEAK_BEGIN ();
   st = audiocpp_model_load (registry, m->path, &mc, lo, &m->am);
   ESPEAK_END ();

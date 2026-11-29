@@ -35,12 +35,16 @@ install -m755 $HERE/sd_kokoro $W/usr/lib/speech-dispatcher-modules/sd_kokoro
 strip $W/usr/lib/speech-dispatcher-modules/sd_kokoro
 install -m644 $HERE/kokoro.conf $W/etc/speech-dispatcher/modules/kokoro.conf
 echo /etc/speech-dispatcher/modules/kokoro.conf > $W/DEBIAN/conffiles
-# espeak-ng's data with our ru_dict: everything else links to the system's
-install -m644 $RU_DICT $E/ru_dict
+# espeak-ng's data with our ru-kokoro_dict and the voice ru-kokoro: everything
+# else links to the system's (the same as link-espeak-data.sh)
+install -m644 $RU_DICT $E/ru-kokoro_dict
 for f in $SYS/*; do
   b=$(basename $f)
-  [ $b = ru_dict ] || ln -s $f $E/$b
+  [ $b = voices ] || ln -s $f $E/$b
 done
+mkdir $E/voices
+for f in $SYS/voices/*; do ln -s $f $E/voices/$(basename $f); done
+install -m644 $HERE/espeak-ru/ru-kokoro.voice $E/voices/ru-kokoro
 cat > $D/copyright <<X
 Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
 Upstream-Name: sd_kokoro
@@ -54,7 +58,7 @@ Comment: ru-g2p.c is a port of ru_g2p.py of zaakirio/kokoro-ru (Apache-2.0),
  libspeechd_module from speech-dispatcher (LGPL-2.1+); as a whole the module
  is under GPL-3+. The module source is in this directory (*.c.gz, *.h).
 
-Files: usr/share/speech-dispatcher-kokoro/espeak-ng-data/ru_dict
+Files: usr/share/speech-dispatcher-kokoro/espeak-ng-data/ru-kokoro_dict
 Copyright: espeak-ng contributors
 License: GPL-3+
  On Debian systems the full text of the GNU General Public License version 3
