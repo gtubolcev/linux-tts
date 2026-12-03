@@ -1,0 +1,156 @@
+From 40a63ae3319b197e12c100d9adf52c3420a2f954 Mon Sep 17 00:00:00 2001
+From: Grigory Tuboltsev <gtubolcev@gmail.com>
+Date: Thu, 3 Dec 2026 19:11:30 +0100
+Forwarded: not-yet
+Subject: [PATCH] fix(core): keep the 128-wide Conv tile off Intel GPUs unless
+ it takes the wide 1-D route
+
+tuned_tactic() picks a 128-wide Blocked Conv tile when c_out >= 128,
+kdepth >= 256 and the grid reaches WG_FLOOR, a rule measured on an
+RTX 4070. On an HD Graphics 620 (Gen9, Mesa ANV) that kernel took about
+5x the GPU time of the control's 64 tile on Supertonic's vector
+estimator, so synthesis time grew faster than the length of the text
+once the sequence was long enough to select it.
+
+On Intel GPUs the committed tactic now falls back to control_tactic()
+when the 128 tile would not take the wide 1-D route, which stays as it
+is. Tactics from a tuning cache are left alone.
+
+Supertonic 3 (int8) through sherpa-onnx, HD 620, median of 9 runs:
+3.7 s of audio 2.72 -> 2.71 s, 6.9 s 4.62 -> 4.62 s, 14.8 s 20.57 -> 8.42 s.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ crates/onnx-vulkan-core/src/interp.rs       | 36 +++++++++------
+ crates/onnx-vulkan-core/src/shaders/conv.rs | 49 +++++++++++++++++++++
+ 2 files changed, 71 insertions(+), 14 deletions(-)
+
+diff --git a/crates/onnx-vulkan-core/src/interp.rs b/crates/onnx-vulkan-core/src/interp.rs
+index 5223734..da7e308 100644
+--- a/crates/onnx-vulkan-core/src/interp.rs
++++ b/crates/onnx-vulkan-core/src/interp.rs
+@@ -30,7 +30,8 @@ use crate::shaders::conv::{
+     WIDE_1D_TILE as CONV_WIDE_1D_TILE, Wide1dGeometry as ConvWide1dGeometry,
+     generated_source as conv_generated_source, implementation_fingerprint as conv_fingerprint,
+     prefer_blocked as conv_prefer_blocked, split_k as conv_split_k,
+-    tuned_tactic as conv_tuned_tactic, wide_1d_route as conv_wide_1d_route,
++    device_tactic as conv_device_tactic, tuned_tactic as conv_tuned_tactic,
++    wide_1d_route as conv_wide_1d_route,
+ };
+ use crate::shaders::conv_integer::{
+     BINDINGS as CONV_INTEGER_BINDINGS, BLOCKED_TILE_SIZE as CONV_I_BLOCKED_TILE_SIZE,
+@@ -3634,6 +3635,26 @@ fn conv_f32(env: &mut Env, node: &NodeIr) -> Result<()> {
+             env.context().compute_limits(),
+             env.context().compute_limits().max_storage_buffer_bytes,
+         );
++        let wide = ConvWide1dGeometry {
++            spatial: g.out_shape.len() - 2,
++            batch: g.n as usize,
++            group: g.group as usize,
++            stride: g.sh as usize,
++            c_in: g.c_in as usize,
++            c_out: g.c_out as usize,
++            taps: g.kh as usize,
++            dil: g.dh as usize,
++            pad: g.phb as usize,
++            l_in: g.h_in as usize,
++            l_out: g.h_out as usize,
++        };
++        let committed = conv_device_tactic(
++            ctx.vendor_id,
++            committed,
++            wide,
++            limits,
++            (g.group as usize, pixels as usize, g.c_out as usize, kdepth),
++        );
+         let selected = env
+             .cache()
+             .tuning()
+@@ -3653,19 +3674,6 @@ fn conv_f32(env: &mut Env, node: &NodeIr) -> Result<()> {
+         let split = tactic.split();
+         push.extend_from_slice(&split.to_le_bytes());
+         let bias: &GpuBuffer = unsafe { &*bias };
+-        let wide = ConvWide1dGeometry {
+-            spatial: g.out_shape.len() - 2,
+-            batch: g.n as usize,
+-            group: g.group as usize,
+-            stride: g.sh as usize,
+-            c_in: g.c_in as usize,
+-            c_out: g.c_out as usize,
+-            taps: g.kh as usize,
+-            dil: g.dh as usize,
+-            pad: g.phb as usize,
+-            l_in: g.h_in as usize,
+-            l_out: g.h_out as usize,
+-        };
+         if conv_wide_1d_route(tactic, wide, limits) {
+             conv_wide_1d(
+                 ctx,
+diff --git a/crates/onnx-vulkan-core/src/shaders/conv.rs b/crates/onnx-vulkan-core/src/shaders/conv.rs
+index ba11dbb..303cf88 100644
+--- a/crates/onnx-vulkan-core/src/shaders/conv.rs
++++ b/crates/onnx-vulkan-core/src/shaders/conv.rs
+@@ -1104,6 +1104,37 @@ pub fn tuned_tactic(group: usize, pixels: usize, c_out: usize, kdepth: usize) ->
+     control
+ }
+ 
++/// PCI vendor id of Intel GPUs.
++pub const INTEL_VENDOR_ID: u32 = 0x8086;
++
++/// The committed tactic for the device it runs on. On Intel GPUs a 128-wide
++/// [`Tactic::Blocked`] that does not take the [`wide_1d_route`] is replaced by
++/// the control tactic: on an HD Graphics 620 (Gen9, Mesa ANV) the Conv of
++/// Supertonic's vector estimator took about 5× the GPU time with the 128 tile
++/// as with the control's 64 tile, once the sequence was long enough for
++/// [`tuned_tactic`] to pick it, so synthesis time grew faster than the length
++/// of the text. The 128 tile rule was measured on an RTX 4070; other Intel
++/// GPUs have not been measured. Tactics from a tuning cache are not affected.
++pub fn device_tactic(
++    vendor_id: u32,
++    committed: Tactic,
++    wide: Wide1dGeometry,
++    limits: TacticLimits,
++    (group, pixels, c_out, kdepth): (usize, usize, usize, usize),
++) -> Tactic {
++    let blocked_128 = matches!(
++        committed,
++        Tactic::Blocked {
++            output_tile: 128,
++            ..
++        }
++    );
++    if vendor_id == INTEL_VENDOR_ID && blocked_128 && !wide_1d_route(committed, wide, limits) {
++        return control_tactic(group, pixels, c_out, kdepth);
++    }
++    committed
++}
++
+ /// Sums the `split` partial images and applies the bias.
+ pub const SPLIT_REDUCE: &str = r#"
+ @group(0) @binding(0) var<storage, read> partials: array<f32>;
+@@ -2034,4 +2065,22 @@ mod tests {
+         };
+         assert!(super::wide_1d_route(WIDE, g, exact));
+     }
++
++    #[test]
++    fn intel_gpus_keep_the_128_tile_only_on_the_wide_1d_route() {
++        let limits = representative_limits();
++        let wide = piper_resblock();
++        let blocked = super::Wide1dGeometry {
++            spatial: 2,
++            ..wide
++        };
++        let shape = (1, wide.l_out, wide.c_out, wide.c_in * wide.taps);
++        let control = control_tactic(shape.0, shape.1, shape.2, shape.3);
++        assert_ne!(control, WIDE);
++        let intel = super::INTEL_VENDOR_ID;
++        assert_eq!(super::device_tactic(intel, WIDE, blocked, limits, shape), control);
++        assert_eq!(super::device_tactic(intel, WIDE, wide, limits, shape), WIDE);
++        assert_eq!(super::device_tactic(0x10de, WIDE, blocked, limits, shape), WIDE);
++        assert_eq!(super::device_tactic(intel, control, blocked, limits, shape), control);
++    }
+ }
+-- 
+2.53.0
+

@@ -1,3 +1,11 @@
+onnxruntime-ep-vulkan (0.0.1~git8625ef9-3) noble; urgency=medium
+
+  * Keep the 128-wide Conv tile off Intel GPUs unless it takes the wide
+    1-D route: on an HD Graphics 620 Supertonic took 20.6 s for 14.8 s of
+    audio instead of 8.4 s, and shorter texts are unchanged.
+
+ -- Grigory Tuboltsev <gtubolcev@gmail.com>  Thu, 03 Dec 2026 19:15:00 +0100
+
 onnxruntime-ep-vulkan (0.0.1~git8625ef9-2) noble; urgency=medium
 
   * Count the implicit inputs of Loop/If in the fusion graph: ONNX Runtime
