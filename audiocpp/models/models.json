@@ -547,6 +547,902 @@
     "pocket-en.ini": "audiocpp.ini"
    },
    "note": "Kyutai's Pocket TTS (English) as GGUF (q8_0) from the audio.cpp project, unchanged, with 19 of Kyutai's voice embeddings under free licences."
+  },
+  {
+   "id": "pocket-fr",
+   "label": "Pocket TTS (French)",
+   "model": "pocket",
+   "languages": [
+    "fr"
+   ],
+   "homepage": "https://huggingface.co/kyutai/pocket-tts",
+   "licence": {
+    "spdx": "CC-BY-4.0",
+    "summary": "CC BY 4.0 (attribution). The voices are CC BY 4.0 (VCTK, Alba MacKenna) or CC0 (Voice-Zero, voice donations); the non-commercial voices of Kyutai's set (cosette, jean) are left out. Kyutai asks for no voice impersonation or cloning without consent.",
+    "url": "https://huggingface.co/kyutai/pocket-tts/blob/64d365c78d353ddeadadf12dd2a2baaeeb7ae602/README.md"
+   },
+   "disk": 254998663,
+   "downloads": [
+    {
+     "url": "https://huggingface.co/audio-cpp/audio.cpp-gguf/resolve/d10b30545a7488e023baf7e34833c26a431734d7/PocketTTS-GGUF/french/pocket-tts-french-q8_0.gguf",
+     "to": "pocket-tts-french-q8_0.gguf",
+     "size": 128117408,
+     "sha256": "ae7e6d536c20245d216a7ec9404124cf67f913380bf41a6380c55d6ca9dbaef5",
+     "keep": true
+    },
+    {
+     "url": "https://huggingface.co/audio-cpp/audio.cpp-gguf/resolve/d10b30545a7488e023baf7e34833c26a431734d7/PocketTTS-GGUF/french/embeddings/alba.safetensors",
+     "to": "embeddings/alba.safetensors",
+     "size": 6244152,
+     "sha256": "4c80b1438668290542068bbc9515abd2c267f4cc86764c6633fcde395d1b2681",
+     "keep": "embeddings/alba.safetensors"
+    },
+    {
+     "url": "https://huggingface.co/audio-cpp/audio.cpp-gguf/resolve/d10b30545a7488e023baf7e34833c26a431734d7/PocketTTS-GGUF/french/embeddings/anna.safetensors",
+     "to": "embeddings/anna.safetensors",
+     "size": 7620408,
+     "sha256": "7a7fae31e4b0e16102cb2514f96189cdb57c8403f5f7aba2b37aa942e2d03488",
+     "keep": "embeddings/anna.safetensors"
+    },
+    {
+     "url": "https://huggingface.co/audio-cpp/audio.cpp-gguf/resolve/d10b30545a7488e023baf7e34833c26a431734d7/PocketTTS-GGUF/french/embeddings/azelma.safetensors",
+     "to": "embeddings/azelma.safetensors",
+     "size": 7178040,
+     "sha256": "d5f6e1176878323101cecf7595c3a8fd998048a0a5eefb864dbfcc0e453065f8",
+     "keep": "embeddings/azelma.safetensors"
+    },
+    {
+     "url": "https://huggingface.co/audio-cpp/audio.cpp-gguf/resolve/d10b30545a7488e023baf7e34833c26a431734d7/PocketTTS-GGUF/french/embeddings/charles.safetensors",
+     "to": "embeddings/charles.safetensors",
+     "size": 6195000,
+     "sha256": "956942f32745023f512ca99a45514648c8bbf4a4edc5bb5fdcb7c1a5dd5fbf97",
+     "keep": "embeddings/charles.safetensors"
+    },
+    {
+     "url": "https://huggingface.co/audio-cpp/audio.cpp-gguf/resolve/d10b30545a7488e023baf7e34833c26a431734d7/PocketTTS-GGUF/french/embeddings/eponine.safetensors",
+     "to": "embeddings/eponine.safetensors",
+     "size": 6932280,
+     "sha256": "8e216220a7e8a69f7aa01ec85db2e63a445f9af6b907c43640a53a1889e6125b",
+     "keep": "embeddings/eponine.safetensors"
+    },
+    {
+     "url": "https://huggingface.co/audio-cpp/audio.cpp-gguf/resolve/d10b30545a7488e023baf7e34833c26a431734d7/PocketTTS-GGUF/french/embeddings/eve.safetensors",
+     "to": "embeddings/eve.safetensors",
+     "size": 6145848,
+     "sha256": "b642a43b786fb60571656814cc66f9c24f8a457ea9f727903ea97d647d5ceedb",
+     "keep": "embeddings/eve.safetensors"
+    },
+    {
+     "url": "https://huggingface.co/audio-cpp/audio.cpp-gguf/resolve/d10b30545a7488e023baf7e34833c26a431734d7/PocketTTS-GGUF/french/embeddings/fantine.safetensors",
+     "to": "embeddings/fantine.safetensors",
+     "size": 6440760,
+     "sha256": "2ebba7baef8586851c589226e58414b21386a20dbac4c45746cd4317e51ff57b",
+     "keep": "embeddings/fantine.safetensors"
+    },
+    {
+     "url": "https://huggingface.co/audio-cpp/audio.cpp-gguf/resolve/d10b30545a7488e023baf7e34833c26a431734d7/PocketTTS-GGUF/french/embeddings/george.safetensors",
+     "to": "embeddings/george.safetensors",
+     "size": 5900088,
+     "sha256": "b7513caf686418ec303dfd87dc6ddbcc020df9bf5964cb4afcd0b72b602afa6f",
+     "keep": "embeddings/george.safetensors"
+    },
+    {
+     "url": "https://huggingface.co/audio-cpp/audio.cpp-gguf/resolve/d10b30545a7488e023baf7e34833c26a431734d7/PocketTTS-GGUF/french/embeddings/jane.safetensors",
+     "to": "embeddings/jane.safetensors",
+     "size": 7325496,
+     "sha256": "1482685d8a1a22a7294df650f61293bab353445710e26a60ae057cbf4ad85221",
+     "keep": "embeddings/jane.safetensors"
+    },
+    {
+     "url": "https://huggingface.co/audio-cpp/audio.cpp-gguf/resolve/d10b30545a7488e023baf7e34833c26a431734d7/PocketTTS-GGUF/french/embeddings/mary.safetensors",
+     "to": "embeddings/mary.safetensors",
+     "size": 5949240,
+     "sha256": "8d5d4f03bce7660da0ea81d96f8a0ea0913685b21fbbbd7bba714242822368dc",
+     "keep": "embeddings/mary.safetensors"
+    },
+    {
+     "url": "https://huggingface.co/audio-cpp/audio.cpp-gguf/resolve/d10b30545a7488e023baf7e34833c26a431734d7/PocketTTS-GGUF/french/embeddings/michael.safetensors",
+     "to": "embeddings/michael.safetensors",
+     "size": 7128888,
+     "sha256": "7dc7c44c71e514fcec8203a310676c410b3a68280dd52f6d60c424d51a8b638a",
+     "keep": "embeddings/michael.safetensors"
+    },
+    {
+     "url": "https://huggingface.co/audio-cpp/audio.cpp-gguf/resolve/d10b30545a7488e023baf7e34833c26a431734d7/PocketTTS-GGUF/french/embeddings/paul.safetensors",
+     "to": "embeddings/paul.safetensors",
+     "size": 6833976,
+     "sha256": "85d2f623d5de93dbc33b56f7cbdb90bfaf100c1a7a0958848326223bc7cda5ed",
+     "keep": "embeddings/paul.safetensors"
+    },
+    {
+     "url": "https://huggingface.co/audio-cpp/audio.cpp-gguf/resolve/d10b30545a7488e023baf7e34833c26a431734d7/PocketTTS-GGUF/french/embeddings/vera.safetensors",
+     "to": "embeddings/vera.safetensors",
+     "size": 6686520,
+     "sha256": "dca0db2aa7d5e63dab39a1826f7a4833b6852057eebb1ce21f4cd0945dce9870",
+     "keep": "embeddings/vera.safetensors"
+    },
+    {
+     "url": "https://huggingface.co/audio-cpp/audio.cpp-gguf/resolve/d10b30545a7488e023baf7e34833c26a431734d7/PocketTTS-GGUF/french/embeddings/javert.safetensors",
+     "to": "embeddings/javert.safetensors",
+     "size": 6145848,
+     "sha256": "de53da3263a749289bfed884faab4aba87541133828af506412f88becd3adbc1",
+     "keep": "embeddings/javert.safetensors"
+    },
+    {
+     "url": "https://huggingface.co/audio-cpp/audio.cpp-gguf/resolve/d10b30545a7488e023baf7e34833c26a431734d7/PocketTTS-GGUF/french/embeddings/marius.safetensors",
+     "to": "embeddings/marius.safetensors",
+     "size": 6244152,
+     "sha256": "f2b741148f2bc01f617e0aedfc5767f477b150b36f98490fa49f8ed0a39556fd",
+     "keep": "embeddings/marius.safetensors"
+    },
+    {
+     "url": "https://huggingface.co/audio-cpp/audio.cpp-gguf/resolve/d10b30545a7488e023baf7e34833c26a431734d7/PocketTTS-GGUF/french/embeddings/bill_boerst.safetensors",
+     "to": "embeddings/bill_boerst.safetensors",
+     "size": 6539064,
+     "sha256": "acf6b6911e12f9e46b35971cdefb5d2a63b9308834a06477b2cc22ec4003ee61",
+     "keep": "embeddings/bill_boerst.safetensors"
+    },
+    {
+     "url": "https://huggingface.co/audio-cpp/audio.cpp-gguf/resolve/d10b30545a7488e023baf7e34833c26a431734d7/PocketTTS-GGUF/french/embeddings/caro_davy.safetensors",
+     "to": "embeddings/caro_davy.safetensors",
+     "size": 5064504,
+     "sha256": "40db2cb5e47bb98f151d7a3591ae269fd437682c08e4762a231009ac516bb66d",
+     "keep": "embeddings/caro_davy.safetensors"
+    },
+    {
+     "url": "https://huggingface.co/audio-cpp/audio.cpp-gguf/resolve/d10b30545a7488e023baf7e34833c26a431734d7/PocketTTS-GGUF/french/embeddings/peter_yearsley.safetensors",
+     "to": "embeddings/peter_yearsley.safetensors",
+     "size": 3639088,
+     "sha256": "ecd54a21b65e9d94964756421b0b2d2742be3075409aeb52806da2ea15b90880",
+     "keep": "embeddings/peter_yearsley.safetensors"
+    },
+    {
+     "url": "https://huggingface.co/audio-cpp/audio.cpp-gguf/resolve/d10b30545a7488e023baf7e34833c26a431734d7/PocketTTS-GGUF/french/embeddings/stuart_bell.safetensors",
+     "to": "embeddings/stuart_bell.safetensors",
+     "size": 5064504,
+     "sha256": "7d5442a128569a5e81e20e1e43866a7773b989438ee2e0f7e2f0a7904672944d",
+     "keep": "embeddings/stuart_bell.safetensors"
+    },
+    {
+     "url": "https://huggingface.co/audio-cpp/audio.cpp-gguf/resolve/d10b30545a7488e023baf7e34833c26a431734d7/PocketTTS-GGUF/french/embeddings/estelle.safetensors",
+     "to": "embeddings/estelle.safetensors",
+     "size": 7571256,
+     "sha256": "d9efd55657f74ba9483caec23f9fd1d155e121b058feef86af3760d54ea8aa15",
+     "keep": "embeddings/estelle.safetensors"
+    },
+    {
+     "url": "https://huggingface.co/kyutai/pocket-tts/resolve/64d365c78d353ddeadadf12dd2a2baaeeb7ae602/README.md",
+     "to": "README.md",
+     "size": 26699,
+     "sha256": "c01f4a60dca73aa844473181096618fe9b3bf6a148986c8c368190ba03627054",
+     "keep": true
+    },
+    {
+     "url": "https://huggingface.co/kyutai/tts-voices/resolve/323332d33f997de8394f24a193e1a76df720e01a/README.md",
+     "to": "VOICES-LICENCES.md",
+     "size": 5444,
+     "sha256": "47c610f38e0e0bfb4b353a2afa84a5277b748b1b808d5f77fb8ef74fb836689b",
+     "keep": true
+    }
+   ],
+   "copy": {
+    "pocket-fr.ini": "audiocpp.ini"
+   },
+   "note": "Kyutai's Pocket TTS (French) as GGUF (q8_0) from the audio.cpp project, unchanged, with 20 of Kyutai's voice embeddings under free licences (the English-speaking ones read French with their timbre)."
+  },
+  {
+   "id": "pocket-de",
+   "label": "Pocket TTS (German)",
+   "model": "pocket",
+   "languages": [
+    "de"
+   ],
+   "homepage": "https://huggingface.co/kyutai/pocket-tts",
+   "licence": {
+    "spdx": "CC-BY-4.0",
+    "summary": "CC BY 4.0 (attribution). The voices are CC BY 4.0 (VCTK, Alba MacKenna) or CC0 (Voice-Zero, voice donations); the non-commercial voices of Kyutai's set (cosette, jean) are left out. Kyutai asks for no voice impersonation or cloning without consent.",
+    "url": "https://huggingface.co/kyutai/pocket-tts/blob/64d365c78d353ddeadadf12dd2a2baaeeb7ae602/README.md"
+   },
+   "disk": 250264079,
+   "downloads": [
+    {
+     "url": "https://huggingface.co/audio-cpp/audio.cpp-gguf/resolve/d10b30545a7488e023baf7e34833c26a431734d7/PocketTTS-GGUF/german/pocket-tts-german-q8_0.gguf",
+     "to": "pocket-tts-german-q8_0.gguf",
+     "size": 127868448,
+     "sha256": "d99a966c42026dbe119863ad8a8c96ddd3c8d2e800dfe2ab75a0caa579293268",
+     "keep": true
+    },
+    {
+     "url": "https://huggingface.co/audio-cpp/audio.cpp-gguf/resolve/d10b30545a7488e023baf7e34833c26a431734d7/PocketTTS-GGUF/german/embeddings/alba.safetensors",
+     "to": "embeddings/alba.safetensors",
+     "size": 6194424,
+     "sha256": "b5a1933388634f63f0f709d3139f64d3c78281160d4a3bf6ea3bd1abc3ba94b6",
+     "keep": "embeddings/alba.safetensors"
+    },
+    {
+     "url": "https://huggingface.co/audio-cpp/audio.cpp-gguf/resolve/d10b30545a7488e023baf7e34833c26a431734d7/PocketTTS-GGUF/german/embeddings/anna.safetensors",
+     "to": "embeddings/anna.safetensors",
+     "size": 7816440,
+     "sha256": "6aa8e46421e4a8a602976918ed407fde55e7603b313acbe2e4432905b8bee7bc",
+     "keep": "embeddings/anna.safetensors"
+    },
+    {
+     "url": "https://huggingface.co/audio-cpp/audio.cpp-gguf/resolve/d10b30545a7488e023baf7e34833c26a431734d7/PocketTTS-GGUF/german/embeddings/azelma.safetensors",
+     "to": "embeddings/azelma.safetensors",
+     "size": 7963896,
+     "sha256": "e8fab25e856720159754ecda80a8791d6da09f70cdda32be2eda887e0ff1dcf6",
+     "keep": "embeddings/azelma.safetensors"
+    },
+    {
+     "url": "https://huggingface.co/audio-cpp/audio.cpp-gguf/resolve/d10b30545a7488e023baf7e34833c26a431734d7/PocketTTS-GGUF/german/embeddings/charles.safetensors",
+     "to": "embeddings/charles.safetensors",
+     "size": 6194424,
+     "sha256": "c8bbc4a0e46cd0f16df2aaed7dfe811a0ca2d93799837ca4200851db906530b4",
+     "keep": "embeddings/charles.safetensors"
+    },
+    {
+     "url": "https://huggingface.co/audio-cpp/audio.cpp-gguf/resolve/d10b30545a7488e023baf7e34833c26a431734d7/PocketTTS-GGUF/german/embeddings/eponine.safetensors",
+     "to": "embeddings/eponine.safetensors",
+     "size": 6931704,
+     "sha256": "111350eaf68881da45a08239541b445481756365ac03308234a863f070334f33",
+     "keep": "embeddings/eponine.safetensors"
+    },
+    {
+     "url": "https://huggingface.co/audio-cpp/audio.cpp-gguf/resolve/d10b30545a7488e023baf7e34833c26a431734d7/PocketTTS-GGUF/german/embeddings/eve.safetensors",
+     "to": "embeddings/eve.safetensors",
+     "size": 6538488,
+     "sha256": "223f60a58a28236b27ca361e01f182fb919e72f0e3dceffb3bf18f006a0d0097",
+     "keep": "embeddings/eve.safetensors"
+    },
+    {
+     "url": "https://huggingface.co/audio-cpp/audio.cpp-gguf/resolve/d10b30545a7488e023baf7e34833c26a431734d7/PocketTTS-GGUF/german/embeddings/fantine.safetensors",
+     "to": "embeddings/fantine.safetensors",
+     "size": 6538488,
+     "sha256": "f0c2c0d22f5835c8cf8698cc7cb6ab93778229163eb1c55c86fe7e4ec512501a",
+     "keep": "embeddings/fantine.safetensors"
+    },
+    {
+     "url": "https://huggingface.co/audio-cpp/audio.cpp-gguf/resolve/d10b30545a7488e023baf7e34833c26a431734d7/PocketTTS-GGUF/german/embeddings/george.safetensors",
+     "to": "embeddings/george.safetensors",
+     "size": 6243576,
+     "sha256": "bb0ecc9d5524fe64102f44c190be74d2dbee33bcf51f44dbb16e9b6b046496e1",
+     "keep": "embeddings/george.safetensors"
+    },
+    {
+     "url": "https://huggingface.co/audio-cpp/audio.cpp-gguf/resolve/d10b30545a7488e023baf7e34833c26a431734d7/PocketTTS-GGUF/german/embeddings/jane.safetensors",
+     "to": "embeddings/jane.safetensors",
+     "size": 7374072,
+     "sha256": "4572c0d06ce058ecb4f54d5059dcb872b3084d0cef95958faaf73bd4e1ccaf28",
+     "keep": "embeddings/jane.safetensors"
+    },
+    {
+     "url": "https://huggingface.co/audio-cpp/audio.cpp-gguf/resolve/d10b30545a7488e023baf7e34833c26a431734d7/PocketTTS-GGUF/german/embeddings/mary.safetensors",
+     "to": "embeddings/mary.safetensors",
+     "size": 6194424,
+     "sha256": "476f100e38206c5dff2cb22d582857241b7b718376f65d0ac69b9b0ea9dc1ebb",
+     "keep": "embeddings/mary.safetensors"
+    },
+    {
+     "url": "https://huggingface.co/audio-cpp/audio.cpp-gguf/resolve/d10b30545a7488e023baf7e34833c26a431734d7/PocketTTS-GGUF/german/embeddings/michael.safetensors",
+     "to": "embeddings/michael.safetensors",
+     "size": 7275768,
+     "sha256": "6a491e111f277fab05bc05696691d621fd0847ae3b3be9271beb64453970d0f2",
+     "keep": "embeddings/michael.safetensors"
+    },
+    {
+     "url": "https://huggingface.co/audio-cpp/audio.cpp-gguf/resolve/d10b30545a7488e023baf7e34833c26a431734d7/PocketTTS-GGUF/german/embeddings/paul.safetensors",
+     "to": "embeddings/paul.safetensors",
+     "size": 6980856,
+     "sha256": "3f74b464af87e9f8ee59895d806d6a2a05b5e7c345491d03177a92bc66a0eede",
+     "keep": "embeddings/paul.safetensors"
+    },
+    {
+     "url": "https://huggingface.co/audio-cpp/audio.cpp-gguf/resolve/d10b30545a7488e023baf7e34833c26a431734d7/PocketTTS-GGUF/german/embeddings/vera.safetensors",
+     "to": "embeddings/vera.safetensors",
+     "size": 6735096,
+     "sha256": "53727005ebf05cac548aa372e26f93ca89b883210b904b58449c247a4f5444d1",
+     "keep": "embeddings/vera.safetensors"
+    },
+    {
+     "url": "https://huggingface.co/audio-cpp/audio.cpp-gguf/resolve/d10b30545a7488e023baf7e34833c26a431734d7/PocketTTS-GGUF/german/embeddings/javert.safetensors",
+     "to": "embeddings/javert.safetensors",
+     "size": 6194424,
+     "sha256": "71eed75d77eb0c3f902ef0900401530c06983aa100ea4cdbec036ad607778a16",
+     "keep": "embeddings/javert.safetensors"
+    },
+    {
+     "url": "https://huggingface.co/audio-cpp/audio.cpp-gguf/resolve/d10b30545a7488e023baf7e34833c26a431734d7/PocketTTS-GGUF/german/embeddings/marius.safetensors",
+     "to": "embeddings/marius.safetensors",
+     "size": 6194424,
+     "sha256": "7f74e9727ee0ad2698113e07b75e24519c7a180f9ba3b033bd54bc1ef18c5d0f",
+     "keep": "embeddings/marius.safetensors"
+    },
+    {
+     "url": "https://huggingface.co/audio-cpp/audio.cpp-gguf/resolve/d10b30545a7488e023baf7e34833c26a431734d7/PocketTTS-GGUF/german/embeddings/bill_boerst.safetensors",
+     "to": "embeddings/bill_boerst.safetensors",
+     "size": 6735096,
+     "sha256": "b95ed4aab6539920466ed8b8ed1e4f3f21899079345d6f415f48b44faf0e18d3",
+     "keep": "embeddings/bill_boerst.safetensors"
+    },
+    {
+     "url": "https://huggingface.co/audio-cpp/audio.cpp-gguf/resolve/d10b30545a7488e023baf7e34833c26a431734d7/PocketTTS-GGUF/german/embeddings/caro_davy.safetensors",
+     "to": "embeddings/caro_davy.safetensors",
+     "size": 5260536,
+     "sha256": "caada25a417c0cbdf48a78ae4b00480e1dcd9d7487f41dcd569376e71b9cf245",
+     "keep": "embeddings/caro_davy.safetensors"
+    },
+    {
+     "url": "https://huggingface.co/audio-cpp/audio.cpp-gguf/resolve/d10b30545a7488e023baf7e34833c26a431734d7/PocketTTS-GGUF/german/embeddings/peter_yearsley.safetensors",
+     "to": "embeddings/peter_yearsley.safetensors",
+     "size": 3736816,
+     "sha256": "1cc888975274ecb60968e5c6ffd653f9bc3e9fe5b2527f71df52b1a7b3efba09",
+     "keep": "embeddings/peter_yearsley.safetensors"
+    },
+    {
+     "url": "https://huggingface.co/audio-cpp/audio.cpp-gguf/resolve/d10b30545a7488e023baf7e34833c26a431734d7/PocketTTS-GGUF/german/embeddings/stuart_bell.safetensors",
+     "to": "embeddings/stuart_bell.safetensors",
+     "size": 5260536,
+     "sha256": "08d8f183ef1d300acad1b6018d102e862b90d4df64bc79c77e619b99f7a172ce",
+     "keep": "embeddings/stuart_bell.safetensors"
+    },
+    {
+     "url": "https://huggingface.co/kyutai/pocket-tts/resolve/64d365c78d353ddeadadf12dd2a2baaeeb7ae602/README.md",
+     "to": "README.md",
+     "size": 26699,
+     "sha256": "c01f4a60dca73aa844473181096618fe9b3bf6a148986c8c368190ba03627054",
+     "keep": true
+    },
+    {
+     "url": "https://huggingface.co/kyutai/tts-voices/resolve/323332d33f997de8394f24a193e1a76df720e01a/README.md",
+     "to": "VOICES-LICENCES.md",
+     "size": 5444,
+     "sha256": "47c610f38e0e0bfb4b353a2afa84a5277b748b1b808d5f77fb8ef74fb836689b",
+     "keep": true
+    }
+   ],
+   "copy": {
+    "pocket-de.ini": "audiocpp.ini"
+   },
+   "note": "Kyutai's Pocket TTS (German) as GGUF (q8_0) from the audio.cpp project, unchanged, with 19 of Kyutai's voice embeddings under free licences (the English-speaking ones read German with their timbre)."
+  },
+  {
+   "id": "pocket-it",
+   "label": "Pocket TTS (Italian)",
+   "model": "pocket",
+   "languages": [
+    "it"
+   ],
+   "homepage": "https://huggingface.co/kyutai/pocket-tts",
+   "licence": {
+    "spdx": "CC-BY-4.0",
+    "summary": "CC BY 4.0 (attribution). The voices are CC BY 4.0 (VCTK, Alba MacKenna) or CC0 (Voice-Zero, voice donations); the non-commercial voices of Kyutai's set (cosette, jean) are left out. Kyutai asks for no voice impersonation or cloning without consent.",
+    "url": "https://huggingface.co/kyutai/pocket-tts/blob/64d365c78d353ddeadadf12dd2a2baaeeb7ae602/README.md"
+   },
+   "disk": 254885887,
+   "downloads": [
+    {
+     "url": "https://huggingface.co/audio-cpp/audio.cpp-gguf/resolve/d10b30545a7488e023baf7e34833c26a431734d7/PocketTTS-GGUF/italian/pocket-tts-italian-q8_0.gguf",
+     "to": "pocket-tts-italian-q8_0.gguf",
+     "size": 127868704,
+     "sha256": "aa25eb6c0d73fa90a26c07ed5453f44c321ff483b33e96e5c3693b6f76ef9149",
+     "keep": true
+    },
+    {
+     "url": "https://huggingface.co/audio-cpp/audio.cpp-gguf/resolve/d10b30545a7488e023baf7e34833c26a431734d7/PocketTTS-GGUF/italian/embeddings/alba.safetensors",
+     "to": "embeddings/alba.safetensors",
+     "size": 6194424,
+     "sha256": "7d2bd2e5df41e5ede229857bcc2b56d41856725465260c330ba847e8a945442c",
+     "keep": "embeddings/alba.safetensors"
+    },
+    {
+     "url": "https://huggingface.co/audio-cpp/audio.cpp-gguf/resolve/d10b30545a7488e023baf7e34833c26a431734d7/PocketTTS-GGUF/italian/embeddings/anna.safetensors",
+     "to": "embeddings/anna.safetensors",
+     "size": 7816440,
+     "sha256": "2d1bb064780b6b3c4a77a336c51335fde6dd07b506ccf329d2d0872ad6327c5f",
+     "keep": "embeddings/anna.safetensors"
+    },
+    {
+     "url": "https://huggingface.co/audio-cpp/audio.cpp-gguf/resolve/d10b30545a7488e023baf7e34833c26a431734d7/PocketTTS-GGUF/italian/embeddings/azelma.safetensors",
+     "to": "embeddings/azelma.safetensors",
+     "size": 7963896,
+     "sha256": "bbd40c3dd7d74434e5d274ab87a1e00ea1c06216a3242eec783a7b6c882cf3ba",
+     "keep": "embeddings/azelma.safetensors"
+    },
+    {
+     "url": "https://huggingface.co/audio-cpp/audio.cpp-gguf/resolve/d10b30545a7488e023baf7e34833c26a431734d7/PocketTTS-GGUF/italian/embeddings/charles.safetensors",
+     "to": "embeddings/charles.safetensors",
+     "size": 6194424,
+     "sha256": "1e4b6dafd17e0bb4489590f821f7083b598bd0dbe6d93bcabc8b72bb383881d5",
+     "keep": "embeddings/charles.safetensors"
+    },
+    {
+     "url": "https://huggingface.co/audio-cpp/audio.cpp-gguf/resolve/d10b30545a7488e023baf7e34833c26a431734d7/PocketTTS-GGUF/italian/embeddings/eponine.safetensors",
+     "to": "embeddings/eponine.safetensors",
+     "size": 6931704,
+     "sha256": "31259726243a19758b6ba2d6dfa80bae3db70eedd96a183f5ce05d496eff4cdb",
+     "keep": "embeddings/eponine.safetensors"
+    },
+    {
+     "url": "https://huggingface.co/audio-cpp/audio.cpp-gguf/resolve/d10b30545a7488e023baf7e34833c26a431734d7/PocketTTS-GGUF/italian/embeddings/eve.safetensors",
+     "to": "embeddings/eve.safetensors",
+     "size": 6538488,
+     "sha256": "6bd49ded51178b6a388bfad57360d4f3b795f89fa7155923efbd968405f01c9f",
+     "keep": "embeddings/eve.safetensors"
+    },
+    {
+     "url": "https://huggingface.co/audio-cpp/audio.cpp-gguf/resolve/d10b30545a7488e023baf7e34833c26a431734d7/PocketTTS-GGUF/italian/embeddings/fantine.safetensors",
+     "to": "embeddings/fantine.safetensors",
+     "size": 6538488,
+     "sha256": "88a60059c7bed630cb77de4787b473da747e20140dfb93a4ade353c176bae7f1",
+     "keep": "embeddings/fantine.safetensors"
+    },
+    {
+     "url": "https://huggingface.co/audio-cpp/audio.cpp-gguf/resolve/d10b30545a7488e023baf7e34833c26a431734d7/PocketTTS-GGUF/italian/embeddings/george.safetensors",
+     "to": "embeddings/george.safetensors",
+     "size": 6243576,
+     "sha256": "c54fd34b252255f61f007fda923d8cb33b3f960b4806335ace0a74c2227a878d",
+     "keep": "embeddings/george.safetensors"
+    },
+    {
+     "url": "https://huggingface.co/audio-cpp/audio.cpp-gguf/resolve/d10b30545a7488e023baf7e34833c26a431734d7/PocketTTS-GGUF/italian/embeddings/jane.safetensors",
+     "to": "embeddings/jane.safetensors",
+     "size": 7374072,
+     "sha256": "56bcf13e73c2143ab431e59be4d4b67ef0cb086ce63626f290a5edcbd1c3fa7f",
+     "keep": "embeddings/jane.safetensors"
+    },
+    {
+     "url": "https://huggingface.co/audio-cpp/audio.cpp-gguf/resolve/d10b30545a7488e023baf7e34833c26a431734d7/PocketTTS-GGUF/italian/embeddings/mary.safetensors",
+     "to": "embeddings/mary.safetensors",
+     "size": 6194424,
+     "sha256": "8cb071cafd9f2490094715ab3dc7c84a5f10b9c0539ab30526a1cce0416696b4",
+     "keep": "embeddings/mary.safetensors"
+    },
+    {
+     "url": "https://huggingface.co/audio-cpp/audio.cpp-gguf/resolve/d10b30545a7488e023baf7e34833c26a431734d7/PocketTTS-GGUF/italian/embeddings/michael.safetensors",
+     "to": "embeddings/michael.safetensors",
+     "size": 7275768,
+     "sha256": "3a52c4eb205affd8da5b8d8d2e384328b258f6652f2ad170311bb28f5cdab714",
+     "keep": "embeddings/michael.safetensors"
+    },
+    {
+     "url": "https://huggingface.co/audio-cpp/audio.cpp-gguf/resolve/d10b30545a7488e023baf7e34833c26a431734d7/PocketTTS-GGUF/italian/embeddings/paul.safetensors",
+     "to": "embeddings/paul.safetensors",
+     "size": 6980856,
+     "sha256": "c0a1913b9bf224d61d15562c3f1ff778e6ecfb77432c998ce785b3c04a19d9a0",
+     "keep": "embeddings/paul.safetensors"
+    },
+    {
+     "url": "https://huggingface.co/audio-cpp/audio.cpp-gguf/resolve/d10b30545a7488e023baf7e34833c26a431734d7/PocketTTS-GGUF/italian/embeddings/vera.safetensors",
+     "to": "embeddings/vera.safetensors",
+     "size": 6735096,
+     "sha256": "e5e506fda84961dba96295915a9957c4e0c3db00a49f946cd9ec3f7a546a4583",
+     "keep": "embeddings/vera.safetensors"
+    },
+    {
+     "url": "https://huggingface.co/audio-cpp/audio.cpp-gguf/resolve/d10b30545a7488e023baf7e34833c26a431734d7/PocketTTS-GGUF/italian/embeddings/javert.safetensors",
+     "to": "embeddings/javert.safetensors",
+     "size": 6194424,
+     "sha256": "a4f0b3ca1da9b276b0304f67f83342147afd28e823f7dd9775b62cc1c588bba5",
+     "keep": "embeddings/javert.safetensors"
+    },
+    {
+     "url": "https://huggingface.co/audio-cpp/audio.cpp-gguf/resolve/d10b30545a7488e023baf7e34833c26a431734d7/PocketTTS-GGUF/italian/embeddings/marius.safetensors",
+     "to": "embeddings/marius.safetensors",
+     "size": 6194424,
+     "sha256": "ed70813d5f48d0b37ab671051fc2226588aec0922bf589f8a2f99fb4db6f199f",
+     "keep": "embeddings/marius.safetensors"
+    },
+    {
+     "url": "https://huggingface.co/audio-cpp/audio.cpp-gguf/resolve/d10b30545a7488e023baf7e34833c26a431734d7/PocketTTS-GGUF/italian/embeddings/bill_boerst.safetensors",
+     "to": "embeddings/bill_boerst.safetensors",
+     "size": 6735096,
+     "sha256": "fb5fc864bf42564a1362df9e37cc169b2570b40a0c7fc11a024b9009a89f5bc2",
+     "keep": "embeddings/bill_boerst.safetensors"
+    },
+    {
+     "url": "https://huggingface.co/audio-cpp/audio.cpp-gguf/resolve/d10b30545a7488e023baf7e34833c26a431734d7/PocketTTS-GGUF/italian/embeddings/caro_davy.safetensors",
+     "to": "embeddings/caro_davy.safetensors",
+     "size": 5260536,
+     "sha256": "f13fb23a7c105ddeb5908483d6261ded35a2d8b053b97a77af6baf7a6ba4b78a",
+     "keep": "embeddings/caro_davy.safetensors"
+    },
+    {
+     "url": "https://huggingface.co/audio-cpp/audio.cpp-gguf/resolve/d10b30545a7488e023baf7e34833c26a431734d7/PocketTTS-GGUF/italian/embeddings/peter_yearsley.safetensors",
+     "to": "embeddings/peter_yearsley.safetensors",
+     "size": 3736816,
+     "sha256": "74cabecedcaa39bafc75d4b8ccf9435c0bd6da0eeb5417d68bc68fb91c406a81",
+     "keep": "embeddings/peter_yearsley.safetensors"
+    },
+    {
+     "url": "https://huggingface.co/audio-cpp/audio.cpp-gguf/resolve/d10b30545a7488e023baf7e34833c26a431734d7/PocketTTS-GGUF/italian/embeddings/stuart_bell.safetensors",
+     "to": "embeddings/stuart_bell.safetensors",
+     "size": 5260536,
+     "sha256": "c1438f5e99714fb10ccb1eae17bc00191b076ad753fb85d140575c396e5c1e2e",
+     "keep": "embeddings/stuart_bell.safetensors"
+    },
+    {
+     "url": "https://huggingface.co/audio-cpp/audio.cpp-gguf/resolve/d10b30545a7488e023baf7e34833c26a431734d7/PocketTTS-GGUF/italian/embeddings/giovanni.safetensors",
+     "to": "embeddings/giovanni.safetensors",
+     "size": 4621552,
+     "sha256": "e2b47d9d63ad18cfb2e98591b714a0464456a739b1b4316b6427fcf9d5ea671f",
+     "keep": "embeddings/giovanni.safetensors"
+    },
+    {
+     "url": "https://huggingface.co/kyutai/pocket-tts/resolve/64d365c78d353ddeadadf12dd2a2baaeeb7ae602/README.md",
+     "to": "README.md",
+     "size": 26699,
+     "sha256": "c01f4a60dca73aa844473181096618fe9b3bf6a148986c8c368190ba03627054",
+     "keep": true
+    },
+    {
+     "url": "https://huggingface.co/kyutai/tts-voices/resolve/323332d33f997de8394f24a193e1a76df720e01a/README.md",
+     "to": "VOICES-LICENCES.md",
+     "size": 5444,
+     "sha256": "47c610f38e0e0bfb4b353a2afa84a5277b748b1b808d5f77fb8ef74fb836689b",
+     "keep": true
+    }
+   ],
+   "copy": {
+    "pocket-it.ini": "audiocpp.ini"
+   },
+   "note": "Kyutai's Pocket TTS (Italian) as GGUF (q8_0) from the audio.cpp project, unchanged, with 20 of Kyutai's voice embeddings under free licences (the English-speaking ones read Italian with their timbre)."
+  },
+  {
+   "id": "pocket-es",
+   "label": "Pocket TTS (Spanish)",
+   "model": "pocket",
+   "languages": [
+    "es"
+   ],
+   "homepage": "https://huggingface.co/kyutai/pocket-tts",
+   "licence": {
+    "spdx": "CC-BY-4.0",
+    "summary": "CC BY 4.0 (attribution). The voices are CC BY 4.0 (VCTK, Alba MacKenna) or CC0 (Voice-Zero, voice donations); the non-commercial voices of Kyutai's set (cosette, jean) are left out. Kyutai asks for no voice impersonation or cloning without consent.",
+    "url": "https://huggingface.co/kyutai/pocket-tts/blob/64d365c78d353ddeadadf12dd2a2baaeeb7ae602/README.md"
+   },
+   "disk": 256213799,
+   "downloads": [
+    {
+     "url": "https://huggingface.co/audio-cpp/audio.cpp-gguf/resolve/d10b30545a7488e023baf7e34833c26a431734d7/PocketTTS-GGUF/spanish/pocket-tts-spanish-q8_0.gguf",
+     "to": "pocket-tts-spanish-q8_0.gguf",
+     "size": 127869504,
+     "sha256": "d2645064c191d0b9b8daf6d24d2b8a310d89f694c9b3523c1258bc9455adcaff",
+     "keep": true
+    },
+    {
+     "url": "https://huggingface.co/audio-cpp/audio.cpp-gguf/resolve/d10b30545a7488e023baf7e34833c26a431734d7/PocketTTS-GGUF/spanish/embeddings/alba.safetensors",
+     "to": "embeddings/alba.safetensors",
+     "size": 6194424,
+     "sha256": "694be334ed6dda508b125e22a6ae480036d1c99923cccd92a643a348867f3235",
+     "keep": "embeddings/alba.safetensors"
+    },
+    {
+     "url": "https://huggingface.co/audio-cpp/audio.cpp-gguf/resolve/d10b30545a7488e023baf7e34833c26a431734d7/PocketTTS-GGUF/spanish/embeddings/anna.safetensors",
+     "to": "embeddings/anna.safetensors",
+     "size": 7816440,
+     "sha256": "fe964cdad79e8c2c0d2ca30bc9dc8479c6f38b45b77512975a6e272109367337",
+     "keep": "embeddings/anna.safetensors"
+    },
+    {
+     "url": "https://huggingface.co/audio-cpp/audio.cpp-gguf/resolve/d10b30545a7488e023baf7e34833c26a431734d7/PocketTTS-GGUF/spanish/embeddings/azelma.safetensors",
+     "to": "embeddings/azelma.safetensors",
+     "size": 7963896,
+     "sha256": "7fe8e3e2bf5258c73c765f5553478b95386e760ccecbb46fe24c2632b5fd7458",
+     "keep": "embeddings/azelma.safetensors"
+    },
+    {
+     "url": "https://huggingface.co/audio-cpp/audio.cpp-gguf/resolve/d10b30545a7488e023baf7e34833c26a431734d7/PocketTTS-GGUF/spanish/embeddings/charles.safetensors",
+     "to": "embeddings/charles.safetensors",
+     "size": 6194424,
+     "sha256": "d620942926b0a30dcf002212221c89bb4f3b8b9b9bd2cc7d034c5e1c792a675f",
+     "keep": "embeddings/charles.safetensors"
+    },
+    {
+     "url": "https://huggingface.co/audio-cpp/audio.cpp-gguf/resolve/d10b30545a7488e023baf7e34833c26a431734d7/PocketTTS-GGUF/spanish/embeddings/eponine.safetensors",
+     "to": "embeddings/eponine.safetensors",
+     "size": 6931704,
+     "sha256": "06e688d7b179125afc56009a0f9d263768daa2c9ac3a0c7d07d70e411c01d5a7",
+     "keep": "embeddings/eponine.safetensors"
+    },
+    {
+     "url": "https://huggingface.co/audio-cpp/audio.cpp-gguf/resolve/d10b30545a7488e023baf7e34833c26a431734d7/PocketTTS-GGUF/spanish/embeddings/eve.safetensors",
+     "to": "embeddings/eve.safetensors",
+     "size": 6538488,
+     "sha256": "3fdb6a2ddd06f339b015ec90aea2ea004c260fe463c9526e020249b307096a41",
+     "keep": "embeddings/eve.safetensors"
+    },
+    {
+     "url": "https://huggingface.co/audio-cpp/audio.cpp-gguf/resolve/d10b30545a7488e023baf7e34833c26a431734d7/PocketTTS-GGUF/spanish/embeddings/fantine.safetensors",
+     "to": "embeddings/fantine.safetensors",
+     "size": 6538488,
+     "sha256": "7941dd5a2666afc6db9dadfcd27ee0255df89b50227cbd9628a3c0f280ff6f91",
+     "keep": "embeddings/fantine.safetensors"
+    },
+    {
+     "url": "https://huggingface.co/audio-cpp/audio.cpp-gguf/resolve/d10b30545a7488e023baf7e34833c26a431734d7/PocketTTS-GGUF/spanish/embeddings/george.safetensors",
+     "to": "embeddings/george.safetensors",
+     "size": 6243576,
+     "sha256": "da140d63300c46c31b49ec26402a0b4efed5d773da8310cf4ccca115853cdc87",
+     "keep": "embeddings/george.safetensors"
+    },
+    {
+     "url": "https://huggingface.co/audio-cpp/audio.cpp-gguf/resolve/d10b30545a7488e023baf7e34833c26a431734d7/PocketTTS-GGUF/spanish/embeddings/jane.safetensors",
+     "to": "embeddings/jane.safetensors",
+     "size": 7374072,
+     "sha256": "1bf9bfe3172412c44d0c7227e49eeb40b060f6833e2f6f365f0bbcde757afd09",
+     "keep": "embeddings/jane.safetensors"
+    },
+    {
+     "url": "https://huggingface.co/audio-cpp/audio.cpp-gguf/resolve/d10b30545a7488e023baf7e34833c26a431734d7/PocketTTS-GGUF/spanish/embeddings/mary.safetensors",
+     "to": "embeddings/mary.safetensors",
+     "size": 6194424,
+     "sha256": "9a2ccf97785a059592b3e56c6277ec1091b997e38452c69dd3f0e10ba1096603",
+     "keep": "embeddings/mary.safetensors"
+    },
+    {
+     "url": "https://huggingface.co/audio-cpp/audio.cpp-gguf/resolve/d10b30545a7488e023baf7e34833c26a431734d7/PocketTTS-GGUF/spanish/embeddings/michael.safetensors",
+     "to": "embeddings/michael.safetensors",
+     "size": 7275768,
+     "sha256": "ca3dfdaff6a2bf70ef9b2ab69bc66dce6d16fb06d4d7473be92610d3e43e9e15",
+     "keep": "embeddings/michael.safetensors"
+    },
+    {
+     "url": "https://huggingface.co/audio-cpp/audio.cpp-gguf/resolve/d10b30545a7488e023baf7e34833c26a431734d7/PocketTTS-GGUF/spanish/embeddings/paul.safetensors",
+     "to": "embeddings/paul.safetensors",
+     "size": 6980856,
+     "sha256": "fcd677f0459352f7cdf62d7a1424a663bd49fc8921fb2b8e346ef9b45c92dd04",
+     "keep": "embeddings/paul.safetensors"
+    },
+    {
+     "url": "https://huggingface.co/audio-cpp/audio.cpp-gguf/resolve/d10b30545a7488e023baf7e34833c26a431734d7/PocketTTS-GGUF/spanish/embeddings/vera.safetensors",
+     "to": "embeddings/vera.safetensors",
+     "size": 6735096,
+     "sha256": "65787d133a1a55bc26ce50bb9cc0a992e8343b3ab006e27c2e755239512cd727",
+     "keep": "embeddings/vera.safetensors"
+    },
+    {
+     "url": "https://huggingface.co/audio-cpp/audio.cpp-gguf/resolve/d10b30545a7488e023baf7e34833c26a431734d7/PocketTTS-GGUF/spanish/embeddings/javert.safetensors",
+     "to": "embeddings/javert.safetensors",
+     "size": 6194424,
+     "sha256": "8a1d914ade79e8e470de3bd0725ad8bce62081976e352929d9d958a8773eba56",
+     "keep": "embeddings/javert.safetensors"
+    },
+    {
+     "url": "https://huggingface.co/audio-cpp/audio.cpp-gguf/resolve/d10b30545a7488e023baf7e34833c26a431734d7/PocketTTS-GGUF/spanish/embeddings/marius.safetensors",
+     "to": "embeddings/marius.safetensors",
+     "size": 6194424,
+     "sha256": "56490a863e39b33fd1ab9c9e1fdaa87127f7b73cf73f259dc308c40015abb9f9",
+     "keep": "embeddings/marius.safetensors"
+    },
+    {
+     "url": "https://huggingface.co/audio-cpp/audio.cpp-gguf/resolve/d10b30545a7488e023baf7e34833c26a431734d7/PocketTTS-GGUF/spanish/embeddings/bill_boerst.safetensors",
+     "to": "embeddings/bill_boerst.safetensors",
+     "size": 6735096,
+     "sha256": "5b95f21e267bd88357fbb4fe3cba173d9e4ba39ade8f386bb004a293ab5b470f",
+     "keep": "embeddings/bill_boerst.safetensors"
+    },
+    {
+     "url": "https://huggingface.co/audio-cpp/audio.cpp-gguf/resolve/d10b30545a7488e023baf7e34833c26a431734d7/PocketTTS-GGUF/spanish/embeddings/caro_davy.safetensors",
+     "to": "embeddings/caro_davy.safetensors",
+     "size": 5260536,
+     "sha256": "d07fb793439eca0e2d650e5c8b49f21b829351ca76e9525f9ab39c136ceaf079",
+     "keep": "embeddings/caro_davy.safetensors"
+    },
+    {
+     "url": "https://huggingface.co/audio-cpp/audio.cpp-gguf/resolve/d10b30545a7488e023baf7e34833c26a431734d7/PocketTTS-GGUF/spanish/embeddings/peter_yearsley.safetensors",
+     "to": "embeddings/peter_yearsley.safetensors",
+     "size": 3736816,
+     "sha256": "088277ee6dbb17f00ac3519dd41c0c7dd5b977b4b946f173f6122f513d1921a7",
+     "keep": "embeddings/peter_yearsley.safetensors"
+    },
+    {
+     "url": "https://huggingface.co/audio-cpp/audio.cpp-gguf/resolve/d10b30545a7488e023baf7e34833c26a431734d7/PocketTTS-GGUF/spanish/embeddings/stuart_bell.safetensors",
+     "to": "embeddings/stuart_bell.safetensors",
+     "size": 5260536,
+     "sha256": "3182401767b42c6c6cf42c08047c939a903c9fb8895633e0b71bca65c6b476b0",
+     "keep": "embeddings/stuart_bell.safetensors"
+    },
+    {
+     "url": "https://huggingface.co/audio-cpp/audio.cpp-gguf/resolve/d10b30545a7488e023baf7e34833c26a431734d7/PocketTTS-GGUF/spanish/embeddings/lola.safetensors",
+     "to": "embeddings/lola.safetensors",
+     "size": 5948664,
+     "sha256": "5ec51484cea179be24582c3d3326398c5175a6d4ed7e1f2eb3491f8933e5a243",
+     "keep": "embeddings/lola.safetensors"
+    },
+    {
+     "url": "https://huggingface.co/kyutai/pocket-tts/resolve/64d365c78d353ddeadadf12dd2a2baaeeb7ae602/README.md",
+     "to": "README.md",
+     "size": 26699,
+     "sha256": "c01f4a60dca73aa844473181096618fe9b3bf6a148986c8c368190ba03627054",
+     "keep": true
+    },
+    {
+     "url": "https://huggingface.co/kyutai/tts-voices/resolve/323332d33f997de8394f24a193e1a76df720e01a/README.md",
+     "to": "VOICES-LICENCES.md",
+     "size": 5444,
+     "sha256": "47c610f38e0e0bfb4b353a2afa84a5277b748b1b808d5f77fb8ef74fb836689b",
+     "keep": true
+    }
+   ],
+   "copy": {
+    "pocket-es.ini": "audiocpp.ini"
+   },
+   "note": "Kyutai's Pocket TTS (Spanish) as GGUF (q8_0) from the audio.cpp project, unchanged, with 20 of Kyutai's voice embeddings under free licences (the English-speaking ones read Spanish with their timbre)."
+  },
+  {
+   "id": "pocket-pt",
+   "label": "Pocket TTS (Portuguese)",
+   "model": "pocket",
+   "languages": [
+    "pt"
+   ],
+   "homepage": "https://huggingface.co/kyutai/pocket-tts",
+   "licence": {
+    "spdx": "CC-BY-4.0",
+    "summary": "CC BY 4.0 (attribution). The voices are CC BY 4.0 (VCTK, Alba MacKenna) or CC0 (Voice-Zero, voice donations); the non-commercial voices of Kyutai's set (cosette, jean) are left out. Kyutai asks for no voice impersonation or cloning without consent.",
+    "url": "https://huggingface.co/kyutai/pocket-tts/blob/64d365c78d353ddeadadf12dd2a2baaeeb7ae602/README.md"
+   },
+   "disk": 250265263,
+   "downloads": [
+    {
+     "url": "https://huggingface.co/audio-cpp/audio.cpp-gguf/resolve/d10b30545a7488e023baf7e34833c26a431734d7/PocketTTS-GGUF/portuguese/pocket-tts-portuguese-q8_0.gguf",
+     "to": "pocket-tts-portuguese-q8_0.gguf",
+     "size": 127869632,
+     "sha256": "e6e76fde1770586b11fab5a7d4fa07006d911098718991e242ca6006bd0513cd",
+     "keep": true
+    },
+    {
+     "url": "https://huggingface.co/audio-cpp/audio.cpp-gguf/resolve/d10b30545a7488e023baf7e34833c26a431734d7/PocketTTS-GGUF/portuguese/embeddings/alba.safetensors",
+     "to": "embeddings/alba.safetensors",
+     "size": 6194424,
+     "sha256": "855b277ffa0e1f1600acacdb72f4e8609af7db7bbb5236dd904d1472c27541d2",
+     "keep": "embeddings/alba.safetensors"
+    },
+    {
+     "url": "https://huggingface.co/audio-cpp/audio.cpp-gguf/resolve/d10b30545a7488e023baf7e34833c26a431734d7/PocketTTS-GGUF/portuguese/embeddings/anna.safetensors",
+     "to": "embeddings/anna.safetensors",
+     "size": 7816440,
+     "sha256": "70ef78480c1d90f502826c10b0512effa34262453e22a76d5992d5fa1e8182bb",
+     "keep": "embeddings/anna.safetensors"
+    },
+    {
+     "url": "https://huggingface.co/audio-cpp/audio.cpp-gguf/resolve/d10b30545a7488e023baf7e34833c26a431734d7/PocketTTS-GGUF/portuguese/embeddings/azelma.safetensors",
+     "to": "embeddings/azelma.safetensors",
+     "size": 7963896,
+     "sha256": "9abb3ad69fbea053e44faa7c93d62d660b3552157ee02bcefc9157101ef269c2",
+     "keep": "embeddings/azelma.safetensors"
+    },
+    {
+     "url": "https://huggingface.co/audio-cpp/audio.cpp-gguf/resolve/d10b30545a7488e023baf7e34833c26a431734d7/PocketTTS-GGUF/portuguese/embeddings/charles.safetensors",
+     "to": "embeddings/charles.safetensors",
+     "size": 6194424,
+     "sha256": "e643bddfba4c1c302f0589c09a18ac553af9fa2c7e82109e12a1a89225dd06bb",
+     "keep": "embeddings/charles.safetensors"
+    },
+    {
+     "url": "https://huggingface.co/audio-cpp/audio.cpp-gguf/resolve/d10b30545a7488e023baf7e34833c26a431734d7/PocketTTS-GGUF/portuguese/embeddings/eponine.safetensors",
+     "to": "embeddings/eponine.safetensors",
+     "size": 6931704,
+     "sha256": "268bf106463dc70867a965a724af55c7d25c926d5408a6d962cb601c7bdac957",
+     "keep": "embeddings/eponine.safetensors"
+    },
+    {
+     "url": "https://huggingface.co/audio-cpp/audio.cpp-gguf/resolve/d10b30545a7488e023baf7e34833c26a431734d7/PocketTTS-GGUF/portuguese/embeddings/eve.safetensors",
+     "to": "embeddings/eve.safetensors",
+     "size": 6538488,
+     "sha256": "c3d3526bdf0d4f82a3e6cc8bca62148a20c69bbe6596fb72920478688f378488",
+     "keep": "embeddings/eve.safetensors"
+    },
+    {
+     "url": "https://huggingface.co/audio-cpp/audio.cpp-gguf/resolve/d10b30545a7488e023baf7e34833c26a431734d7/PocketTTS-GGUF/portuguese/embeddings/fantine.safetensors",
+     "to": "embeddings/fantine.safetensors",
+     "size": 6538488,
+     "sha256": "826b7131c94bb43ef9123780189e1f1ffac737c2bfec1c897e1244437b481d06",
+     "keep": "embeddings/fantine.safetensors"
+    },
+    {
+     "url": "https://huggingface.co/audio-cpp/audio.cpp-gguf/resolve/d10b30545a7488e023baf7e34833c26a431734d7/PocketTTS-GGUF/portuguese/embeddings/george.safetensors",
+     "to": "embeddings/george.safetensors",
+     "size": 6243576,
+     "sha256": "f727f2820a343dc8cb0f867478e8feae9ecc8da41d6a84e6e051f1c192d20bb4",
+     "keep": "embeddings/george.safetensors"
+    },
+    {
+     "url": "https://huggingface.co/audio-cpp/audio.cpp-gguf/resolve/d10b30545a7488e023baf7e34833c26a431734d7/PocketTTS-GGUF/portuguese/embeddings/jane.safetensors",
+     "to": "embeddings/jane.safetensors",
+     "size": 7374072,
+     "sha256": "de8f3516290a8f554785366cd2ce5dac1ad6abf694b6d37a41553b092eeb508e",
+     "keep": "embeddings/jane.safetensors"
+    },
+    {
+     "url": "https://huggingface.co/audio-cpp/audio.cpp-gguf/resolve/d10b30545a7488e023baf7e34833c26a431734d7/PocketTTS-GGUF/portuguese/embeddings/mary.safetensors",
+     "to": "embeddings/mary.safetensors",
+     "size": 6194424,
+     "sha256": "7c7a02fa20d4581e36b54fef748d189873e2ce398ccc57376bf76a8466a6d9cb",
+     "keep": "embeddings/mary.safetensors"
+    },
+    {
+     "url": "https://huggingface.co/audio-cpp/audio.cpp-gguf/resolve/d10b30545a7488e023baf7e34833c26a431734d7/PocketTTS-GGUF/portuguese/embeddings/michael.safetensors",
+     "to": "embeddings/michael.safetensors",
+     "size": 7275768,
+     "sha256": "d9348313f6e9d7badd420cffac11a59dc5767eeeccc7a679f8cfaaffecce7f2c",
+     "keep": "embeddings/michael.safetensors"
+    },
+    {
+     "url": "https://huggingface.co/audio-cpp/audio.cpp-gguf/resolve/d10b30545a7488e023baf7e34833c26a431734d7/PocketTTS-GGUF/portuguese/embeddings/paul.safetensors",
+     "to": "embeddings/paul.safetensors",
+     "size": 6980856,
+     "sha256": "ce48b67d732704f38985b38f5d5dea54175fa5bca795379cad0cffd55e534668",
+     "keep": "embeddings/paul.safetensors"
+    },
+    {
+     "url": "https://huggingface.co/audio-cpp/audio.cpp-gguf/resolve/d10b30545a7488e023baf7e34833c26a431734d7/PocketTTS-GGUF/portuguese/embeddings/vera.safetensors",
+     "to": "embeddings/vera.safetensors",
+     "size": 6735096,
+     "sha256": "af141d1203871caef36d734d28b3aaee1acd2db00cf690fedcbc48d8268887de",
+     "keep": "embeddings/vera.safetensors"
+    },
+    {
+     "url": "https://huggingface.co/audio-cpp/audio.cpp-gguf/resolve/d10b30545a7488e023baf7e34833c26a431734d7/PocketTTS-GGUF/portuguese/embeddings/javert.safetensors",
+     "to": "embeddings/javert.safetensors",
+     "size": 6194424,
+     "sha256": "d4f340f52817471a7460530eddb77e8a6b4c06fea5bf285fb80dae46f1e73254",
+     "keep": "embeddings/javert.safetensors"
+    },
+    {
+     "url": "https://huggingface.co/audio-cpp/audio.cpp-gguf/resolve/d10b30545a7488e023baf7e34833c26a431734d7/PocketTTS-GGUF/portuguese/embeddings/marius.safetensors",
+     "to": "embeddings/marius.safetensors",
+     "size": 6194424,
+     "sha256": "dda7f1265e424907c0260b8b640b4aaae6a2e926e7fa40ceda3ac270f316308f",
+     "keep": "embeddings/marius.safetensors"
+    },
+    {
+     "url": "https://huggingface.co/audio-cpp/audio.cpp-gguf/resolve/d10b30545a7488e023baf7e34833c26a431734d7/PocketTTS-GGUF/portuguese/embeddings/bill_boerst.safetensors",
+     "to": "embeddings/bill_boerst.safetensors",
+     "size": 6735096,
+     "sha256": "e5ed6c383f0ae3c92d86202d5f20b2cdd424ad3221873f4322728bdf61890cc6",
+     "keep": "embeddings/bill_boerst.safetensors"
+    },
+    {
+     "url": "https://huggingface.co/audio-cpp/audio.cpp-gguf/resolve/d10b30545a7488e023baf7e34833c26a431734d7/PocketTTS-GGUF/portuguese/embeddings/caro_davy.safetensors",
+     "to": "embeddings/caro_davy.safetensors",
+     "size": 5260536,
+     "sha256": "85ff67e73e0f1c58e573eb10786da410e1fb79fdc71a10989e7bc11690cb8c04",
+     "keep": "embeddings/caro_davy.safetensors"
+    },
+    {
+     "url": "https://huggingface.co/audio-cpp/audio.cpp-gguf/resolve/d10b30545a7488e023baf7e34833c26a431734d7/PocketTTS-GGUF/portuguese/embeddings/peter_yearsley.safetensors",
+     "to": "embeddings/peter_yearsley.safetensors",
+     "size": 3736816,
+     "sha256": "fad9560971b95008f09a58b9faf689c6e35dc6e1594d8a049c9ce9d65392a6cf",
+     "keep": "embeddings/peter_yearsley.safetensors"
+    },
+    {
+     "url": "https://huggingface.co/audio-cpp/audio.cpp-gguf/resolve/d10b30545a7488e023baf7e34833c26a431734d7/PocketTTS-GGUF/portuguese/embeddings/stuart_bell.safetensors",
+     "to": "embeddings/stuart_bell.safetensors",
+     "size": 5260536,
+     "sha256": "4e069c47b4a88d163847763efd654666de6c745f692d56d04a52a6b2e662bfa5",
+     "keep": "embeddings/stuart_bell.safetensors"
+    },
+    {
+     "url": "https://huggingface.co/kyutai/pocket-tts/resolve/64d365c78d353ddeadadf12dd2a2baaeeb7ae602/README.md",
+     "to": "README.md",
+     "size": 26699,
+     "sha256": "c01f4a60dca73aa844473181096618fe9b3bf6a148986c8c368190ba03627054",
+     "keep": true
+    },
+    {
+     "url": "https://huggingface.co/kyutai/tts-voices/resolve/323332d33f997de8394f24a193e1a76df720e01a/README.md",
+     "to": "VOICES-LICENCES.md",
+     "size": 5444,
+     "sha256": "47c610f38e0e0bfb4b353a2afa84a5277b748b1b808d5f77fb8ef74fb836689b",
+     "keep": true
+    }
+   ],
+   "copy": {
+    "pocket-pt.ini": "audiocpp.ini"
+   },
+   "note": "Kyutai's Pocket TTS (Portuguese) as GGUF (q8_0) from the audio.cpp project, unchanged, with 19 of Kyutai's voice embeddings under free licences (the English-speaking ones read Portuguese with their timbre)."
   }
  ]
 }
