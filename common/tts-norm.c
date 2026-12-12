@@ -47,6 +47,9 @@
 #ifndef TTS_NORM_ZT_LIB
 #define TTS_NORM_ZT_LIB "libzyphra_textnorm.so.0"
 #endif
+#ifndef TTS_NORM_NORMNORM
+#define TTS_NORM_NORMNORM "/usr/lib/speech-dispatcher-modules/normnorm-filter"
+#endif
 #ifndef TTS_NORM_DATA
 #define TTS_NORM_DATA "/usr/share/speech-dispatcher-modules/textnorm"
 #endif
@@ -120,16 +123,35 @@ parse_bool (const gchar *v)
          || g_ascii_strcasecmp (v, "true") == 0 || g_ascii_strcasecmp (v, "on") == 0;
 }
 
+/* engines are named after the normalizer, not its language: rn (the C port of
+ * ru-normalizr, default), ru_normalizr (the Python original), ru_tn_prolog,
+ * normnorm, command. The first names (c, python, prolog) still work. */
+static int
+parse_engine (const gchar *value)
+{
+  gchar *v = g_ascii_strdown (value, -1);
+  int e = TTS_NORM_ENGINE_C;
+
+  g_strdelimit (v, "-", '_');
+  if (strcmp (v, "ru_normalizr") == 0 || strcmp (v, "python") == 0 || strcmp (v, "python_rn") == 0)
+    e = TTS_NORM_ENGINE_PYTHON;
+  else if (strcmp (v, "ru_tn_prolog") == 0 || strcmp (v, "prolog") == 0)
+    e = TTS_NORM_ENGINE_PROLOG;
+  else if (strcmp (v, "normnorm") == 0)
+    e = TTS_NORM_ENGINE_NORMNORM;
+  else if (strcmp (v, "command") == 0)
+    e = TTS_NORM_ENGINE_COMMAND;
+  g_free (v);
+  return e;
+}
+
 gboolean
 tts_norm_config_parse (TtsNormConfig *c, const gchar *key, const gchar *value)
 {
   if (g_ascii_strcasecmp (key, "TextNormalization") == 0)
     c->enabled = parse_bool (value);
   else if (g_ascii_strcasecmp (key, "TextNormalizationEngine") == 0)
-    c->engine = g_ascii_strcasecmp (value, "python") == 0 ? TTS_NORM_ENGINE_PYTHON
-                : g_ascii_strcasecmp (value, "prolog") == 0 ? TTS_NORM_ENGINE_PROLOG
-                : g_ascii_strcasecmp (value, "command") == 0 ? TTS_NORM_ENGINE_COMMAND
-                : TTS_NORM_ENGINE_C;
+    c->engine = parse_engine (value);
   else if (g_ascii_strcasecmp (key, "TextNormalizationProlog") == 0 && *value != '\0')
     g_free (c->prolog), c->prolog = g_strdup (value);
   else if (g_ascii_strcasecmp (key, "TextNormalizationCommand") == 0)
@@ -175,6 +197,8 @@ tts_norm_new (const TtsNormConfig *c)
     /* the python helper's socket stays as it was; a filter engine has its own */
     gchar *key = c->engine == TTS_NORM_ENGINE_PROLOG
                  ? g_strconcat (c->python, "\n", c->helper, "\nprolog\n", c->prolog, "\n", c->data, NULL)
+                 : c->engine == TTS_NORM_ENGINE_NORMNORM
+                 ? g_strconcat (c->python, "\n", c->helper, "\nnormnorm\n", c->command, NULL)
                  : c->engine == TTS_NORM_ENGINE_COMMAND
                  ? g_strconcat (c->python, "\n", c->helper, "\ncommand\n", c->command, NULL)
                  : g_strconcat (c->python, "\n", c->helper, NULL);
@@ -286,13 +310,28 @@ filter_argv (TtsNorm *n, gchar **why)
 
       if (!g_file_test (script, G_FILE_TEST_EXISTS))
         {
-          *why = g_strdup_printf ("no %s (package linux-tts-textnorm-prolog)", script);
+          *why = g_strdup_printf ("no %s (package speech-dispatcher-text-normalizer-prolog)", script);
           g_free (script);
           return NULL;
         }
       v = g_new0 (gchar *, 3);
       v[0] = g_strdup (n->cfg.prolog);
       v[1] = script;
+      return v;
+    }
+  if (n->cfg.engine == TTS_NORM_ENGINE_NORMNORM)
+    {
+      /* NormNorm's own filter program; TextNormalizationCommand overrides the path */
+      const gchar *prog = *n->cfg.command != '\0' ? n->cfg.command : TTS_NORM_NORMNORM;
+      gchar **v;
+
+      if (!g_file_test (prog, G_FILE_TEST_IS_EXECUTABLE))
+        {
+          *why = g_strdup_printf ("no %s (package speech-dispatcher-text-normalizer-normnorm)", prog);
+          return NULL;
+        }
+      v = g_new0 (gchar *, 2);
+      v[0] = g_strdup (prog);
       return v;
     }
   if (n->cfg.engine == TTS_NORM_ENGINE_COMMAND)

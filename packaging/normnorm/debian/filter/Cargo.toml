@@ -1,0 +1,15 @@
+[package]
+name = "normnorm-filter"
+version = "0.2.0"
+edition = "2021"
+license = "GPL-3.0-or-later"
+description = "Line filter around the normnorm crate for tts-normalize"
+
+[dependencies]
+normnorm = { path = "../../crates/normnorm" }
+
+[workspace]
+
+[profile.release]
+opt-level = 3
+panic = "unwind"

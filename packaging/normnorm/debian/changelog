@@ -1,0 +1,6 @@
+speech-dispatcher-text-normalizer-normnorm (0.2.0-1) noble; urgency=medium
+
+  * Initial package: NormNorm 0.2.0 (401b1bc) with a line filter for the
+    text normalizer helper of speech-dispatcher-modules.
+
+ -- Grigory Tuboltsev <gtubolcev@gmail.com>  Sat, 12 Dec 2026 12:00:00 +0100

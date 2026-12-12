@@ -107,7 +107,7 @@ if onnxruntime.found() and zlib.found()
     dependencies: [onnxruntime.partial_dependency(compile_args: true), zlib])]
 endif
 module_deps += stress_deps
-# ru-tn-prolog (MIT, unchanged) with our line filter: TextNormalizationEngine prolog
+# ru-tn-prolog (MIT, unchanged) with our line filter: TextNormalizationEngine ru_tn_prolog
 install_subdir('textnorm/prolog', install_dir: norm_data, exclude_files: ['README-linux-tts.md'])
 install_data('common/tts-normalize.py', rename: 'tts-normalize',
   install_dir: module_dir, install_mode: 'rwxr-xr-x')
