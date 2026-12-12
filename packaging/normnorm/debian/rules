@@ -1,0 +1,29 @@
+#!/usr/bin/make -f
+# NormNorm (no crates.io dependencies) plus our line filter (debian/filter), built with
+# the versioned Rust toolchain
+export DEB_BUILD_MAINT_OPTIONS = hardening=+all
+export PATH := /usr/lib/rust-1.97/bin:$(PATH)
+export CARGO_HOME = $(CURDIR)/debian/cargo-home
+export CARGO_TARGET_DIR = $(CURDIR)/target
+JOBS = $(patsubst parallel=%,%,$(filter parallel=%,$(DEB_BUILD_OPTIONS)))
+D = debian/speech-dispatcher-text-normalizer-normnorm
+
+%:
+	dh $@
+
+override_dh_auto_configure:
+	mkdir -p $(CARGO_HOME)
+
+override_dh_auto_build:
+	cargo build --release --frozen --offline --manifest-path debian/filter/Cargo.toml $(if $(JOBS),-j$(JOBS))
+
+override_dh_auto_test:
+ifeq (,$(filter nocheck,$(DEB_BUILD_OPTIONS)))
+	test "$$(printf 'Мне 5 кг\n' | target/release/normnorm-filter)" = "Мне пять килограммов"
+endif
+
+override_dh_auto_install:
+	install -D -m755 target/release/normnorm-filter $(D)/usr/lib/speech-dispatcher-modules/normnorm-filter
+
+override_dh_auto_clean:
+	rm -rf target debian/cargo-home

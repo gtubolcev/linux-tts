@@ -42,12 +42,13 @@
 #define TTS_NORM_WHOLE_MAX 4000
 
 /* the engines for Russian */
-enum { TTS_NORM_ENGINE_C = 0, TTS_NORM_ENGINE_PYTHON, TTS_NORM_ENGINE_PROLOG, TTS_NORM_ENGINE_COMMAND };
+enum { TTS_NORM_ENGINE_C = 0, TTS_NORM_ENGINE_PYTHON, TTS_NORM_ENGINE_PROLOG, TTS_NORM_ENGINE_COMMAND,
+       TTS_NORM_ENGINE_NORMNORM };
 
 typedef struct
 {
   gboolean enabled;     /* TextNormalization yes|no (yes) */
-  int engine;           /* TextNormalizationEngine c|python|prolog|command (c) */
+  int engine;           /* TextNormalizationEngine rn|ru_normalizr|ru_tn_prolog|normnorm|command (rn) */
   gchar *prolog;        /* TextNormalizationProlog: the swipl program (swipl) */
   gchar *command;       /* TextNormalizationCommand: any program that answers
                          * a line with a line (shell quoting; "" for none) */

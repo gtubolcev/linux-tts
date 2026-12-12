@@ -70,11 +70,11 @@ out, rt = run("basic", ["Мне 5 кг", "вторая", "третья"], *CMD)
 check("command: answers", len(out) == 3 and out[0].startswith("F[Мне 5 кг]"), out)
 check("command: one filter process", len({o.rsplit("]", 1)[1] for o in out}) == 1, out)
 
-out, _ = run("prolog", ["Мне 5 кг"], "--engine", "prolog", "--prolog", SWIPL,
+out, _ = run("prolog", ["Мне 5 кг"], "--engine", "ru_tn_prolog", "--prolog", SWIPL,
              "--data", os.path.join(ROOT, "data"))
 check("prolog: answers", out and out[0].startswith("F[Мне 5 кг]"), out)
 
-out, _ = run("nopl", ["Мне 5 кг"], "--engine", "prolog", "--prolog", SWIPL,
+out, _ = run("nopl", ["Мне 5 кг"], "--engine", "ru_tn_prolog", "--prolog", SWIPL,
              "--data", os.path.join(ROOT, "nodata"))
 check("prolog: no filter.pl -> text unchanged", out == ["Мне 5 кг"], out)
 

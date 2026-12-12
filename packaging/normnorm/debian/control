@@ -1,0 +1,24 @@
+Source: speech-dispatcher-text-normalizer-normnorm
+Section: sound
+Priority: optional
+Maintainer: Grigory Tuboltsev <gtubolcev@gmail.com>
+Build-Depends: debhelper-compat (= 13),
+               rustc-1.97,
+               cargo-1.97
+Standards-Version: 4.7.2
+Homepage: https://github.com/usunrise88/NormNorm
+Rules-Requires-Root: no
+
+Package: speech-dispatcher-text-normalizer-normnorm
+Architecture: amd64
+Depends: ${shlibs:Depends}, ${misc:Depends}, speech-dispatcher-text-normalizer
+Description: NormNorm, a second Russian text normalizer for the voices
+ NormNorm (MIT or Apache-2.0, by usunrise88) in Rust: reads numbers, dates,
+ units and abbreviations in Russian text as words. The text normalizer
+ helper of speech-dispatcher-modules runs it for "TextNormalizationEngine
+ normnorm" or when the settings app's normalizer list selects it. The default
+ normalizer (rn) is more exact on the project's test phrases; this one is an
+ alternative to compare. Fixes of rn do not apply to it.
+ .
+ NormNorm's morphological dictionary is built from OpenCorpora (CC BY-SA 3.0)
+ and is part of the program; see /usr/share/doc/speech-dispatcher-text-normalizer-normnorm.

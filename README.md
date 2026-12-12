@@ -30,7 +30,7 @@ before the voice reads it: numbers, dates, units and abbreviations become words.
 modules run `textnorm/rn`, a C port of it with its quirks fixed (`textnorm/QUIRKS.md`),
 in their own process when its data (`cmorphy3-ru.bin`, `en-ipa.tsv`) is in
 `TextNormalizationData` (default `/usr/share/speech-dispatcher-modules/textnorm`).
-Without it, or with `TextNormalizationEngine python`, they share one resident Python
+Without it, or with `TextNormalizationEngine ru_normalizr` (old name `python`; the C port is `rn`, the default; others: `ru_tn_prolog`, `normnorm`, `command`), they share one resident Python
 helper per user (`common/tts-normalize.py`, package `speech-dispatcher-text-normalizer`,
 ~50 MB; on a socket in `$XDG_RUNTIME_DIR`, started with the first message, gone a minute
 after the last module let go of it). They read the text as it is when normalization is
