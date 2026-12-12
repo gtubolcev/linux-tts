@@ -202,6 +202,18 @@ Description: text normalization for the speech-dispatcher-modules voices
  "TextNormalizationEngine python" (it needs speech-dispatcher-ru-normalizr);
  with "TextNormalization no" in a module's .conf the text is spoken as it is.
 
+Package: speech-dispatcher-text-normalizer-prolog
+Architecture: all
+Depends: ${misc:Depends}, speech-dispatcher-text-normalizer, swi-prolog-nox
+Description: ru-tn-prolog, a second Russian text normalizer for the voices
+ ru-tn-prolog (MIT, by Yehor Smoliakov) in SWI-Prolog, run by the text
+ normalizer helper for the voices of speech-dispatcher-modules when a module's
+ .conf says "TextNormalizationEngine prolog" or the settings app's
+ normalizer list selects it. It reads numbers, dates and units in Russian
+ text as words; the default normalizer (rn) is more exact on the project's
+ test phrases, this one is an alternative to compare. Fixes of rn (the
+ corrections layer) do not apply to it.
+
 Package: linux-tts-text
 Architecture: any
 Depends: ${misc:Depends}, ${shlibs:Depends}

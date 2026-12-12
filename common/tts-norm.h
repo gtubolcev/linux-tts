@@ -9,6 +9,9 @@
  *    tts_norm_start(), and stays until the module exits (~0.2 s, the
  *    dictionary is mapped and shared).  Without the data, or in a build
  *    without rn, the python engine is used.
+ *  - prolog, command: the same resident helper keeps a line filter running:
+ *    ru-tn-prolog under SWI-Prolog (data/prolog/filter.pl), or any program
+ *    the user names (TextNormalizationCommand): one line in, one line out.
  *  - python: ru_normalizr in a resident helper process, one per user for
  *    all modules.  The helper is started on the first message, or earlier
  *    with tts_norm_start(); tts_norm_stop() disconnects when the module
@@ -38,10 +41,16 @@
  * starts without waiting for the whole text */
 #define TTS_NORM_WHOLE_MAX 4000
 
+/* the engines for Russian */
+enum { TTS_NORM_ENGINE_C = 0, TTS_NORM_ENGINE_PYTHON, TTS_NORM_ENGINE_PROLOG, TTS_NORM_ENGINE_COMMAND };
+
 typedef struct
 {
   gboolean enabled;     /* TextNormalization yes|no (yes) */
-  gboolean python_only; /* TextNormalizationEngine c|python (c) */
+  int engine;           /* TextNormalizationEngine c|python|prolog|command (c) */
+  gchar *prolog;        /* TextNormalizationProlog: the swipl program (swipl) */
+  gchar *command;       /* TextNormalizationCommand: any program that answers
+                         * a line with a line (shell quoting; "" for none) */
   gchar *data;          /* TextNormalizationData: the rn data directory */
   gchar *python;        /* TextNormalizationPython (python3) */
   gchar *helper;        /* TextNormalizationHelper (the installed script) */

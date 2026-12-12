@@ -21,7 +21,9 @@
 
 import fcntl
 import os
+import select
 import socket
+import subprocess
 import sys
 import threading
 import time
@@ -95,6 +97,108 @@ class Engine:
             return text
 
 
+class FilterEngine:
+    """Any program that reads one line and answers one line (ru-tn-prolog,
+    NormNorm, ...): started once, kept running, started again after a crash.
+
+    The same interface as Engine.  A program that does not answer within
+    ANSWER_TIMEOUT seconds is killed and the text goes on as it came."""
+
+    ANSWER_TIMEOUT = 10.0
+    START_TIMEOUT = 30.0
+
+    def __init__(self, argv):
+        self.argv = argv
+        self.loaded = threading.Event()
+        self.error = None
+        self.lock = threading.Lock()
+        self.proc = None
+        self.buf = b""
+
+    def _start(self):
+        self.proc = subprocess.Popen(
+            self.argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL, close_fds=True)
+        self.buf = b""
+        # the first answer is the proof that it loaded
+        if self._ask("1", self.START_TIMEOUT) is None:
+            self._kill()
+            raise OSError("%s did not answer" % self.argv[0])
+
+    def _kill(self):
+        p, self.proc = self.proc, None
+        if p is None:
+            return
+        try:
+            p.kill()
+        except OSError:
+            pass
+        for f in (p.stdin, p.stdout):
+            try:
+                f.close()
+            except OSError:
+                pass
+        try:
+            p.wait(timeout=2)
+        except subprocess.TimeoutExpired:
+            pass
+
+    def _ask(self, text, timeout):
+        """the answer line (str), or None: no answer, the program went away"""
+        p = self.proc
+        data = (one_line(text) + "\n").encode("utf-8", "replace")
+        try:
+            p.stdin.write(data)
+            p.stdin.flush()
+        except (OSError, ValueError):
+            return None
+        end = time.monotonic() + timeout
+        fd = p.stdout.fileno()
+        while b"\n" not in self.buf:
+            left = end - time.monotonic()
+            if left <= 0 or len(self.buf) > MAX_LINE:
+                return None
+            r, _, _ = select.select([fd], [], [], left)
+            if not r:
+                return None
+            chunk = os.read(fd, 65536)
+            if not chunk:
+                return None
+            self.buf += chunk
+        line, _, self.buf = self.buf.partition(b"\n")
+        return line.decode("utf-8", "replace")
+
+    def load(self):
+        try:
+            with self.lock:
+                self._start()
+        except (OSError, ValueError) as e:
+            self.error = one_line("%s: %s" % (type(e).__name__, e))
+        self.loaded.set()
+
+    def normalize(self, lang, text):
+        if not lang.lower().startswith("ru"):
+            return text
+        with self.lock:
+            for attempt in (0, 1):
+                if self.proc is None or self.proc.poll() is not None:
+                    try:
+                        self._start()
+                    except (OSError, ValueError) as e:
+                        log("%s: %s" % (type(e).__name__, e))
+                        return text
+                out = self._ask(text, self.ANSWER_TIMEOUT)
+                if out is not None:
+                    # an empty answer to a text is lost text: not an answer
+                    return one_line(out) if out.strip() or not text.strip() else text
+                self._kill()   # hung or dead: the next try starts it anew
+            return text
+
+    def close(self):
+        with self.lock:
+            self._kill()
+
+
 def serve_stream(engine, rfile, wfile):
     """One module: READY/ERROR, then request lines until EOF."""
     engine.loaded.wait()
@@ -121,18 +225,18 @@ def serve_stream(engine, rfile, wfile):
         wfile.flush()
 
 
-def main_stdio():
-    engine = Engine()
+def main_stdio(engine=None):
+    engine = engine or Engine()
     engine.load()
     serve_stream(engine, sys.stdin.buffer, sys.stdout.buffer)
     return 1 if engine.error is not None else 0
 
 
 class Server:
-    def __init__(self, path, idle):
+    def __init__(self, path, idle, engine=None):
         self.path = path
         self.idle = idle
-        self.engine = Engine()
+        self.engine = engine or Engine()
         self.clients = 0
         self.last = time.monotonic()
         self.lock = threading.Lock()
@@ -212,6 +316,8 @@ class Server:
             except OSError:
                 pass
             srv.close()
+            if hasattr(self.engine, "close"):
+                self.engine.close()
         if self.engine.error:
             log(self.engine.error)
         return 0
@@ -220,24 +326,31 @@ class Server:
 def main():
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     args = sys.argv[1:]
-    if not args:
-        return main_stdio()
-    path, idle = None, 60.0
+    path, idle, engine = None, 60.0, None
     while args:
         opt = args.pop(0)
         if opt == "--socket" and args:
             path = args.pop(0)
         elif opt == "--idle" and args:
             idle = max(float(args.pop(0)), 1.0)
+        elif opt == "--filter" and "--" in args:
+            # --filter -- PROGRAM ARGS...: any line-in line-out normalizer
+            args = args[args.index("--") + 1:]
+            if not args:
+                break
+            engine = FilterEngine(args)
+            args = []
         else:
-            log("usage: tts-normalize [--socket PATH [--idle SECONDS]]")
+            log("usage: tts-normalize [--socket PATH [--idle SECONDS]] [--filter -- PROGRAM [ARGS...]]")
             return 2
+    if path is None:
+        return main_stdio(engine)
     try:
         os.setsid()   # not killed with the module that started it
     except OSError:
         pass
     os.umask(0o077)
-    return Server(path, idle).run()
+    return Server(path, idle, engine).run()
 
 
 if __name__ == "__main__":

@@ -90,7 +90,9 @@ void
 tts_norm_config_init (TtsNormConfig *c)
 {
   c->enabled = TRUE;
-  c->python_only = FALSE;
+  c->engine = TTS_NORM_ENGINE_C;
+  c->prolog = g_strdup ("swipl");
+  c->command = g_strdup ("");
   c->data = g_strdup (TTS_NORM_DATA);
   c->python = g_strdup ("python3");
   c->helper = g_strdup (TTS_NORM_HELPER);
@@ -104,6 +106,8 @@ void
 tts_norm_config_clear (TtsNormConfig *c)
 {
   g_clear_pointer (&c->python, g_free);
+  g_clear_pointer (&c->prolog, g_free);
+  g_clear_pointer (&c->command, g_free);
   g_clear_pointer (&c->helper, g_free);
   g_clear_pointer (&c->data, g_free);
   g_clear_pointer (&c->zt_lib, g_free);
@@ -122,7 +126,14 @@ tts_norm_config_parse (TtsNormConfig *c, const gchar *key, const gchar *value)
   if (g_ascii_strcasecmp (key, "TextNormalization") == 0)
     c->enabled = parse_bool (value);
   else if (g_ascii_strcasecmp (key, "TextNormalizationEngine") == 0)
-    c->python_only = g_ascii_strcasecmp (value, "python") == 0;
+    c->engine = g_ascii_strcasecmp (value, "python") == 0 ? TTS_NORM_ENGINE_PYTHON
+                : g_ascii_strcasecmp (value, "prolog") == 0 ? TTS_NORM_ENGINE_PROLOG
+                : g_ascii_strcasecmp (value, "command") == 0 ? TTS_NORM_ENGINE_COMMAND
+                : TTS_NORM_ENGINE_C;
+  else if (g_ascii_strcasecmp (key, "TextNormalizationProlog") == 0 && *value != '\0')
+    g_free (c->prolog), c->prolog = g_strdup (value);
+  else if (g_ascii_strcasecmp (key, "TextNormalizationCommand") == 0)
+    g_free (c->command), c->command = g_strdup (value);
   else if (g_ascii_strcasecmp (key, "TextNormalizationData") == 0 && *value != '\0')
     g_free (c->data), c->data = g_strdup (value);
   else if (g_ascii_strcasecmp (key, "TextNormalizationPython") == 0 && *value != '\0')
@@ -152,6 +163,8 @@ tts_norm_new (const TtsNormConfig *c)
   n = g_new0 (TtsNorm, 1);
   n->cfg = *c;
   n->cfg.python = g_strdup (c->python);
+  n->cfg.prolog = g_strdup (c->prolog);
+  n->cfg.command = g_strdup (c->command);
   n->cfg.helper = g_strdup (c->helper);
   n->cfg.data = g_strdup (c->data);
   n->cfg.zt_lib = g_strdup (c->zt_lib);
@@ -159,7 +172,12 @@ tts_norm_new (const TtsNormConfig *c)
   n->in = g_string_new (NULL);
   {
     /* modules configured with another helper get their own */
-    gchar *key = g_strconcat (c->python, "\n", c->helper, NULL);
+    /* the python helper's socket stays as it was; a filter engine has its own */
+    gchar *key = c->engine == TTS_NORM_ENGINE_PROLOG
+                 ? g_strconcat (c->python, "\n", c->helper, "\nprolog\n", c->prolog, "\n", c->data, NULL)
+                 : c->engine == TTS_NORM_ENGINE_COMMAND
+                 ? g_strconcat (c->python, "\n", c->helper, "\ncommand\n", c->command, NULL)
+                 : g_strconcat (c->python, "\n", c->helper, NULL);
     gchar *hash = g_compute_checksum_for_string (G_CHECKSUM_SHA256, key, -1);
     hash[12] = '\0';
     n->sock = g_strdup_printf ("%s/tts-normalize-%s.sock", g_get_user_runtime_dir (), hash);
@@ -255,21 +273,91 @@ connect_helper (TtsNorm *n)
 
 
 /* starts the helper, detached: it outlives this module and serves the others */
+/* the program of the filter engines: NULL for python (the helper's own);
+ * an error message in *why when it cannot be built */
+static gchar **
+filter_argv (TtsNorm *n, gchar **why)
+{
+  *why = NULL;
+  if (n->cfg.engine == TTS_NORM_ENGINE_PROLOG)
+    {
+      gchar *script = g_build_filename (n->cfg.data, "prolog", "filter.pl", NULL);
+      gchar **v;
+
+      if (!g_file_test (script, G_FILE_TEST_EXISTS))
+        {
+          *why = g_strdup_printf ("no %s (package linux-tts-textnorm-prolog)", script);
+          g_free (script);
+          return NULL;
+        }
+      v = g_new0 (gchar *, 3);
+      v[0] = g_strdup (n->cfg.prolog);
+      v[1] = script;
+      return v;
+    }
+  if (n->cfg.engine == TTS_NORM_ENGINE_COMMAND)
+    {
+      gchar **v = NULL;
+      GError *error = NULL;
+
+      if (*n->cfg.command == '\0')
+        *why = g_strdup ("TextNormalizationCommand is empty");
+      else if (!g_shell_parse_argv (n->cfg.command, NULL, &v, &error))
+        {
+          *why = g_strdup_printf ("TextNormalizationCommand: %s", error->message);
+          g_error_free (error);
+        }
+      return v;
+    }
+  return NULL;
+}
+
+/* starts the helper, detached: it outlives this module and serves the others */
 static gboolean
 spawn_helper (TtsNorm *n)
 {
   GError *error = NULL;
   gchar idle[16];
-  gchar *argv[] = { n->cfg.python, "-I", n->cfg.helper, "--socket", n->sock, "--idle", idle, NULL };
+  gchar *why = NULL;
+  gchar **filter = filter_argv (n, &why);
+  GPtrArray *argv = g_ptr_array_new ();
+  gboolean ok;
 
+  if (why != NULL)
+    {
+      /* a filter engine that cannot be built: the text goes unnormalized */
+      n->retry_after = g_get_monotonic_time () + RETRY_BROKEN_US;
+      g_printerr ("tts-norm: %s; text goes to the engine unnormalized\n", why);
+      g_free (why);
+      g_ptr_array_free (argv, TRUE);
+      return FALSE;
+    }
   g_snprintf (idle, sizeof (idle), "%d", n->cfg.idle_s);
+  g_ptr_array_add (argv, n->cfg.python);
+  g_ptr_array_add (argv, (gchar *) "-I");
+  g_ptr_array_add (argv, n->cfg.helper);
+  g_ptr_array_add (argv, (gchar *) "--socket");
+  g_ptr_array_add (argv, n->sock);
+  g_ptr_array_add (argv, (gchar *) "--idle");
+  g_ptr_array_add (argv, idle);
+  if (filter != NULL)
+    {
+      g_ptr_array_add (argv, (gchar *) "--filter");
+      g_ptr_array_add (argv, (gchar *) "--");
+      for (gchar **p = filter; *p != NULL; p++)
+        g_ptr_array_add (argv, *p);
+    }
+  g_ptr_array_add (argv, NULL);
   /* without G_SPAWN_DO_NOT_REAP_CHILD glib forks twice: init reaps it */
   /* not this module's stderr: it serves the other modules too, and what
    * it has to say comes as ERROR over the socket */
-  if (!g_spawn_async (NULL, argv, NULL,
+  ok = g_spawn_async (NULL, (gchar **) argv->pdata, NULL,
                       G_SPAWN_SEARCH_PATH | G_SPAWN_STDIN_FROM_DEV_NULL
                       | G_SPAWN_STDOUT_TO_DEV_NULL | G_SPAWN_STDERR_TO_DEV_NULL,
-                      NULL, NULL, NULL, &error))
+                      NULL, NULL, NULL, &error);
+  g_ptr_array_free (argv, TRUE);
+  g_strfreev (filter);
+  if (!ok)
     {
       fail (n, error->message);
       g_error_free (error);
@@ -293,7 +381,7 @@ c_start (TtsNorm *n)
   if (n->c_state != 0)
     return n->c_state > 0;
   n->c_state = -1;
-  if (n->cfg.python_only)
+  if (n->cfg.engine != TTS_NORM_ENGINE_C)
     return FALSE;
   g_mutex_lock (&lock);
   if (opened == 0 || (opened < 0 && g_strcmp0 (opened_data, n->cfg.data) != 0))
