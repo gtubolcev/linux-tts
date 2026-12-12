@@ -363,5 +363,8 @@ if get_option('audiocpp').require(audiocpp_ok,
   install_data('audiocpp/models/models.json', 'audiocpp/models/kokoro_tts.json',
     'audiocpp/models/kokoro-ru.ini', 'audiocpp/models/supertonic3.ini',
     'audiocpp/models/teratts.ini', 'audiocpp/models/teratts-model_spec.json',
+    'audiocpp/models/pocket-en.ini', 'audiocpp/models/pocket-fr.ini',
+    'audiocpp/models/pocket-de.ini', 'audiocpp/models/pocket-it.ini',
+    'audiocpp/models/pocket-es.ini', 'audiocpp/models/pocket-pt.ini',
     install_dir: acpp_share / 'models')
 endif
