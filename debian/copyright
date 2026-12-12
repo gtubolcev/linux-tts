@@ -116,3 +116,10 @@ License: Expat
  LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
  OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
  SOFTWARE.
+
+Files: textnorm/prolog/*
+Copyright: 2026 Yehor Smoliakov
+License: MIT
+Comment: ru-tn-prolog, https://github.com/RustedBytes/ru-tn-prolog (commit
+ ad86cf0626d0, unchanged); filter.pl is ours (GPL-3+). The licence text is in
+ textnorm/prolog/LICENSE.

@@ -107,6 +107,8 @@ if onnxruntime.found() and zlib.found()
     dependencies: [onnxruntime.partial_dependency(compile_args: true), zlib])]
 endif
 module_deps += stress_deps
+# ru-tn-prolog (MIT, unchanged) with our line filter: TextNormalizationEngine prolog
+install_subdir('textnorm/prolog', install_dir: norm_data, exclude_files: ['README-linux-tts.md'])
 install_data('common/tts-normalize.py', rename: 'tts-normalize',
   install_dir: module_dir, install_mode: 'rwxr-xr-x')
 # The RUAccent homograph models come as packages (packaging/ruaccent-models,
@@ -126,6 +128,8 @@ tts_norm_test = executable('tts-norm-test', 'common/tts-norm-test.c', norm_src, 
   include_directories: common_inc, dependencies: [glib, rn_dep] + stress_deps)
 test('norm-helper', find_program('tests/norm-helper.py'),
   args: [tts_norm_test, files('common/tts-normalize.py')], timeout: 120)
+test('norm-filter', find_program('tests/norm-filter.py'),
+  args: [tts_norm_test, files('common/tts-normalize.py')], timeout: 300)
 if rn_dep.found()
   # needs the data in $RN_DATA (meson test --setup or env); skipped without it
   test('norm-rn', find_program('tests/norm-rn.py'), args: [tts_norm_test], timeout: 300)
