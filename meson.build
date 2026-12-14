@@ -163,6 +163,11 @@ ru_share = get_option('datadir') / 'linux-tts-ruaccent-installer'
 install_data('audiocpp/audiocpp-models.py', rename: 'ruaccent-models.py',
   install_dir: ru_share, install_mode: 'rwxr-xr-x')
 install_data('data/ruaccent/models.json', install_dir: ru_share / 'models')
+# the same helper with its own catalogue downloads the Silero Stress model
+# (GGUF, GitHub release) into ~/.local/share/linux-tts/silero-stress
+install_data('audiocpp/audiocpp-models.py', rename: 'silero-models.py',
+  install_dir: ru_share / 'silero', install_mode: 'rwxr-xr-x')
+install_data('data/silero-stress/models.json', install_dir: ru_share / 'silero' / 'models')
 test('tts-config', executable('tts-config-test', 'common/tts-config-test.c', 'common/tts-config.c',
   include_directories: common_inc, dependencies: glib))
 test('user-stress', executable('user-stress-test', 'common/user-stress-test.c',
