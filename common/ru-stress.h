@@ -47,8 +47,10 @@ typedef enum
 
 /* the dictionaries tried by default, in this order */
 #define RU_STRESS_DEFAULT_DICTIONARIES \
-  "/usr/share/linux-tts/ru-stress/ru-stress.tsv:" \
-  "/usr/share/vosk-tts/vosk-model-tts-ru-0.9-multi/dictionary.sorted"
+  "/usr/share/linux-tts/ru-stress/ru-stress.tsv"
+/* The Vosk dictionary is no longer a default (2026-12-14): its stresses are
+ * not trusted.  It can still be named in the dictionary options:
+ *   "...ru-stress.tsv:/usr/share/vosk-tts/vosk-model-tts-ru-0.9-multi/dictionary.sorted" */
 
 /* dicts: dictionary files separated by ":", the first that knows a word
  * wins; missing ones are skipped, NULL with error when none opens */
