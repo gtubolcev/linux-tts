@@ -1,0 +1,30 @@
+{
+ "version": 1,
+ "dir": "linux-tts",
+ "marker": "silero-stress.gguf",
+ "module": "stress",
+ "models": [
+  {
+   "id": "silero-stress",
+   "label": "Russian homographs and stress, Silero Stress 1.5",
+   "languages": ["ru"],
+   "homepage": "https://github.com/snakers4/silero-stress",
+   "licence": {
+    "spdx": "MIT",
+    "summary": "MIT (Silero Stress, Silero Team)",
+    "url": "https://github.com/snakers4/silero-stress/blob/master/LICENSE"
+   },
+   "disk": 52510528,
+   "note": "Silero Stress v1.5 converted to GGUF for audio.cpp (homograph solver and accentor).",
+   "downloads": [
+    {
+     "url": "https://github.com/gtubolcev/linux-tts/releases/download/models-silero-stress-1.5/silero-stress.gguf",
+     "to": "silero-stress.gguf",
+     "size": 52510528,
+     "sha256": "232ba0399df885249a7d4241637af53164110c4ebf3725f3359cdd9778c91744",
+     "keep": true
+    }
+   ]
+  }
+ ]
+}
