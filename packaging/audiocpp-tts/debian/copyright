@@ -118,6 +118,13 @@ License: Apache-2.0
 Comment: parts follow SciPy, NumPy (BSD-3-Clause) and PyTorch numerics,
  see THIRD_PARTY_NOTICES.md there.
 
+Files: src/community_models/silero_stress/* include/engine/community_models/silero_stress/*
+ tools/gguf/silero_stress_convert.py
+Copyright: 2020-present Silero Team, 2026 Grigory Tuboltsev
+License: MIT
+Comment: a port of Silero Stress (https://github.com/snakers4/silero-stress),
+ see THIRD_PARTY_NOTICES.md there.
+
 Files: debian/*
 Copyright: 2026 Grigory Tuboltsev
 License: Apache-2.0
