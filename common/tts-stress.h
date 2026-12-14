@@ -10,7 +10,7 @@
  * homographs.  With TextStressHomographs rules the homographs (замок/замок,
  * руки/руки) are then chosen from the context by rules where they can
  * (common/ru-homograph-rules.c: у реки, эти реки, висячий замок); with
- * silero the homographs and unknown words by Silero Stress (audiocpp/silero-stress.c); with tiny|turbo the rest by the RUAccent models (common/ru-homograph.c), a
+ * silero the homographs and unknown words by Silero Stress (common/silero-stress.c, libaudiocpp-tts through dlopen); with tiny|turbo the rest by the RUAccent models (common/ru-homograph.c), a
  * temporary solution.  Later
  * (xfce4-speech-settings PLAN.md, "Russian stress library in C"): a user
  * dictionary from the GUI and a model for unknown words.
@@ -35,6 +35,7 @@ typedef struct
   gchar *homographs;    /* TextStressHomographs none|rules|tiny|turbo|silero:
                          * NULL = none; tiny|turbo = rules + model */
   gchar *homographs_dir; /* TextStressHomographsDir: the RUAccent files */
+  gchar *silero_model;  /* TextStressSileroModel: the Silero Stress GGUF (NULL: default places) */
   int homographs_threads; /* TextStressHomographsThreads (2) */
   int homographs_idle;  /* TextStressHomographsIdle: seconds before the model
                          * is unloaded (300), 0 = never */
@@ -57,9 +58,6 @@ gboolean tts_stress_config_parse (TtsStressConfig *c, const gchar *key, const gc
 TtsStress *tts_stress_new (const TtsStressConfig *c);
 void tts_stress_free (TtsStress *s);
 void tts_stress_set_resolver (TtsStress *s, TtsStressResolver resolver, gpointer data);
-/* TextStressHomographs silero: the module that can run Silero Stress (sd_audiocpp)
- * gives the resolver before the first tts_stress_new; others have none */
-void tts_stress_set_silero (TtsStressResolver resolver, gpointer data);
 
 /* a new string: text with stress marks for Russian, else a copy; s may be
  * NULL */
