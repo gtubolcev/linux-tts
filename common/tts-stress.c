@@ -80,7 +80,7 @@ tts_stress_config_parse (TtsStressConfig *c, const gchar *key, const gchar *valu
     {
       g_clear_pointer (&c->homographs, g_free);
       if (g_ascii_strcasecmp (value, "rules") == 0 || g_ascii_strcasecmp (value, "tiny") == 0
-          || g_ascii_strcasecmp (value, "turbo") == 0)
+          || g_ascii_strcasecmp (value, "turbo") == 0 || g_ascii_strcasecmp (value, "silero") == 0)
         c->homographs = g_ascii_strdown (value, -1);
       /* none and anything else: off */
     }
@@ -125,6 +125,16 @@ homographs_dir (const gchar *dir, const gchar *size)
   return g_strdup (system ? HOMOGRAPHS_SYSTEM_DIR : dir);
 }
 
+static TtsStressResolver silero_resolver = NULL;
+static gpointer silero_data = NULL;
+
+void
+tts_stress_set_silero (TtsStressResolver resolver, gpointer data)
+{
+  silero_resolver = resolver;
+  silero_data = data;
+}
+
 TtsStress *
 tts_stress_new (const TtsStressConfig *c)
 {
@@ -137,7 +147,16 @@ tts_stress_new (const TtsStressConfig *c)
   s->cfg.dictionary = g_strdup (c->dictionary);
   s->cfg.homographs = g_strdup (c->homographs);
   s->cfg.homographs_dir = g_strdup (c->homographs_dir);
-  if (c->homographs != NULL && c->homographs_dir != NULL)
+  if (c->homographs != NULL && strcmp (c->homographs, "silero") == 0)
+    {
+      /* the module with libaudiocpp plugs it in; the others keep the dictionary */
+      if (silero_resolver != NULL)
+        tts_stress_set_resolver (s, silero_resolver, silero_data);
+      else
+        g_printerr ("tts-stress: TextStressHomographs silero needs sd_audiocpp; "
+                    "homographs keep the dictionary reading\n");
+    }
+  else if (c->homographs != NULL && c->homographs_dir != NULL)
     {
       gchar *dir = homographs_dir (c->homographs_dir, c->homographs);
 
@@ -224,6 +243,20 @@ tts_stress_apply_mark (TtsStress *s, const gchar *text, const gchar *lang,
   mark = s->cfg.mark_set ? s->cfg.mark : voice_mark;
   if (mark != RU_STRESS_PLUS && mark != RU_STRESS_ACUTE)
     mark = RU_STRESS_NONE;
+  if (s->resolver != NULL && mark == RU_STRESS_NONE)
+    {
+      /* a resolver must see which words the dictionary knew: it gets the
+       * "+" form and the result goes back to the plain one (only ё stays) */
+      gchar *plus = ru_stress_apply (s->dict, text, RU_STRESS_PLUS);
+
+      resolved = s->resolver (text, plus, RU_STRESS_PLUS, s->resolver_data);
+      if (resolved == NULL)
+        resolved = plus, plus = NULL;
+      g_free (plus);
+      marked = ru_stress_marks (resolved, RU_STRESS_NONE);
+      g_free (resolved);
+      return marked;
+    }
   marked = ru_stress_apply (s->dict, text, mark);
   if (s->resolver != NULL)
     resolved = s->resolver (text, marked, mark, s->resolver_data);

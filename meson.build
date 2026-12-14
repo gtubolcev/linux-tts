@@ -327,7 +327,7 @@ endif
 if get_option('audiocpp').require(audiocpp_ok,
     error_message: 'sd_audiocpp needs libaudiocpp (libaudiocpp-tts-dev, or set -Daudiocpp_dir)').allowed()
   # Kokoro's phonemes from sd_kokoro's front end (phonemizer=kokoro)
-  acpp_src = ['audiocpp/sd_audiocpp.c']
+  acpp_src = ['audiocpp/sd_audiocpp.c', 'audiocpp/silero-stress.c']
   acpp_deps = [acpp_dep]
   acpp_cargs = []
   if espeak.found()
@@ -348,6 +348,11 @@ if get_option('audiocpp').require(audiocpp_ok,
     dependencies: module_deps + acpp_deps,
     install_rpath: acpp_rpath,
     install: true, install_dir: module_dir)
+  executable('silero-stress-test', 'audiocpp/silero-stress-test.c', 'audiocpp/silero-stress.c',
+    'common/tts-stress.c', 'common/ru-stress.c', 'common/ru-homograph.c',
+    'common/ru-homograph-rules.c', 'common/hf-tok.c',
+    include_directories: [common_inc, include_directories('audiocpp')],
+    dependencies: [glib] + stress_deps + acpp_deps, install_rpath: acpp_rpath, install: false)
   install_data('audiocpp/audiocpp.conf', install_dir: conf_dir)
   # the same module on the graphics card: a link and its own settings
   install_symlink('sd_audiocpp-vulkan-rs', pointing_to: 'sd_audiocpp', install_dir: module_dir)
