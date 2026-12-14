@@ -1,6 +1,6 @@
 # Russian stress dictionary
 
-`ru-stress.tsv`, read by `common/ru-stress.c` before the Vosk dictionary.
+`ru-stress.tsv`, read by `common/ru-stress.c` (the only default dictionary since 2026-12-14; Vosk is no longer used).
 One line per word, sorted by bytes:
 
     key<TAB>variant[/flags][,variant[/flags]...]
