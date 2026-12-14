@@ -1,3 +1,10 @@
+audiocpp-tts (0.9.6+ds-4) noble; urgency=medium
+
+  * silero-stress.patch: the family silero_stress (Silero Stress v1.5,
+    homograph resolver and accentor for Russian, task stress).
+
+ -- Grigory Tuboltsev <gtubolcev@gmail.com>  Mon, 14 Dec 2026 20:00:00 +0100
+
 audiocpp-tts (0.9.6+ds-3) noble; urgency=medium
 
   * tiny-voca-ru.patch: the families tiny_voca and tiny_voca_ru

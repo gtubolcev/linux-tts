@@ -1,0 +1,1980 @@
+Description: silero-stress, the Silero Stress family (stress for Russian)
+ New family silero_stress, task "stress": a port of Silero Stress v1.5
+ (MIT): the homograph resolver (2208 homographs, BERT with int8
+ embeddings, phrases, homograph dictionary) and the accentor (n-gram
+ embedding bag with two small MLPs for the stress and for yo, plus the
+ exceptions dictionary).  The request options put_yo, stress_single_vowel
+ and accent; the result is the marked text and a custom result
+ silero_stress.homographs.v1 with the byte offsets of the homographs.
+ One GGUF made by tools/gguf/silero_stress_convert.py from accentor.pt.
+ Checked against the Python package: the same result on 3183 test lines,
+ 153 of 183 right on a hand-checked set of homographs in context.
+Author: Grigory Tuboltsev
+Forwarded: not-yet
+Last-Update: 2026-12-14
+---
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index d27e611..9aa8101 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -1311,6 +1311,17 @@ audiocpp_add_model(piper_tts
+         engine::models::piper_tts::make_piper_tts_loader
+ )
+ 
++audiocpp_add_model(silero_stress
++    SOURCES
++        src/community_models/silero_stress/accentor.cpp
++        src/community_models/silero_stress/homosolver.cpp
++        src/community_models/silero_stress/session.cpp
++    INCLUDES
++        engine/community_models/silero_stress/session.h
++    LOADERS
++        engine::models::silero_stress::make_silero_stress_loader
++)
++
+ audiocpp_add_model(kitten_tts2
+     SOURCES
+         src/community_models/kitten_tts2/session.cpp
+diff --git a/include/engine/community_models/silero_stress/accentor.h b/include/engine/community_models/silero_stress/accentor.h
+new file mode 100644
+index 0000000..3c8c42b
+--- /dev/null
++++ b/include/engine/community_models/silero_stress/accentor.h
+@@ -0,0 +1,36 @@
++#pragma once
++
++// The n-gram accentor of Silero Stress (snakers4/silero-stress, MIT, models/accentor.py): stress and "ё" for the
++// words that are not homographs. A hashed bag of character n-grams, two small MLPs (stress: 10 classes, "ё": 7
++// classes), an exception list. Runs on the host; the whole network is 16 -> 64 -> 128 -> 64 -> N.
++
++#include "engine/community_models/silero_stress/homosolver.h"
++
++#include <memory>
++#include <string>
++#include <vector>
++
++namespace engine::models::silero_stress {
++
++struct AccentOptions {
++    bool put_yo = true;
++    bool stress_single_vowel = true;
++};
++
++class Accentor {
++public:
++    explicit Accentor(std::shared_ptr<const SileroStressAssets> assets);
++    ~Accentor();
++    Accentor(const Accentor &) = delete;
++    Accentor & operator=(const Accentor &) = delete;
++
++    // The sentence with '+' before the stressed vowels. Stress marks and "ё" already in the text are kept (as the
++    // original does), so the result of the homograph resolver can go straight in.
++    std::string accent(const std::string & text, const AccentOptions & options) const;
++
++private:
++    struct State;
++    std::unique_ptr<State> state_;
++};
++
++}  // namespace engine::models::silero_stress
+diff --git a/include/engine/community_models/silero_stress/homosolver.h b/include/engine/community_models/silero_stress/homosolver.h
+new file mode 100644
+index 0000000..e28bed6
+--- /dev/null
++++ b/include/engine/community_models/silero_stress/homosolver.h
+@@ -0,0 +1,81 @@
++#pragma once
++
++// The homograph resolver of Silero Stress (snakers4/silero-stress, MIT): which of the two readings of a word like
++// "замок" a text means. Word search, context cleaning, phrase patterns and the three-layer BERT follow the original
++// (models/homosolver.py), so that the answers match it word by word.
++
++#include "engine/framework/assets/resource_bundle.h"
++#include "engine/framework/assets/tensor_source.h"
++#include "engine/framework/core/backend.h"
++
++#include <array>
++#include <cstdint>
++#include <filesystem>
++#include <memory>
++#include <string>
++#include <unordered_map>
++#include <vector>
++
++namespace engine::models::silero_stress {
++
++struct PhraseVariant {
++    std::string reading;                  // "з+амок"
++    std::vector<std::u32string> phrases;  // case-folded, with the [HOMO] markers, in the priority order
++};
++
++struct SileroStressAssets {
++    assets::ResourceBundle resources;
++    std::shared_ptr<const assets::TensorSource> weights;
++    int64_t layers = 3;
++    int64_t hidden = 312;
++    int64_t heads = 12;
++    size_t window_chars = 300;
++    int32_t unk_id = 1, sep_id = 3, pad_id = 0, cls_id = 2, homo_start_id = 0, homo_end_id = 0;
++    std::unordered_map<std::string, int32_t> vocab;
++    std::unordered_map<std::string, std::array<std::string, 2>> homodict;  // readings sorted: the class is the index
++    std::unordered_map<std::string, std::vector<PhraseVariant>> phrases;
++    // The n-gram accentor (ordinary words); empty when the package has no accentor.
++    std::unordered_map<std::string, int32_t> ngrams;
++    std::unordered_map<std::string, std::array<int32_t, 2>> exceptions;  // word -> {stress char index, yo char index}
++    bool has_accentor() const { return !ngrams.empty(); }
++};
++
++std::shared_ptr<const SileroStressAssets> load_silero_stress_assets(const std::filesystem::path & model_path);
++
++// One resolved word of the text. begin/end are byte offsets of the word in the UTF-8 input.
++struct HomographResult {
++    size_t begin = 0;
++    size_t end = 0;
++    std::string word;     // as written
++    std::string reading;  // lower case, '+' before the stressed vowel, "ё" kept ("м+ёл")
++    bool from_phrase = false;
++};
++
++struct SolveOptions {
++    bool put_yo = true;
++    bool stress_single_vowel = true;
++};
++
++class Homosolver {
++public:
++    Homosolver(std::shared_ptr<const SileroStressAssets> assets, core::BackendConfig backend);
++    ~Homosolver();
++    Homosolver(const Homosolver &) = delete;
++    Homosolver & operator=(const Homosolver &) = delete;
++
++    // The homographs of the text with their readings, in text order.
++    std::vector<HomographResult> solve(const std::string & text);
++
++    // The text with '+' before the stressed vowel of every resolved homograph (the same rules as the original).
++    static std::string mark(const std::string & text, const std::vector<HomographResult> & words, const SolveOptions & options);
++
++    // Pieces for tests.
++    static std::u32string clean_context(const std::u32string & text, bool is_start);
++    std::vector<int32_t> tokenize(const std::u32string & marked) const;
++
++private:
++    struct State;
++    std::unique_ptr<State> state_;
++};
++
++}  // namespace engine::models::silero_stress
+diff --git a/include/engine/community_models/silero_stress/session.h b/include/engine/community_models/silero_stress/session.h
+new file mode 100644
+index 0000000..4506d9b
+--- /dev/null
++++ b/include/engine/community_models/silero_stress/session.h
+@@ -0,0 +1,11 @@
++#pragma once
++
++#include "engine/framework/runtime/model.h"
++
++#include <memory>
++
++namespace engine::models::silero_stress {
++
++std::shared_ptr<runtime::IVoiceModelLoader> make_silero_stress_loader();
++
++}  // namespace engine::models::silero_stress
+diff --git a/include/engine/framework/runtime/session.h b/include/engine/framework/runtime/session.h
+index 60433a1..44371fc 100644
+--- a/include/engine/framework/runtime/session.h
++++ b/include/engine/framework/runtime/session.h
+@@ -38,6 +38,7 @@ enum class VoiceTaskKind {
+     TurnDetection,
+     WakeWord,
+     AudioClassification,
++    TextStress,
+ };
+ 
+ enum class RunMode {
+diff --git a/model_specs/silero_stress.json b/model_specs/silero_stress.json
+new file mode 100644
+index 0000000..5322052
+--- /dev/null
++++ b/model_specs/silero_stress.json
+@@ -0,0 +1,131 @@
++{
++  "schema_version": 1,
++  "family": "silero_stress",
++  "display_name": "Silero Stress (homographs)",
++  "description": "Silero Stress v1.5: resolves Russian homographs (замок/зАмок, мука/мукА) by their context with phrase patterns and a three-layer BERT. Text in, the text with '+' before the stressed vowel out.",
++  "category": "community",
++  "status": "community",
++  "tasks": [
++    "stress"
++  ],
++  "modes": [
++    "offline"
++  ],
++  "languages": [
++    "ru"
++  ],
++  "runtime": {
++    "tags": [
++      "gguf"
++    ]
++  },
++  "capabilities": {},
++  "options": {
++    "request": [
++      {
++        "name": "language",
++        "type": "string",
++        "required": false,
++        "default": "ru",
++        "description": "Text language; only Russian."
++      },
++      {
++        "name": "put_yo",
++        "type": "bool",
++        "required": false,
++        "default": true,
++        "description": "Write 'ё' where the reading has it; off writes 'е'."
++      },
++      {
++        "name": "stress_single_vowel",
++        "type": "bool",
++        "required": false,
++        "default": true,
++        "description": "Mark the stress in words with one vowel as well."
++      },
++      {
++        "name": "accent",
++        "type": "bool",
++        "required": false,
++        "default": true,
++        "description": "Also stress the ordinary words with the n-gram accentor; off returns the homographs only."
++      }
++    ],
++    "session": [],
++    "load": []
++  },
++  "package_defaults": {
++    "download": {
++      "kind": "huggingface_snapshot",
++      "repo": "local/silero-stress-gguf-unpublished",
++      "revision": "0000000000000000000000000000000000000000",
++      "gated": false
++    }
++  },
++  "packages": [
++    {
++      "id": "silero_stress_ru_f32",
++      "display_name": "Silero Stress ru GGUF",
++      "default": true,
++      "format": "gguf",
++      "precision": "f32",
++      "target_directory": "Silero-Stress-GGUF",
++      "files": [
++        "silero-stress-ru.gguf"
++      ]
++    }
++  ],
++  "dependencies": [],
++  "ui": {
++    "recommended_package": "silero_stress_ru_f32",
++    "tags": [
++      "GGUF"
++    ],
++    "docs": []
++  },
++  "sources": [
++    {
++      "format": "gguf",
++      "roots": {
++        "model": ".",
++        "weights": "$gguf"
++      },
++      "files": {
++        "config": "model:config.json",
++        "vocab": "model:vocab.txt",
++        "homodict": "model:homodict.tsv",
++        "phrases": "model:phrases.tsv"
++      },
++      "optional_files": {
++        "notice": "model:NOTICE",
++        "license": "model:LICENSE-silero-stress",
++        "ngrams": "model:ngrams.txt",
++        "exceptions": "model:exceptions.tsv"
++      },
++      "tensors": {
++        "weights": "weights:"
++      }
++    },
++    {
++      "format": "safetensors",
++      "roots": {
++        "model": "."
++      },
++      "files": {
++        "config": "model:config.json",
++        "vocab": "model:vocab.txt",
++        "homodict": "model:homodict.tsv",
++        "phrases": "model:phrases.tsv"
++      },
++      "optional_files": {
++        "notice": "model:NOTICE",
++        "license": "model:LICENSE-silero-stress",
++        "ngrams": "model:ngrams.txt",
++        "exceptions": "model:exceptions.tsv"
++      },
++      "tensors": {
++        "weights": "model:model.safetensors"
++      }
++    }
++  ]
++}
+diff --git a/src/community_models/silero_stress/THIRD_PARTY_NOTICES.md b/src/community_models/silero_stress/THIRD_PARTY_NOTICES.md
+new file mode 100644
+index 0000000..a2977fc
+--- /dev/null
++++ b/src/community_models/silero_stress/THIRD_PARTY_NOTICES.md
+@@ -0,0 +1,27 @@
++# Silero Stress notices
++
++The homograph resolver follows models/homosolver.py and custom_tokenizers/bert_tokenizer.py of Silero Stress
++(https://github.com/snakers4/silero-stress, v1.5), MIT License. The GGUF made by tools/gguf/silero_stress_convert.py
++carries the weights, the word list and the phrases of its accentor.pt unchanged.
++
++MIT License
++
++Copyright (c) 2020-present Silero Team
++
++Permission is hereby granted, free of charge, to any person obtaining a copy
++of this software and associated documentation files (the "Software"), to deal
++in the Software without restriction, including without limitation the rights
++to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
++copies of the Software, and to permit persons to whom the Software is
++furnished to do so, subject to the following conditions:
++
++The above copyright notice and this permission notice shall be included in all
++copies or substantial portions of the Software.
++
++THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
++IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
++FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
++AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
++LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
++OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
++SOFTWARE.
+diff --git a/src/community_models/silero_stress/accentor.cpp b/src/community_models/silero_stress/accentor.cpp
+new file mode 100644
+index 0000000..fee881f
+--- /dev/null
++++ b/src/community_models/silero_stress/accentor.cpp
+@@ -0,0 +1,420 @@
++#include "engine/community_models/silero_stress/accentor.h"
++
++#include <algorithm>
++#include <cmath>
++#include <stdexcept>
++
++namespace engine::models::silero_stress {
++namespace {
++
++constexpr int64_t kEmb = 16;
++
++std::u32string decode_utf8(const std::string & text) {
++    std::u32string out;
++    for (size_t i = 0; i < text.size();) {
++        const auto byte = static_cast<unsigned char>(text[i]);
++        char32_t value = 0xFFFD;
++        size_t length = 1;
++        if (byte < 0x80) {
++            value = byte;
++        } else if ((byte >> 5) == 0x6) {
++            value = byte & 0x1F;
++            length = 2;
++        } else if ((byte >> 4) == 0xE) {
++            value = byte & 0x0F;
++            length = 3;
++        } else if ((byte >> 3) == 0x1E) {
++            value = byte & 0x07;
++            length = 4;
++        }
++        if (length > 1) {
++            bool ok = i + length <= text.size();
++            for (size_t k = 1; ok && k < length; ++k) {
++                const auto next = static_cast<unsigned char>(text[i + k]);
++                ok = (next & 0xC0) == 0x80;
++                value = (value << 6) | (next & 0x3F);
++            }
++            if (!ok) {
++                value = 0xFFFD;
++                length = 1;
++            }
++        }
++        out.push_back(value);
++        i += length;
++    }
++    return out;
++}
++
++std::string encode_utf8(const std::u32string & text) {
++    std::string out;
++    for (const char32_t c : text) {
++        if (c < 0x80) {
++            out.push_back(static_cast<char>(c));
++        } else if (c < 0x800) {
++            out.push_back(static_cast<char>(0xC0 | (c >> 6)));
++            out.push_back(static_cast<char>(0x80 | (c & 0x3F)));
++        } else if (c < 0x10000) {
++            out.push_back(static_cast<char>(0xE0 | (c >> 12)));
++            out.push_back(static_cast<char>(0x80 | ((c >> 6) & 0x3F)));
++            out.push_back(static_cast<char>(0x80 | (c & 0x3F)));
++        } else {
++            out.push_back(static_cast<char>(0xF0 | (c >> 18)));
++            out.push_back(static_cast<char>(0x80 | ((c >> 12) & 0x3F)));
++            out.push_back(static_cast<char>(0x80 | ((c >> 6) & 0x3F)));
++            out.push_back(static_cast<char>(0x80 | (c & 0x3F)));
++        }
++    }
++    return out;
++}
++
++bool is_cyr_upper(char32_t c) { return (c >= 0x410 && c <= 0x42F) || c == 0x401; }
++bool is_cyr_lower(char32_t c) { return (c >= 0x430 && c <= 0x44F) || c == 0x451; }
++bool is_cyr(char32_t c) { return is_cyr_upper(c) || is_cyr_lower(c); }
++
++char32_t lower(char32_t c) {
++    if (c >= 'A' && c <= 'Z') {
++        return c + 32;
++    }
++    if (c >= 0x410 && c <= 0x42F) {
++        return c + 32;
++    }
++    return c == 0x401 ? 0x451 : c;
++}
++
++// Python str.islower() of one character (the letters this code can meet).
++bool is_lower_char(char32_t c) { return is_cyr_lower(c) || (c >= 'a' && c <= 'z'); }
++
++bool is_space(char32_t c) {
++    return (c >= 9 && c <= 13) || (c >= 0x1C && c <= 0x20) || c == 0x85 || c == 0xA0 || c == 0x1680 ||
++        (c >= 0x2000 && c <= 0x200A) || c == 0x2028 || c == 0x2029 || c == 0x202F || c == 0x205F || c == 0x3000;
++}
++
++// The separators of re.split(r'([\s.,!?;:<>=()/\\]+)').
++bool is_separator(char32_t c) {
++    switch (c) {
++    case '.': case ',': case '!': case '?': case ';': case ':': case '<': case '>': case '=': case '(': case ')':
++    case '/': case '\\':
++        return true;
++    default:
++        return is_space(c);
++    }
++}
++
++bool is_vowel(char32_t c) {  // 'аоуыэиеяёю'
++    return c == 0x430 || c == 0x43E || c == 0x443 || c == 0x44B || c == 0x44D || c == 0x438 || c == 0x435 ||
++        c == 0x44F || c == 0x451 || c == 0x44E;
++}
++
++constexpr char32_t kYe = 0x435;
++constexpr char32_t kYo = 0x451;
++constexpr char32_t kYoUpper = 0x401;
++
++struct Linear {
++    std::vector<float> w;  // [out][in]
++    std::vector<float> b;
++    int64_t in = 0, out = 0;
++};
++
++struct Mlp {
++    Linear layer[4];
++};
++
++}  // namespace
++
++struct Accentor::State {
++    std::shared_ptr<const SileroStressAssets> assets;
++    std::vector<float> embedding;  // [num_ngrams][16]
++    Mlp stress, yo;
++    int32_t unk = -1;
++
++    static Linear load_linear(const assets::TensorSource & source, const std::string & prefix) {
++        Linear l;
++        l.w = source.require_f32(prefix + ".weight");
++        l.b = source.require_f32(prefix + ".bias");
++        l.out = static_cast<int64_t>(l.b.size());
++        l.in = static_cast<int64_t>(l.w.size()) / std::max<int64_t>(1, l.out);
++        if (l.out == 0 || l.w.size() != static_cast<size_t>(l.in * l.out)) {
++            throw std::runtime_error("Silero Stress accentor: bad layer " + prefix);
++        }
++        return l;
++    }
++
++    static Mlp load_mlp(const assets::TensorSource & source, const std::string & prefix) {
++        Mlp m;
++        for (int i = 0; i < 4; ++i) {
++            m.layer[i] = load_linear(source, prefix + "." + std::to_string(i * 2));
++        }
++        return m;
++    }
++
++    // The probabilities (softmax) of an MLP on the embedding of one word.
++    static std::vector<float> run(const Mlp & m, const std::vector<float> & x0) {
++        std::vector<float> x = x0;
++        for (int i = 0; i < 4; ++i) {
++            const auto & l = m.layer[i];
++            if (static_cast<int64_t>(x.size()) != l.in) {
++                throw std::runtime_error("Silero Stress accentor: layer size mismatch");
++            }
++            std::vector<float> y(static_cast<size_t>(l.out));
++            for (int64_t o = 0; o < l.out; ++o) {
++                float sum = l.b[static_cast<size_t>(o)];
++                const float * row = l.w.data() + o * l.in;
++                for (int64_t k = 0; k < l.in; ++k) {
++                    sum += row[k] * x[static_cast<size_t>(k)];
++                }
++                y[static_cast<size_t>(o)] = (i < 3 && sum < 0.0F) ? 0.0F : sum;
++            }
++            x = std::move(y);
++        }
++        const float top = *std::max_element(x.begin(), x.end());
++        float total = 0.0F;
++        for (auto & v : x) {
++            v = std::exp(v - top);
++            total += v;
++        }
++        for (auto & v : x) {
++            v /= total;
++        }
++        return x;
++    }
++
++    // models/modules.py word_ngrams(word, 1, len(word) + 3) over "<word>", then embedding_bag mean.
++    std::vector<float> embed(const std::u32string & word) const {
++        const std::u32string text = U"<" + word + U">";
++        std::vector<int32_t> ids;
++        const int64_t max_len = static_cast<int64_t>(word.size()) + 3;
++        for (int64_t n = 1; n <= max_len; ++n) {
++            for (int64_t i = 0; i + n <= static_cast<int64_t>(text.size()); ++i) {
++                const auto found = assets->ngrams.find(encode_utf8(text.substr(static_cast<size_t>(i), static_cast<size_t>(n))));
++                if (found != assets->ngrams.end()) {
++                    ids.push_back(found->second);
++                }
++            }
++        }
++        if (ids.empty()) {
++            ids.push_back(unk);
++        }
++        std::vector<float> out(kEmb, 0.0F);
++        for (const int32_t id : ids) {
++            const float * row = embedding.data() + static_cast<int64_t>(id) * kEmb;
++            for (int64_t c = 0; c < kEmb; ++c) {
++                out[static_cast<size_t>(c)] += row[c];
++            }
++        }
++        for (auto & v : out) {
++            v /= static_cast<float>(ids.size());
++        }
++        return out;
++    }
++};
++
++Accentor::Accentor(std::shared_ptr<const SileroStressAssets> assets) : state_(std::make_unique<State>()) {
++    auto & s = *state_;
++    s.assets = std::move(assets);
++    if (!s.assets->has_accentor()) {
++        throw std::runtime_error("Silero Stress: this package has no accentor");
++    }
++    const auto & source = *s.assets->weights;
++    s.embedding = source.require_f32("acc.embedding.weight");
++    if (s.embedding.size() % kEmb != 0 || s.embedding.size() / kEmb <= static_cast<size_t>(s.assets->ngrams.size() - 1)) {
++        throw std::runtime_error("Silero Stress accentor: the n-gram table does not match the list");
++    }
++    s.stress = State::load_mlp(source, "acc.stress_clf");
++    s.yo = State::load_mlp(source, "acc.yo_clf");
++    const auto unk = s.assets->ngrams.find("UNK");
++    if (unk == s.assets->ngrams.end()) {
++        throw std::runtime_error("Silero Stress accentor: no UNK n-gram");
++    }
++    s.unk = unk->second;
++}
++
++Accentor::~Accentor() = default;
++
++std::string Accentor::accent(const std::string & text, const AccentOptions & options) const {
++    const auto & s = *state_;
++    const std::u32string sentence = decode_utf8(text);
++    std::u32string result;
++
++    // re.split with a capturing group: text pieces and separator runs alternate.
++    std::vector<std::u32string> pieces;
++    {
++        std::u32string current;
++        bool in_sep = false;
++        for (const char32_t c : sentence) {
++            const bool sep = is_separator(c);
++            if (sep != in_sep) {
++                pieces.push_back(current);
++                current.clear();
++                in_sep = sep;
++            }
++            current.push_back(c);
++        }
++        pieces.push_back(current);
++    }
++
++    for (const auto & piece : pieces) {
++        // word.split('-')
++        std::vector<std::u32string> parts{U""};
++        for (const char32_t c : piece) {
++            if (c == '-') {
++                parts.emplace_back();
++            } else {
++                parts.back().push_back(c);
++            }
++        }
++        std::vector<std::u32string> tokens;
++        std::vector<bool> mask;
++        for (size_t k = 0; k < parts.size(); ++k) {
++            const bool last = k + 1 == parts.size();
++            tokens.push_back(last ? parts[k] : parts[k] + U"-");
++            mask.push_back(parts.size() == 1 || !last || parts[k] != U"то");
++        }
++        for (size_t k = 0; k < tokens.size(); ++k) {
++            std::u32string raw = tokens[k];
++            std::u32string clean;
++            for (const char32_t c : raw) {
++                const char32_t l = lower(c);
++                if (is_cyr(l)) {
++                    clean.push_back(l);
++                }
++            }
++            if (!mask[k] || clean.empty()) {
++                result += raw;
++                continue;
++            }
++            std::u32string low;
++            for (const char32_t c : raw) {
++                low.push_back(lower(c));
++            }
++            const bool have_stress = low.find(U'+') != std::u32string::npos;
++            const bool have_yo = low.find(kYo) != std::u32string::npos;
++            if (have_stress && have_yo) {
++                result += raw;
++                continue;
++            }
++            if (!have_stress && have_yo) {
++                size_t vowels = 0;
++                for (const char32_t c : low) {
++                    vowels += is_vowel(c) ? 1 : 0;
++                }
++                if (vowels == 1 && !options.stress_single_vowel) {
++                    result += raw;
++                    continue;
++                }
++                size_t extra = 0;
++                for (size_t i = 0; i < low.size(); ++i) {
++                    if (low[i] == kYo) {
++                        raw.insert(raw.begin() + static_cast<std::ptrdiff_t>(i + extra), U'+');
++                        ++extra;
++                    }
++                }
++                result += raw;
++                continue;
++            }
++
++            const std::string clean_key = encode_utf8(clean);
++            const auto exception = s.assets->exceptions.find(clean_key);
++            if (exception != s.assets->exceptions.end()) {
++                const int64_t exc_stress = exception->second[0];
++                const int64_t exc_yo = exception->second[1];
++                const auto yoed = [](char32_t c) { return is_lower_char(c) ? kYo : kYoUpper; };
++                if (have_stress) {
++                    std::vector<size_t> marks;
++                    std::u32string word;
++                    for (size_t i = 0; i < raw.size(); ++i) {
++                        if (raw[i] == '+') {
++                            marks.push_back(i);
++                        } else {
++                            word.push_back(raw[i]);
++                        }
++                    }
++                    if (exc_yo != -1 &&
++                        std::find(marks.begin(), marks.end(), static_cast<size_t>(exc_yo + 1)) != marks.end() &&
++                        exc_yo >= 0 && static_cast<size_t>(exc_yo) < word.size()) {
++                        word[static_cast<size_t>(exc_yo)] = yoed(word[static_cast<size_t>(exc_yo)]);
++                    }
++                    for (const size_t pos : marks) {
++                        word.insert(word.begin() + static_cast<std::ptrdiff_t>(std::min(pos, word.size())), U'+');
++                    }
++                    result += word;
++                } else {
++                    if (exc_yo != -1 && exc_yo >= 0 && static_cast<size_t>(exc_yo) < raw.size()) {
++                        raw[static_cast<size_t>(exc_yo)] = yoed(raw[static_cast<size_t>(exc_yo)]);
++                    }
++                    const size_t at = static_cast<size_t>(std::clamp<int64_t>(exc_stress, 0, static_cast<int64_t>(raw.size())));
++                    raw.insert(raw.begin() + static_cast<std::ptrdiff_t>(at), U'+');
++                    result += raw;
++                }
++                continue;
++            }
++
++            // the network
++            const auto emb = s.embed(clean);
++            const auto stress_probs = State::run(s.stress, emb);
++            const auto yo_probs = State::run(s.yo, emb);
++            const auto stress_pred = static_cast<int64_t>(std::max_element(stress_probs.begin(), stress_probs.end()) - stress_probs.begin());
++            const auto yo_pred = static_cast<int64_t>(std::max_element(yo_probs.begin(), yo_probs.end()) - yo_probs.begin());
++            bool set_stress = stress_probs[static_cast<size_t>(stress_pred)] > 0.5F && !have_stress;
++            const bool set_yo = options.put_yo ? yo_probs[static_cast<size_t>(yo_pred)] > 0.5F : false;
++
++            std::vector<int64_t> stressed_ids{stress_pred};
++            if (have_stress) {
++                stressed_ids.clear();
++                int64_t count = 0;
++                for (const char32_t c : low) {
++                    if (c == '+') {
++                        stressed_ids.push_back(count);
++                        count = 0;
++                    } else {
++                        count += is_vowel(c) ? 1 : 0;
++                    }
++                }
++                stressed_ids.push_back(count);
++            }
++            std::vector<size_t> vowel_ids, ye_ids;
++            for (size_t i = 0; i < low.size(); ++i) {
++                if (is_vowel(low[i])) {
++                    vowel_ids.push_back(i);
++                }
++                if (low[i] == kYe) {
++                    ye_ids.push_back(i);
++                }
++            }
++            std::vector<size_t> stress_positions;
++            for (const int64_t id : stressed_ids) {
++                if (id >= 0 && static_cast<size_t>(id) < vowel_ids.size()) {
++                    stress_positions.push_back(vowel_ids[static_cast<size_t>(id)]);
++                }
++            }
++            std::vector<size_t> yo_positions;
++            if (yo_pred > 0 && static_cast<size_t>(yo_pred - 1) < ye_ids.size()) {
++                yo_positions.push_back(ye_ids[static_cast<size_t>(yo_pred - 1)]);
++            }
++            if (vowel_ids.empty()) {
++                result += raw;
++                continue;
++            }
++            for (const size_t pos : yo_positions) {
++                if (std::find(stress_positions.begin(), stress_positions.end(), pos) != stress_positions.end() && set_yo &&
++                    low[pos] == kYe) {
++                    raw[pos] = is_lower_char(raw[pos]) ? kYo : kYoUpper;
++                }
++            }
++            if (vowel_ids.size() == 1) {
++                stress_positions = {vowel_ids[0]};
++                set_stress = options.stress_single_vowel;
++            }
++            if (!have_stress && set_stress) {
++                size_t extra = 0;
++                for (const size_t pos : stress_positions) {
++                    raw.insert(raw.begin() + static_cast<std::ptrdiff_t>(pos + extra), U'+');
++                    ++extra;
++                }
++            }
++            result += raw;
++        }
++    }
++    return encode_utf8(result);
++}
++
++}  // namespace engine::models::silero_stress
+diff --git a/src/community_models/silero_stress/homosolver.cpp b/src/community_models/silero_stress/homosolver.cpp
+new file mode 100644
+index 0000000..b79b7d0
+--- /dev/null
++++ b/src/community_models/silero_stress/homosolver.cpp
+@@ -0,0 +1,886 @@
++#include "engine/community_models/silero_stress/homosolver.h"
++
++#include "engine/framework/core/backend_weight_store.h"
++#include "engine/framework/io/json.h"
++#include "engine/framework/model_spec/package.h"
++#include "engine/framework/runtime/cache_slots.h"
++
++#include "ggml-alloc.h"
++#include "ggml-backend.h"
++
++#include <algorithm>
++#include <cmath>
++#include <cstring>
++#include <functional>
++#include <sstream>
++#include <stdexcept>
++
++namespace engine::models::silero_stress {
++namespace {
++
++namespace json = engine::io::json;
++
++constexpr size_t kWeightArenaBytes = 4ULL * 1024ULL * 1024ULL;
++constexpr size_t kGraphArenaBytes = 16ULL * 1024ULL * 1024ULL;
++constexpr size_t kIoArenaBytes = 256ULL * 1024ULL;
++constexpr size_t kCachedGraphs = 8;
++constexpr int64_t kMaxPositions = 2048;
++
++// ---------------------------------------------------------------- UTF-8
++
++std::u32string decode_utf8(const std::string & text, std::vector<size_t> * offsets = nullptr) {
++    std::u32string out;
++    out.reserve(text.size());
++    if (offsets != nullptr) {
++        offsets->clear();
++        offsets->reserve(text.size() + 1);
++    }
++    for (size_t i = 0; i < text.size();) {
++        const auto byte = static_cast<unsigned char>(text[i]);
++        char32_t value = 0xFFFD;
++        size_t length = 1;
++        if (byte < 0x80) {
++            value = byte;
++        } else if ((byte >> 5) == 0x6) {
++            value = byte & 0x1F;
++            length = 2;
++        } else if ((byte >> 4) == 0xE) {
++            value = byte & 0x0F;
++            length = 3;
++        } else if ((byte >> 3) == 0x1E) {
++            value = byte & 0x07;
++            length = 4;
++        }
++        if (length > 1) {
++            bool ok = i + length <= text.size();
++            for (size_t k = 1; ok && k < length; ++k) {
++                const auto next = static_cast<unsigned char>(text[i + k]);
++                ok = (next & 0xC0) == 0x80;
++                value = (value << 6) | (next & 0x3F);
++            }
++            if (!ok) {
++                value = 0xFFFD;
++                length = 1;
++            }
++        }
++        if (offsets != nullptr) {
++            offsets->push_back(i);
++        }
++        out.push_back(value);
++        i += length;
++    }
++    if (offsets != nullptr) {
++        offsets->push_back(text.size());
++    }
++    return out;
++}
++
++std::string encode_utf8(const std::u32string & text) {
++    std::string out;
++    for (const char32_t c : text) {
++        if (c < 0x80) {
++            out.push_back(static_cast<char>(c));
++        } else if (c < 0x800) {
++            out.push_back(static_cast<char>(0xC0 | (c >> 6)));
++            out.push_back(static_cast<char>(0x80 | (c & 0x3F)));
++        } else if (c < 0x10000) {
++            out.push_back(static_cast<char>(0xE0 | (c >> 12)));
++            out.push_back(static_cast<char>(0x80 | ((c >> 6) & 0x3F)));
++            out.push_back(static_cast<char>(0x80 | (c & 0x3F)));
++        } else {
++            out.push_back(static_cast<char>(0xF0 | (c >> 18)));
++            out.push_back(static_cast<char>(0x80 | ((c >> 12) & 0x3F)));
++            out.push_back(static_cast<char>(0x80 | ((c >> 6) & 0x3F)));
++            out.push_back(static_cast<char>(0x80 | (c & 0x3F)));
++        }
++    }
++    return out;
++}
++
++// ---------------------------------------------------------------- characters (the alphabet the original handles)
++
++bool is_cyr_upper(char32_t c) { return (c >= 0x410 && c <= 0x42F) || c == 0x401; }
++bool is_cyr_lower(char32_t c) { return (c >= 0x430 && c <= 0x44F) || c == 0x451; }
++bool is_cyr(char32_t c) { return is_cyr_upper(c) || is_cyr_lower(c); }
++bool is_latin(char32_t c) { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z'); }
++
++char32_t lower(char32_t c) {
++    if (c >= 'A' && c <= 'Z') {
++        return c + 32;
++    }
++    if (c >= 0x410 && c <= 0x42F) {
++        return c + 32;
++    }
++    if (c == 0x401) {
++        return 0x451;
++    }
++    return c;
++}
++
++char32_t upper(char32_t c) {
++    if (c >= 'a' && c <= 'z') {
++        return c - 32;
++    }
++    if (c >= 0x430 && c <= 0x44F) {
++        return c - 32;
++    }
++    if (c == 0x451) {
++        return 0x401;
++    }
++    return c;
++}
++
++// Python's str.isspace() / the \s of re for a str.
++bool is_space(char32_t c) {
++    return (c >= 9 && c <= 13) || (c >= 0x1C && c <= 0x20) || c == 0x85 || c == 0xA0 || c == 0x1680 ||
++        (c >= 0x2000 && c <= 0x200A) || c == 0x2028 || c == 0x2029 || c == 0x202F || c == 0x205F || c == 0x3000;
++}
++
++bool is_phrase_letter(char32_t c) { return is_cyr(c) || c == '-'; }  // [а-яА-ЯёЁ\-]
++
++// ---------------------------------------------------------------- context cleaning (_clean_text)
++
++std::u32string collapse_spaces(const std::u32string & in) {
++    std::u32string out;
++    bool space = false;
++    for (const char32_t c : in) {
++        if (is_space(c)) {
++            if (!space) {
++                out.push_back(U' ');
++            }
++            space = true;
++        } else {
++            out.push_back(c);
++            space = false;
++        }
++    }
++    return out;
++}
++
++bool is_stop(char32_t c) { return c == '.' || c == '!' || c == '?'; }
++bool is_punct(char32_t c) { return c == '.' || c == ',' || c == '!' || c == '?'; }
++
++// ([.!?])\1+ -> \1 and ,{2,} -> ,
++std::u32string collapse_repeats(const std::u32string & in) {
++    std::u32string out;
++    for (const char32_t c : in) {
++        if (!out.empty() && out.back() == c && (is_stop(c) || c == ',')) {
++            continue;
++        }
++        out.push_back(c);
++    }
++    return out;
++}
++
++std::u32string clean_text(const std::u32string & text, bool is_start) {
++    if (text.empty()) {
++        return {};
++    }
++    std::u32string t;
++    for (const char32_t c : text) {  // [^a-zA-Zа-яА-ЯёЁ0-9\s.!?,\-] removed
++        if (is_latin(c) || is_cyr(c) || (c >= '0' && c <= '9') || is_space(c) || is_punct(c) || c == '-') {
++            t.push_back(c);
++        }
++    }
++    t = collapse_spaces(t);
++    {  // -{2,} -> ' - '
++        std::u32string out;
++        for (size_t i = 0; i < t.size();) {
++            if (t[i] == '-') {
++                size_t j = i;
++                while (j < t.size() && t[j] == '-') {
++                    ++j;
++                }
++                if (j - i >= 2) {
++                    out += U" - ";
++                } else {
++                    out.push_back('-');
++                }
++                i = j;
++            } else {
++                out.push_back(t[i++]);
++            }
++        }
++        t = std::move(out);
++    }
++    t = collapse_repeats(t);
++    {  // \s+([.,!?]) -> \1
++        std::u32string out;
++        for (size_t i = 0; i < t.size();) {
++            if (is_space(t[i])) {
++                size_t j = i;
++                while (j < t.size() && is_space(t[j])) {
++                    ++j;
++                }
++                if (j < t.size() && is_punct(t[j])) {
++                    i = j;
++                    continue;
++                }
++                out.append(t, i, j - i);
++                i = j;
++            } else {
++                out.push_back(t[i++]);
++            }
++        }
++        t = std::move(out);
++    }
++    t = collapse_repeats(t);
++    {  // ([.,!?])(?=\S) -> '\1 '
++        std::u32string out;
++        for (size_t i = 0; i < t.size(); ++i) {
++            out.push_back(t[i]);
++            if (is_punct(t[i]) && i + 1 < t.size() && !is_space(t[i + 1])) {
++                out.push_back(U' ');
++            }
++        }
++        t = std::move(out);
++    }
++    t = collapse_spaces(t);
++    while (!t.empty() && t.front() == ' ') {
++        t.erase(t.begin());
++    }
++    while (!t.empty() && t.back() == ' ') {
++        t.pop_back();
++    }
++    if (is_start) {
++        size_t skip = 0;
++        while (skip < t.size() && (t[skip] == ' ' || t[skip] == '.' || t[skip] == ',' || t[skip] == '!' ||
++                                   t[skip] == '?' || t[skip] == '-')) {
++            ++skip;
++        }
++        t.erase(0, skip);
++        if (!t.empty()) {
++            t[0] = upper(t[0]);
++            for (size_t i = 1; i < t.size(); ++i) {
++                t[i] = lower(t[i]);
++            }
++        }
++    } else if (!t.empty()) {
++        for (size_t i = 1; i < t.size(); ++i) {
++            t[i] = lower(t[i]);
++        }
++        if (!is_stop(t.back())) {
++            t.push_back('.');
++        }
++    }
++    return t;
++}
++
++std::u32string strip_spaces(std::u32string t) {
++    size_t a = 0;
++    while (a < t.size() && is_space(t[a])) {
++        ++a;
++    }
++    size_t b = t.size();
++    while (b > a && is_space(t[b - 1])) {
++        --b;
++    }
++    return t.substr(a, b - a);
++}
++
++std::u32string fold(const std::u32string & text) {
++    std::u32string out = text;
++    for (auto & c : out) {
++        c = lower(c);
++    }
++    return out;
++}
++
++// ---------------------------------------------------------------- phrases
++
++// The compiled regex of the original: per position, per reading in the order of the pattern, per phrase in order, the
++// phrase must start after a non-letter and end before a non-letter.
++const PhraseVariant * match_phrases(const std::vector<PhraseVariant> & variants, const std::u32string & text) {
++    const std::u32string folded = fold(text);
++    const size_t n = text.size();
++    for (size_t p = 0; p <= n; ++p) {
++        if (p > 0 && is_phrase_letter(text[p - 1])) {
++            continue;
++        }
++        for (const auto & variant : variants) {
++            for (const auto & phrase : variant.phrases) {
++                const size_t len = phrase.size();
++                if (p + len > n || folded.compare(p, len, phrase) != 0) {
++                    continue;
++                }
++                if (p + len < n && is_phrase_letter(text[p + len])) {
++                    continue;
++                }
++                return &variant;
++            }
++        }
++    }
++    return nullptr;
++}
++
++// ---------------------------------------------------------------- the model
++
++struct ContextDeleter {
++    void operator()(ggml_context * context) const noexcept {
++        if (context != nullptr) {
++            ggml_free(context);
++        }
++    }
++};
++
++struct Graph {
++    ~Graph() {
++        core::free_backend_graph_plan(backend, plan);
++        core::release_backend_graph_resources(backend, graph);
++        if (allocator != nullptr) {
++            ggml_gallocr_free(allocator);
++        }
++        if (io_buffer != nullptr) {
++            ggml_backend_buffer_free(io_buffer);
++        }
++    }
++    ggml_backend_t backend = nullptr;
++    std::unique_ptr<ggml_context, ContextDeleter> io;
++    std::unique_ptr<ggml_context, ContextDeleter> nodes;
++    ggml_backend_buffer_t io_buffer = nullptr;
++    ggml_gallocr_t allocator = nullptr;
++    ggml_backend_graph_plan_t plan = nullptr;
++    ggml_cgraph * graph = nullptr;
++    ggml_tensor * input = nullptr;
++    ggml_tensor * output = nullptr;
++};
++
++}  // namespace
++
++struct Homosolver::State {
++    std::shared_ptr<const SileroStressAssets> assets;
++    ggml_backend_t backend = nullptr;
++    core::BackendType backend_type = core::BackendType::Cpu;
++    std::shared_ptr<core::BackendWeightStore> store;
++    std::unordered_map<std::string, ggml_tensor *> weights;
++    runtime::CacheSlots<std::pair<std::string, int64_t>, std::unique_ptr<Graph>> graphs{kCachedGraphs};
++    std::vector<int8_t> codes;  // [vocab][hidden]
++    float emb_scale = 1.0F, emb_zero = 0.0F;
++    std::vector<float> clf0_w, clf0_b, clf3_w, clf3_b;
++
++    ~State() {
++        graphs.clear();
++        store.reset();
++        if (backend != nullptr) {
++            ggml_backend_free(backend);
++        }
++    }
++
++    ggml_tensor * w(const std::string & name) const {
++        const auto found = weights.find("homo." + name);
++        if (found == weights.end()) {
++            throw std::runtime_error("Silero Stress: missing tensor " + name);
++        }
++        return found->second;
++    }
++
++    ggml_tensor * linear(ggml_context * g, ggml_tensor * x, const std::string & name) const {
++        return ggml_add(g, ggml_mul_mat(g, w(name + ".weight"), x), w(name + ".bias"));
++    }
++
++    ggml_tensor * norm(ggml_context * g, ggml_tensor * x, const std::string & name) const {
++        return ggml_add(g, ggml_mul(g, ggml_norm(g, x, 1.0e-12F), w(name + ".weight")), w(name + ".bias"));
++    }
++
++    // Self-attention of x [C, T], no mask (the original feeds the padding to the model as it is).
++    ggml_tensor * attention(ggml_context * g, ggml_tensor * x, const std::string & l) const {
++        const int64_t C = x->ne[0];
++        const int64_t T = x->ne[1];
++        const int64_t heads = assets->heads;
++        const int64_t d = C / heads;
++        auto * q = ggml_cont(g, ggml_permute(g, ggml_reshape_3d(g, linear(g, x, l + "attention.self.query"), d, heads, T), 0, 2, 1, 3));
++        auto * k = ggml_cont(g, ggml_permute(g, ggml_reshape_3d(g, linear(g, x, l + "attention.self.key"), d, heads, T), 0, 2, 1, 3));
++        auto * v = ggml_cont(g, ggml_permute(g, ggml_reshape_3d(g, linear(g, x, l + "attention.self.value"), d, heads, T), 1, 2, 0, 3));
++        auto * scores = ggml_scale(g, ggml_mul_mat(g, k, q), 1.0F / std::sqrt(static_cast<float>(d)));
++        auto * out = ggml_mul_mat(g, v, ggml_soft_max(g, scores));
++        return ggml_reshape_2d(g, ggml_cont(g, ggml_permute(g, out, 0, 2, 1, 3)), C, T);
++    }
++
++    // Hidden states [hidden, T] of one padded row whose embeddings come in as the input.
++    Graph & graph_for(int64_t T) {
++        const std::pair<std::string, int64_t> key{"bert", T};
++        if (auto * cached = graphs.find(key)) {
++            return **cached;
++        }
++        graphs.set_capacity(kCachedGraphs - 1);
++        graphs.set_capacity(kCachedGraphs);
++        auto graph = std::make_unique<Graph>();
++        graph->backend = backend;
++        graph->io.reset(ggml_init({kIoArenaBytes, nullptr, true}));
++        graph->nodes.reset(ggml_init({kGraphArenaBytes, nullptr, true}));
++        auto * g = graph->nodes.get();
++        const int64_t H = assets->hidden;
++        graph->input = ggml_new_tensor_2d(graph->io.get(), GGML_TYPE_F32, H, T);
++        ggml_set_input(graph->input);
++        auto * pos = w("bert.embeddings.position_embeddings.weight");
++        auto * type = w("bert.embeddings.token_type_embeddings.weight");
++        auto * x = ggml_add(g, ggml_add(g, graph->input, ggml_view_1d(g, type, H, 0)),
++                            ggml_view_2d(g, pos, H, T, pos->nb[1], 0));
++        x = norm(g, x, "bert.embeddings.LayerNorm");
++        for (int64_t layer = 0; layer < assets->layers; ++layer) {
++            const auto l = "bert.encoder.layer." + std::to_string(layer) + ".";
++            auto * a = attention(g, x, l);
++            x = norm(g, ggml_add(g, linear(g, a, l + "attention.output.dense"), x), l + "attention.output.LayerNorm");
++            auto * f = ggml_gelu_erf(g, linear(g, x, l + "intermediate.dense"));
++            x = norm(g, ggml_add(g, linear(g, f, l + "output.dense"), x), l + "output.LayerNorm");
++        }
++        graph->output = ggml_cont(g, x);
++        ggml_set_output(graph->output);
++        graph->graph = ggml_new_graph_custom(g, 8192, false);
++        ggml_build_forward_expand(graph->graph, graph->output);
++        graph->io_buffer = ggml_backend_alloc_ctx_tensors(graph->io.get(), backend);
++        graph->allocator = ggml_gallocr_new(ggml_backend_get_default_buffer_type(backend));
++        if (graph->io_buffer == nullptr || graph->allocator == nullptr ||
++            !ggml_gallocr_reserve(graph->allocator, graph->graph) ||
++            !ggml_gallocr_alloc_graph(graph->allocator, graph->graph)) {
++            throw std::runtime_error("Silero Stress: failed to allocate the graph");
++        }
++        graph->plan = core::create_backend_graph_plan_if_host(backend, graph->graph);
++        auto & out = *graph;
++        graphs.put(key, std::move(graph));
++        return out;
++    }
++
++    // Logits of the rows, each padded to T tokens.
++    std::vector<float> run(const std::vector<std::vector<int32_t>> & rows, const std::vector<int64_t> & starts,
++                           const std::vector<int64_t> & ends, int64_t T) {
++        const int64_t H = assets->hidden;
++        const int64_t vocab = static_cast<int64_t>(codes.size()) / H;
++        auto & graph = graph_for(T);
++        std::vector<float> logits;
++        std::vector<float> embedded(static_cast<size_t>(H * T));
++        for (size_t r = 0; r < rows.size(); ++r) {
++            for (int64_t t = 0; t < T; ++t) {
++                const int64_t id = rows[r][static_cast<size_t>(t)];
++                if (id < 0 || id >= vocab) {
++                    throw std::runtime_error("Silero Stress: token id out of the table");
++                }
++                for (int64_t c = 0; c < H; ++c) {
++                    embedded[static_cast<size_t>(t * H + c)] =
++                        emb_scale * (static_cast<float>(codes[static_cast<size_t>(id * H + c)]) - emb_zero);
++                }
++            }
++            ggml_backend_tensor_set(graph.input, embedded.data(), 0, embedded.size() * sizeof(float));
++            const auto status = core::compute_backend_graph(graph.backend, graph.graph, graph.plan, "Silero Stress");
++            ggml_backend_synchronize(graph.backend);
++            if (status != GGML_STATUS_SUCCESS) {
++                throw std::runtime_error("Silero Stress: compute failed");
++            }
++            std::vector<float> hidden(static_cast<size_t>(H * T));
++            ggml_backend_tensor_get(graph.output, hidden.data(), 0, hidden.size() * sizeof(float));
++            const int64_t start = starts[r];
++            const int64_t end = ends[r];
++            std::vector<float> features(static_cast<size_t>(2 * H), 0.0F);
++            std::copy_n(hidden.data() + start * H, H, features.data());
++            const int64_t count = end - (start + 1);
++            for (int64_t t = start + 1; t < end; ++t) {
++                for (int64_t c = 0; c < H; ++c) {
++                    features[static_cast<size_t>(H + c)] += hidden[static_cast<size_t>(t * H + c)];
++                }
++            }
++            for (int64_t c = 0; c < H; ++c) {
++                auto & value = features[static_cast<size_t>(H + c)];
++                value = count > 0 ? value / static_cast<float>(count) : std::nanf("");
++            }
++            const int64_t mid = static_cast<int64_t>(clf0_b.size());
++            double logit = clf3_b.at(0);
++            for (int64_t o = 0; o < mid; ++o) {
++                double sum = clf0_b[static_cast<size_t>(o)];
++                for (int64_t k = 0; k < 2 * H; ++k) {
++                    sum += static_cast<double>(clf0_w[static_cast<size_t>(o * 2 * H + k)]) * features[static_cast<size_t>(k)];
++                }
++                logit += static_cast<double>(clf3_w[static_cast<size_t>(o)]) * std::max(0.0, sum);
++            }
++            logits.push_back(static_cast<float>(logit));
++        }
++        return logits;
++    }
++};
++
++// ---------------------------------------------------------------- assets
++
++std::shared_ptr<const SileroStressAssets> load_silero_stress_assets(const std::filesystem::path & model_path) {
++    auto out = std::make_shared<SileroStressAssets>();
++    out->resources = engine::model_spec::load_resource_bundle_for_family(model_path, "silero_stress");
++    const auto config = out->resources.parse_json("config");
++    if (json::require_string(config, "format") != "silero_stress_v1") {
++        throw std::runtime_error("Silero Stress requires a silero_stress_v1 config");
++    }
++    out->layers = json::require_i64(config, "layers");
++    out->hidden = json::require_i64(config, "hidden");
++    out->heads = json::require_i64(config, "heads");
++    out->window_chars = static_cast<size_t>(json::require_i64(config, "window_chars"));
++    const auto & special = config.require("special");
++    out->unk_id = static_cast<int32_t>(json::require_i64(special, "unk"));
++    out->sep_id = static_cast<int32_t>(json::require_i64(special, "sep"));
++    out->pad_id = static_cast<int32_t>(json::require_i64(special, "pad"));
++    out->cls_id = static_cast<int32_t>(json::require_i64(special, "cls"));
++    out->homo_start_id = static_cast<int32_t>(json::require_i64(special, "homo_start"));
++    out->homo_end_id = static_cast<int32_t>(json::require_i64(special, "homo_end"));
++    if (out->layers < 1 || out->hidden < 1 || out->heads < 1 || out->hidden % out->heads != 0) {
++        throw std::runtime_error("Silero Stress: bad model dimensions");
++    }
++
++    const auto lines = [](const std::string & text, const std::function<void(const std::string &)> & fn) {
++        size_t pos = 0;
++        while (pos < text.size()) {
++            size_t end = text.find('\n', pos);
++            if (end == std::string::npos) {
++                end = text.size();
++            }
++            fn(text.substr(pos, end - pos));
++            pos = end + 1;
++        }
++    };
++    int32_t index = 0;
++    lines(out->resources.read_text("vocab"), [&](const std::string & token) { out->vocab[token] = index++; });
++    lines(out->resources.read_text("homodict"), [&](const std::string & line) {
++        const auto a = line.find('\t');
++        const auto b = a == std::string::npos ? a : line.find('\t', a + 1);
++        if (b == std::string::npos) {
++            return;
++        }
++        out->homodict[line.substr(0, a)] = {line.substr(a + 1, b - a - 1), line.substr(b + 1)};
++    });
++    lines(out->resources.read_text("phrases"), [&](const std::string & line) {
++        const auto a = line.find('\t');
++        const auto b = a == std::string::npos ? a : line.find('\t', a + 1);
++        if (b == std::string::npos) {
++            return;
++        }
++        auto & variants = out->phrases[line.substr(0, a)];
++        const auto reading = line.substr(a + 1, b - a - 1);
++        if (variants.empty() || variants.back().reading != reading) {
++            // a reading comes in one run of the file (the order of the groups of the pattern)
++            variants.push_back({reading, {}});
++        }
++        variants.back().phrases.push_back(fold(decode_utf8(line.substr(b + 1))));
++    });
++    if (out->resources.has_file("ngrams") && out->resources.has_file("exceptions")) {
++        index = 0;
++        lines(out->resources.read_text("ngrams"), [&](const std::string & gram) {
++            if (!gram.empty()) {
++                out->ngrams[gram] = index++;
++            }
++        });
++        lines(out->resources.read_text("exceptions"), [&](const std::string & line) {
++            const auto a = line.find('\t');
++            const auto b = a == std::string::npos ? a : line.find('\t', a + 1);
++            if (b == std::string::npos) {
++                return;
++            }
++            out->exceptions[line.substr(0, a)] = {std::stoi(line.substr(a + 1, b - a - 1)), std::stoi(line.substr(b + 1))};
++        });
++    }
++    out->weights = out->resources.open_tensor_source("weights");
++    if (!out->weights->has_tensor("homo.embedding_codes")) {
++        throw std::runtime_error("Silero Stress: homo.embedding_codes is missing");
++    }
++    return out;
++}
++
++// ---------------------------------------------------------------- Homosolver
++
++Homosolver::Homosolver(std::shared_ptr<const SileroStressAssets> assets, core::BackendConfig backend)
++    : state_(std::make_unique<State>()) {
++    auto & s = *state_;
++    s.assets = std::move(assets);
++    const auto & source = *s.assets->weights;
++    backend.threads = std::max(1, backend.threads);
++    s.backend = core::init_backend(backend);
++    s.backend_type = core::backend_type(s.backend);
++    core::set_backend_threads(s.backend, backend.threads);
++    s.store = std::make_shared<core::BackendWeightStore>(s.backend, s.backend_type, "silero_stress.weights",
++                                                         kWeightArenaBytes);
++    for (const auto & tensor : source.tensors()) {
++        if (tensor.name.rfind("homo.", 0) != 0 || tensor.name == "homo.embedding_codes" ||
++            tensor.name == "homo.embedding_quant" || tensor.name.rfind("homo.homo_clf.", 0) == 0 ||
++            tensor.name.find("pooler") != std::string::npos) {
++            continue;
++        }
++        s.weights.emplace(tensor.name,
++                          s.store->load_tensor(source, tensor.name, assets::TensorStorageType::Native, tensor.shape).tensor);
++    }
++    s.store->upload();
++    const auto raw = source.optional_tensor_data("homo.embedding_codes");
++    if (!raw) {
++        throw std::runtime_error("Silero Stress: homo.embedding_codes is missing");
++    }
++    s.codes.resize(raw->bytes.size());
++    std::memcpy(s.codes.data(), raw->bytes.data(), raw->bytes.size());
++    if (s.codes.empty() || s.codes.size() % static_cast<size_t>(s.assets->hidden) != 0) {
++        throw std::runtime_error("Silero Stress: bad embedding table");
++    }
++    const auto quant = source.require_f32("homo.embedding_quant");
++    if (quant.size() != 2) {
++        throw std::runtime_error("Silero Stress: bad embedding_quant");
++    }
++    s.emb_scale = quant[0];
++    s.emb_zero = quant[1];
++    s.clf0_w = source.require_f32("homo.homo_clf.0.weight");
++    s.clf0_b = source.require_f32("homo.homo_clf.0.bias");
++    s.clf3_w = source.require_f32("homo.homo_clf.3.weight");
++    s.clf3_b = source.require_f32("homo.homo_clf.3.bias");
++    if (s.clf0_w.size() != s.clf0_b.size() * 2 * static_cast<size_t>(s.assets->hidden) ||
++        s.clf3_w.size() != s.clf0_b.size() || s.clf3_b.size() != 1) {
++        throw std::runtime_error("Silero Stress: bad classifier head");
++    }
++}
++
++Homosolver::~Homosolver() = default;
++
++std::u32string Homosolver::clean_context(const std::u32string & text, bool is_start) {
++    return clean_text(text, is_start);
++}
++
++// SimpleBertTokenizer.encode of a cleaned text: whitespace words, punctuation split off, WordPiece, [CLS] .. [SEP].
++std::vector<int32_t> Homosolver::tokenize(const std::u32string & marked) const {
++    const auto & a = *state_->assets;
++    std::vector<std::u32string> words;
++    {
++        std::u32string current;
++        const auto flush = [&] {
++            if (!current.empty()) {
++                words.push_back(current);
++                current.clear();
++            }
++        };
++        std::u32string token;
++        std::vector<std::u32string> split;
++        for (size_t i = 0; i <= marked.size(); ++i) {
++            if (i == marked.size() || is_space(marked[i])) {
++                if (!token.empty()) {
++                    split.push_back(token);
++                    token.clear();
++                }
++            } else {
++                token.push_back(marked[i]);
++            }
++        }
++        for (const auto & piece : split) {
++            if (piece == U"[HOMO]" || piece == U"[/HOMO]") {
++                words.push_back(piece);
++                continue;
++            }
++            for (const char32_t c : piece) {  // ASCII punctuation is a token of its own
++                const bool punct = (c >= 33 && c <= 47) || (c >= 58 && c <= 64) || (c >= 91 && c <= 96) ||
++                    (c >= 123 && c <= 126);
++                if (punct) {
++                    flush();
++                    words.push_back(std::u32string(1, c));
++                } else {
++                    current.push_back(c);
++                }
++            }
++            flush();
++        }
++    }
++    std::vector<int32_t> ids{a.cls_id};
++    for (const auto & word : words) {
++        if (word.size() > 100) {
++            ids.push_back(a.unk_id);
++            continue;
++        }
++        std::vector<int32_t> pieces;
++        bool bad = false;
++        size_t start = 0;
++        while (start < word.size()) {
++            size_t end = word.size();
++            int32_t found = -1;
++            while (start < end) {
++                std::string sub = encode_utf8(word.substr(start, end - start));
++                if (start > 0) {
++                    sub = "##" + sub;
++                }
++                const auto it = a.vocab.find(sub);
++                if (it != a.vocab.end()) {
++                    found = it->second;
++                    break;
++                }
++                --end;
++            }
++            if (found < 0) {
++                bad = true;
++                break;
++            }
++            pieces.push_back(found);
++            start = end;
++        }
++        if (bad) {
++            ids.push_back(a.unk_id);
++        } else {
++            ids.insert(ids.end(), pieces.begin(), pieces.end());
++        }
++    }
++    ids.push_back(a.sep_id);
++    return ids;
++}
++
++std::vector<HomographResult> Homosolver::solve(const std::string & text) {
++    const auto & a = *state_->assets;
++    std::vector<size_t> offsets;
++    const std::u32string chars = decode_utf8(text, &offsets);
++
++    struct Row {
++        HomographResult result;
++        std::vector<int32_t> ids;
++        int64_t start = 0, end = 0;
++        std::array<std::string, 2> readings;
++        bool neural = false;
++    };
++    std::vector<Row> rows;
++
++    const size_t half = a.window_chars / 2;
++    const std::u32string open = U" [HOMO] ";
++    const std::u32string close = U" [/HOMO] ";
++    for (size_t i = 0; i < chars.size();) {
++        if (!(is_cyr(chars[i]) || chars[i] == '+')) {
++            ++i;
++            continue;
++        }
++        size_t j = i;
++        bool letters = false;
++        while (j < chars.size() && (is_cyr(chars[j]) || chars[j] == '+')) {
++            letters = letters || is_cyr(chars[j]);
++            ++j;
++        }
++        const size_t begin = i;
++        const size_t end = j;
++        i = j;
++        if (!letters) {
++            continue;
++        }
++        std::u32string word_lower = chars.substr(begin, end - begin);
++        for (auto & c : word_lower) {
++            c = lower(c);
++        }
++        const std::string key = encode_utf8(word_lower);
++        const auto homo = a.homodict.find(key);
++        const auto phr = a.phrases.find(key);
++        if (homo == a.homodict.end() && phr == a.phrases.end()) {
++            continue;
++        }
++        std::u32string head = clean_text(chars.substr(0, begin), true);
++        if (head.size() > half) {
++            head = head.substr(head.size() - half);
++        }
++        std::u32string tail = clean_text(chars.substr(end), false);
++        if (tail.size() > half) {
++            tail.resize(half);
++        }
++        const std::u32string marked = strip_spaces(head + open + word_lower + close + tail);
++
++        Row row;
++        row.result.begin = offsets[begin];
++        row.result.end = offsets[end];
++        row.result.word = text.substr(row.result.begin, row.result.end - row.result.begin);
++        if (phr != a.phrases.end()) {
++            if (const auto * hit = match_phrases(phr->second, marked)) {
++                row.result.reading = hit->reading;
++                row.result.from_phrase = true;
++                rows.push_back(std::move(row));
++                continue;
++            }
++        }
++        if (homo == a.homodict.end()) {
++            continue;
++        }
++        row.readings = homo->second;
++        row.ids = tokenize(marked);
++        const auto s = std::find(row.ids.begin(), row.ids.end(), a.homo_start_id);
++        const auto e = std::find(row.ids.begin(), row.ids.end(), a.homo_end_id);
++        if (s == row.ids.end() || e == row.ids.end()) {
++            throw std::runtime_error("Silero Stress: the markers are lost in the tokens");
++        }
++        row.start = s - row.ids.begin();
++        row.end = e - row.ids.begin();
++        row.neural = true;
++        rows.push_back(std::move(row));
++    }
++
++    std::vector<std::vector<int32_t>> batch;
++    std::vector<int64_t> starts, ends;
++    int64_t T = 0;
++    for (const auto & row : rows) {
++        if (row.neural) {
++            T = std::max<int64_t>(T, static_cast<int64_t>(row.ids.size()));
++        }
++    }
++    if (T > kMaxPositions) {
++        throw std::runtime_error("Silero Stress: the context is longer than the positions of the model");
++    }
++    for (auto & row : rows) {
++        if (!row.neural) {
++            continue;
++        }
++        auto ids = row.ids;
++        ids.resize(static_cast<size_t>(T), a.pad_id);  // the batch is padded to its longest row, as the original does
++        batch.push_back(std::move(ids));
++        starts.push_back(row.start);
++        ends.push_back(row.end);
++    }
++    std::vector<float> logits;
++    if (!batch.empty()) {
++        logits = state_->run(batch, starts, ends, T);
++    }
++    std::vector<HomographResult> out;
++    size_t next = 0;
++    for (auto & row : rows) {
++        if (row.neural) {
++            // round(sigmoid(logit)): 1 for a positive logit, 0 otherwise (0.5 rounds to the even 0)
++            row.result.reading = row.readings[logits[next++] > 0.0F ? 1 : 0];
++        }
++        out.push_back(std::move(row.result));
++    }
++    return out;
++}
++
++std::string Homosolver::mark(const std::string & text, const std::vector<HomographResult> & words,
++                             const SolveOptions & options) {
++    std::string out;
++    size_t at = 0;
++    for (const auto & word : words) {
++        if (word.begin < at || word.end > text.size()) {
++            continue;
++        }
++        out.append(text, at, word.begin - at);
++        at = word.end;
++        std::u32string reading = decode_utf8(word.reading);
++        if (!options.put_yo) {
++            for (auto & c : reading) {
++                if (c == 0x451) {
++                    c = 0x435;
++                }
++            }
++        }
++        size_t vowels = 0;
++        size_t stress = std::u32string::npos;
++        std::u32string plain;
++        for (const char32_t c : reading) {
++            if (c == '+') {
++                if (stress == std::u32string::npos) {
++                    stress = plain.size();
++                }
++                continue;
++            }
++            if (c == 0x430 || c == 0x43E || c == 0x443 || c == 0x44B || c == 0x44D || c == 0x438 || c == 0x435 ||
++                c == 0x44F || c == 0x451 || c == 0x44E) {
++                ++vowels;
++            }
++            plain.push_back(c);
++        }
++        const std::u32string original = decode_utf8(word.word);
++        std::u32string cased;
++        for (size_t k = 0; k < plain.size() && k < original.size(); ++k) {
++            cased.push_back(is_cyr_lower(original[k]) ? lower(plain[k]) : upper(plain[k]));
++        }
++        if ((vowels > 1 || options.stress_single_vowel) && stress != std::u32string::npos && stress <= cased.size()) {
++            cased.insert(cased.begin() + static_cast<std::ptrdiff_t>(stress), U'+');
++        }
++        out += encode_utf8(cased);
++    }
++    out.append(text, at, std::string::npos);
++    return out;
++}
++
++}  // namespace engine::models::silero_stress
+diff --git a/src/community_models/silero_stress/session.cpp b/src/community_models/silero_stress/session.cpp
+new file mode 100644
+index 0000000..6560e01
+--- /dev/null
++++ b/src/community_models/silero_stress/session.cpp
+@@ -0,0 +1,116 @@
++#include "engine/community_models/silero_stress/session.h"
++
++#include "engine/community_models/silero_stress/accentor.h"
++#include "engine/community_models/silero_stress/homosolver.h"
++#include "engine/framework/debug/profiler.h"
++#include "engine/framework/io/json.h"
++#include "engine/framework/runtime/errors.h"
++#include "engine/framework/runtime/options.h"
++#include "engine/framework/runtime/session_base.h"
++#include "engine/framework/runtime/spec_backed_model.h"
++
++#include <chrono>
++#include <stdexcept>
++
++namespace engine::models::silero_stress {
++namespace {
++
++constexpr const char * kFamily = "silero_stress";
++constexpr size_t kMaxTextBytes = 1U << 20;
++
++class SileroStressSession final : public runtime::RuntimeSessionBase, public runtime::IOfflineVoiceTaskSession {
++public:
++    SileroStressSession(runtime::TaskSpec task, const runtime::SessionOptions & options,
++                        std::shared_ptr<const SileroStressAssets> assets,
++                        std::shared_ptr<const engine::model_spec::ModelContract> contract)
++        : RuntimeSessionBase(options), task_(task), contract_(std::move(contract)) {
++        if (task_.task != runtime::VoiceTaskKind::TextStress) {
++            throw std::runtime_error("Silero Stress only supports the stress task");
++        }
++        runtime::validate_spec_backed_session_options(options, *contract_, kFamily, "Silero Stress");
++        if (assets->has_accentor()) {
++            accentor_ = std::make_unique<Accentor>(assets);
++        }
++        solver_ = std::make_unique<Homosolver>(std::move(assets), options.backend);
++    }
++
++    std::string family() const override { return kFamily; }
++    runtime::VoiceTaskKind task_kind() const override { return task_.task; }
++    runtime::RunMode run_mode() const override { return task_.mode; }
++    void prepare(const runtime::SessionPreparationRequest &) override { mark_prepared(); }
++
++    runtime::TaskResult run(const runtime::TaskRequest & request) override {
++        require_prepared("Silero Stress run");
++        runtime::validate_spec_backed_request_options(request.options, request.option_arrays, *contract_, "Silero Stress");
++        if (!request.text_input) {
++            throw runtime::InvalidRequestError("Silero Stress requires text input");
++        }
++        const auto & text = request.text_input->text;
++        if (text.size() > kMaxTextBytes) {
++            throw runtime::InvalidRequestError("Silero Stress: the text is longer than 1 MiB");
++        }
++        SolveOptions options;
++        if (const auto value = runtime::find_option(request.options, {"put_yo"})) {
++            options.put_yo = runtime::parse_bool_option(*value, "put_yo");
++        }
++        if (const auto value = runtime::find_option(request.options, {"stress_single_vowel"})) {
++            options.stress_single_vowel = runtime::parse_bool_option(*value, "stress_single_vowel");
++        }
++        bool accent = true;
++        if (const auto value = runtime::find_option(request.options, {"accent"})) {
++            accent = runtime::parse_bool_option(*value, "accent");
++        }
++        if (accent && !accentor_) {
++            throw runtime::InvalidRequestError("Silero Stress: this package has no accentor, pass accent=false");
++        }
++        const auto start = std::chrono::steady_clock::now();
++        const auto words = solver_->solve(text);
++        debug::timing_log_scalar("silero_stress.solve_ms", debug::elapsed_ms(start));
++
++        namespace json = engine::io::json;
++        json::Value::Array list;
++        for (const auto & word : words) {
++            json::Value::Object item;
++            item["begin"] = json::Value::make_number(static_cast<double>(word.begin));
++            item["end"] = json::Value::make_number(static_cast<double>(word.end));
++            item["word"] = json::Value::make_string(word.word);
++            item["reading"] = json::Value::make_string(word.reading);
++            item["source"] = json::Value::make_string(word.from_phrase ? "phrase" : "model");
++            list.push_back(json::Value::make_object(std::move(item)));
++        }
++        json::Value::Object data;
++        data["words"] = json::Value::make_array(std::move(list));
++
++        runtime::TaskResult result;
++        std::string marked = Homosolver::mark(text, words, options);
++        if (accent) {
++            marked = accentor_->accent(marked, AccentOptions{options.put_yo, options.stress_single_vowel});
++        }
++        result.text_output = runtime::Transcript{std::move(marked), request.text_input->language};
++        result.custom_schema_output = runtime::CustomSchemaOutput{"silero_stress.homographs.v1",
++                                                                  json::Value::make_object(std::move(data))};
++        return result;
++    }
++
++private:
++    runtime::TaskSpec task_;
++    std::shared_ptr<const engine::model_spec::ModelContract> contract_;
++    std::unique_ptr<Homosolver> solver_;
++    std::unique_ptr<Accentor> accentor_;
++};
++
++}  // namespace
++
++std::shared_ptr<runtime::IVoiceModelLoader> make_silero_stress_loader() {
++    runtime::SpecBackedVoiceModelConfig<SileroStressAssets> config;
++    config.family = kFamily;
++    config.load_assets = load_silero_stress_assets;
++    config.create_session = [](const runtime::TaskSpec & task, const runtime::SessionOptions & options,
++                               std::shared_ptr<const SileroStressAssets> assets,
++                               std::shared_ptr<const engine::model_spec::ModelContract> contract) {
++        return std::make_unique<SileroStressSession>(task, options, std::move(assets), std::move(contract));
++    };
++    return runtime::make_spec_backed_voice_loader(std::move(config));
++}
++
++}  // namespace engine::models::silero_stress
+diff --git a/src/framework/runtime/task_vocabulary.cpp b/src/framework/runtime/task_vocabulary.cpp
+index 106a25c..9f97d25 100644
+--- a/src/framework/runtime/task_vocabulary.cpp
++++ b/src/framework/runtime/task_vocabulary.cpp
+@@ -29,6 +29,7 @@ constexpr TaskVocabularyEntry kVocabulary[] = {
+     {VoiceTaskKind::TurnDetection, "turn", {"turn"}, 1},
+     {VoiceTaskKind::WakeWord, "wake", {"wake_word"}, 1},
+     {VoiceTaskKind::AudioClassification, "cls", {"classify"}, 1},
++    {VoiceTaskKind::TextStress, "stress", {"stress"}, 1},
+ };
+ 
+ /// Compile-time exhaustiveness, kept deliberately.
+@@ -61,6 +62,7 @@ constexpr bool vocabulary_is_exhaustive(VoiceTaskKind kind) {
+     case VoiceTaskKind::TurnDetection:
+     case VoiceTaskKind::WakeWord:
+     case VoiceTaskKind::AudioClassification:
++    case VoiceTaskKind::TextStress:
+         return true;
+     }
+     return false;
+diff --git a/tools/gguf/silero_stress_convert.py b/tools/gguf/silero_stress_convert.py
+new file mode 100644
+index 0000000..4903c30
+--- /dev/null
++++ b/tools/gguf/silero_stress_convert.py
+@@ -0,0 +1,149 @@
++#!/usr/bin/env python3
++"""Silero Stress (snakers4/silero-stress, MIT) homograph model -> staging dir for audiocpp_gguf.
++
++Reads accentor.pt (a torch.package, loaded only inside a container: it is a pickle) and writes
++
++  <staging>/model.safetensors   homo.* tensors: BERT in F32, the int8 word-embedding codes, the head
++  <staging>/config.json
++  <staging>/vocab.txt           one token per line, the line number is the id
++  <staging>/homodict.tsv        word <TAB> reading1 <TAB> reading2   (readings sorted: index 0/1 = class)
++  <staging>/phrases.tsv         word <TAB> reading <TAB> phrase      (order = priority order of the regex)
++  <staging>/LICENSE-silero-stress, NOTICE
++
++and the audiocpp_gguf command line (--command-out). Run in a container with torch, numpy, safetensors:
++  python3 -I silero_stress_convert.py --accentor in/accentor.pt --staging-dir /out/stage --command-out /out/cmd.txt
++"""
++import argparse, json, re, shutil, sys
++from pathlib import Path
++
++
++def decapitalize_stress(group):
++    for i, c in enumerate(group):
++        if c.isupper():
++            return group[:i] + '+' + group[i:].lower()
++    raise ValueError(group)
++
++
++def main():
++    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
++    ap.add_argument("--accentor", required=True, type=Path)
++    ap.add_argument("--staging-dir", required=True, type=Path)
++    ap.add_argument("--command-out", required=True, type=Path)
++    ap.add_argument("--output", type=Path, default=Path("silero-stress-ru.gguf"))
++    ap.add_argument("--converter", type=Path, default=Path("build/debug/bin/audiocpp_gguf"))
++    ap.add_argument("--spec", type=Path, default=Path("model_specs/silero_stress.json"))
++    ap.add_argument("--license", type=Path, help="LICENSE of snakers4/silero-stress, kept inside the GGUF")
++    ap.add_argument("--type", choices=["orig", "f16"], default="orig")
++    args = ap.parse_args()
++
++    import numpy as np, torch
++    from safetensors.numpy import save_file
++
++    pkg = torch.package.PackageImporter(open(args.accentor, "rb"))
++    acc = pkg.load_pickle("accentor_models", "accentor")
++    h = acc.homosolver
++    tk = h.tokenizer
++
++    tensors = {}
++    sd = h.model.state_dict()
++    scale = float(h.model.bert.scale)
++    zero = float(h.model.bert.zero_point)
++    for key, value in sd.items():
++        if key.endswith("position_ids") or key.endswith("token_type_ids"):
++            continue
++        t = value.detach().cpu()
++        if t.dtype == torch.int8:
++            if key != "bert.embeddings.word_embeddings.weight":
++                raise ValueError("unexpected int8 tensor " + key)
++            tensors["homo.embedding_codes"] = np.ascontiguousarray(t.numpy())
++            continue
++        a = t.float().numpy()
++        if key == "homo_clf.3.weight" and a.ndim == 1:
++            a = a.reshape(1, -1)
++        tensors["homo." + key] = np.ascontiguousarray(a)
++    tensors["homo.embedding_quant"] = np.array([scale, zero], dtype=np.float32)
++    if "homo.embedding_codes" not in tensors:
++        raise ValueError("no int8 embedding table")
++
++    ac = acc.accentor
++    for key, value in ac.model.state_dict().items():
++        tensors["acc." + key] = np.ascontiguousarray(value.detach().cpu().float().numpy())
++    ngram_dict = ac.model.embedding.ngram_dict
++    ngram_list = sorted(ngram_dict.items(), key=lambda x: x[1])
++    assert [i for _, i in ngram_list] == list(range(len(ngram_list)))
++    assert len(ngram_list) == tensors["acc.embedding.weight"].shape[0]
++    assert all(g and not any(c.isspace() for c in g) for g, _ in ngram_list) and "UNK" in ngram_dict
++
++    st = args.staging_dir
++    if st.exists():
++        shutil.rmtree(st)
++    st.mkdir(parents=True)
++    save_file(tensors, str(st / "model.safetensors"))
++
++    layers = 1 + max(int(re.search(r"layer\.(\d+)\.", k).group(1)) for k in sd if ".layer." in k)
++    sp = {"unk": tk.unk_token_id, "sep": tk.sep_token_id, "pad": tk.pad_token_id, "cls": tk.cls_token_id,
++          "homo_start": tk.homo_start_id, "homo_end": tk.homo_end_id}
++    cfg = {"format": "silero_stress_v1", "language": "ru", "layers": layers, "hidden": 312, "heads": 12,
++           "window_chars": h.window_size, "special": sp, "vocab_size": len(tk.vocab),
++           "source": "snakers4/silero-stress v1.5", "license": "MIT"}
++    (st / "config.json").write_text(json.dumps(cfg, indent=2) + "\n", encoding="utf-8")
++
++    inv = sorted(tk.vocab.items(), key=lambda x: x[1])
++    assert [i for _, i in inv] == list(range(len(inv)))
++    (st / "vocab.txt").write_text("\n".join(t for t, _ in inv) + "\n", encoding="utf-8")
++
++    with open(st / "homodict.tsv", "w", encoding="utf-8") as f:
++        for word, readings in h.homodict.items():
++            assert len(readings) == 2
++            f.write(word + "\t" + "\t".join(sorted(readings)) + "\n")
++
++    # phrases: the compiled regex of a word is one named group per reading, in the order of first appearance,
++    # alternatives in the order of the regex (longest first)
++    n = 0
++    with open(st / "phrases.tsv", "w", encoding="utf-8") as f:
++        for word, rx in h.compiled_phrases.items():
++            pat = rx.pattern
++            groups = re.findall(r"\(\?P<([^>]+)>\(\?<!\[а-яА-ЯёЁ\\-\]\)\(\?:(.*?)\)\(\?!\[а-яА-ЯёЁ\\-\]\)\)", pat)
++            if len(groups) != len(re.findall(r"\(\?P<", pat)):
++                raise ValueError("unparsed phrase pattern of " + word)
++            for g, body in groups:
++                reading = decapitalize_stress(g)
++                for alt in re.split(r"(?<!\\)\|", body):
++                    phrase = re.sub(r"\\(.)", r"\1", alt)
++                    if "\t" in phrase or "\n" in phrase:
++                        raise ValueError("control char in phrase")
++                    f.write(f"{word}\t{reading}\t{phrase}\n")
++                    n += 1
++    (st / "ngrams.txt").write_text("\n".join(g for g, _ in ngram_list) + "\n", encoding="utf-8")
++    with open(st / "exceptions.tsv", "w", encoding="utf-8") as f:
++        for word, (stress, yo) in ac.exceptions.items():
++            assert word and "\t" not in word
++            f.write(f"{word}\t{stress}\t{yo}\n")
++    (st / "NOTICE").write_text(
++        "Silero Stress (https://github.com/snakers4/silero-stress), version 1.5, MIT License,\n"
++        "Copyright (c) 2020-present Silero Team. The homograph model, its word list and phrases, the n-gram\n"
++        "accentor, its n-gram list and exception list are converted from accentor.pt without changes of the weights.\n", encoding="utf-8")
++
++    if args.license:
++        shutil.copyfile(args.license, st / "LICENSE-silero-stress")
++    sidecars = [("config.json", "config.json"), ("vocab.txt", "vocab.txt"), ("homodict.tsv", "homodict.tsv"),
++                ("phrases.tsv", "phrases.tsv"), ("ngrams.txt", "ngrams.txt"),
++                ("exceptions.tsv", "exceptions.tsv"), ("NOTICE", "NOTICE")]
++    if args.license:
++        sidecars.append(("LICENSE-silero-stress", "LICENSE-silero-stress"))
++    cmd = [str(args.converter), "--input", str(st / "model.safetensors"), "--output", str(args.output),
++           "--type", args.type, "--family", "silero_stress", "--model-spec", str(args.spec), "--root", str(st)]
++    for name, rel in sidecars:
++        cmd += ["--sidecar", f"{st / rel}={name}"]
++    # the embedding codes (int8), the quantisation pair and the vectors stay as they are
++    for name, value in tensors.items():
++        if value.ndim <= 1 or name in ("homo.embedding_codes",) or name.startswith("homo.homo_clf.") or name.startswith("acc."):
++            cmd += ["--keep-type", f"{name}*=orig"]
++    args.command_out.write_text("\n".join(cmd) + "\n")
++    print(f"tensors {len(tensors)} layers {layers} homodict {len(h.homodict)} phrases {n}")
++    for k, v in tensors.items():
++        print(k, v.dtype, v.shape)
++
++
++if __name__ == "__main__":
++    main()
