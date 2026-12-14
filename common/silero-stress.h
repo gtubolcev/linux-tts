@@ -1,5 +1,5 @@
 /*
- * silero-stress - the TextStressHomographs=silero resolver of sd_audiocpp
+ * silero-stress - the TextStressHomographs=silero resolver
  *
  * Silero Stress (MIT, github.com/snakers4/silero-stress) runs in audio.cpp
  * as the model family silero_stress: its homograph solver chooses the
@@ -31,10 +31,13 @@
 
 typedef struct SileroStress SileroStress;
 
-/* path: the GGUF, NULL for the default places (~/.local/share/linux-tts/
+/* libaudiocpp (libaudiocpp-tts) is loaded with dlopen on the first use, from
+ * its private directory or the library path; without it, or without the model,
+ * the resolver returns NULL (the dictionary reading stays).
+ * path: the GGUF, NULL for the default places (~/.local/share/linux-tts/
  * silero-stress/ then /usr/share/linux-tts/silero-stress/ silero-stress.gguf);
  * nothing is loaded before the first use */
-SileroStress *silero_stress_new (audiocpp_registry *registry, const gchar *path, int threads);
+SileroStress *silero_stress_new (const gchar *path, int threads);
 void silero_stress_free (SileroStress *s);
 
 /* a TtsStressResolver (tts-stress.h): data is the SileroStress */

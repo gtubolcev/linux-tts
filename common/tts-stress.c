@@ -8,6 +8,9 @@
 #include "tts-stress.h"
 
 #include "ru-homograph.h"
+#ifdef HAVE_AUDIOCPP
+#include "silero-stress.h"
+#endif
 
 #include <stdio.h>
 #include <string.h>
@@ -22,6 +25,9 @@ struct TtsStress
   TtsStressResolver resolver;
   gpointer resolver_data;
   RuHomograph *homograph;
+#ifdef HAVE_AUDIOCPP
+  SileroStress *silero;
+#endif
 };
 
 void
@@ -43,6 +49,7 @@ tts_stress_config_clear (TtsStressConfig *c)
   g_clear_pointer (&c->dictionary, g_free);
   g_clear_pointer (&c->homographs, g_free);
   g_clear_pointer (&c->homographs_dir, g_free);
+  g_clear_pointer (&c->silero_model, g_free);
 }
 
 static gboolean
@@ -89,6 +96,11 @@ tts_stress_config_parse (TtsStressConfig *c, const gchar *key, const gchar *valu
       if (g_path_is_absolute (value))
         g_free (c->homographs_dir), c->homographs_dir = g_strdup (value);
     }
+  else if (g_ascii_strcasecmp (key, "TextStressSileroModel") == 0)
+    {
+      if (g_path_is_absolute (value))
+        g_free (c->silero_model), c->silero_model = g_strdup (value);
+    }
   else if (g_ascii_strcasecmp (key, "TextStressHomographsThreads") == 0)
     parse_int (value, 1, 16, &c->homographs_threads);
   else if (g_ascii_strcasecmp (key, "TextStressHomographsIdle") == 0)
@@ -125,16 +137,6 @@ homographs_dir (const gchar *dir, const gchar *size)
   return g_strdup (system ? HOMOGRAPHS_SYSTEM_DIR : dir);
 }
 
-static TtsStressResolver silero_resolver = NULL;
-static gpointer silero_data = NULL;
-
-void
-tts_stress_set_silero (TtsStressResolver resolver, gpointer data)
-{
-  silero_resolver = resolver;
-  silero_data = data;
-}
-
 TtsStress *
 tts_stress_new (const TtsStressConfig *c)
 {
@@ -147,14 +149,17 @@ tts_stress_new (const TtsStressConfig *c)
   s->cfg.dictionary = g_strdup (c->dictionary);
   s->cfg.homographs = g_strdup (c->homographs);
   s->cfg.homographs_dir = g_strdup (c->homographs_dir);
+  s->cfg.silero_model = g_strdup (c->silero_model);
   if (c->homographs != NULL && strcmp (c->homographs, "silero") == 0)
     {
-      /* the module with libaudiocpp plugs it in; the others keep the dictionary */
-      if (silero_resolver != NULL)
-        tts_stress_set_resolver (s, silero_resolver, silero_data);
-      else
-        g_printerr ("tts-stress: TextStressHomographs silero needs sd_audiocpp; "
-                    "homographs keep the dictionary reading\n");
+      /* libaudiocpp and the model are loaded with the first text */
+#ifdef HAVE_AUDIOCPP
+      s->silero = silero_stress_new (c->silero_model, c->homographs_threads);
+      tts_stress_set_resolver (s, silero_stress_resolve, s->silero);
+#else
+      g_printerr ("tts-stress: built without Silero Stress support (libaudiocpp-tts-dev); "
+                  "homographs keep the dictionary reading\n");
+#endif
     }
   else if (c->homographs != NULL && c->homographs_dir != NULL)
     {
@@ -174,6 +179,9 @@ tts_stress_free (TtsStress *s)
     return;
   ru_stress_free (s->dict);
   ru_homograph_free (s->homograph);
+#ifdef HAVE_AUDIOCPP
+  silero_stress_free (s->silero);
+#endif
   tts_stress_config_clear (&s->cfg);
   g_free (s);
 }

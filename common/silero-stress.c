@@ -1,6 +1,7 @@
 /*
- * silero-stress - the TextStressHomographs=silero resolver of sd_audiocpp
- * (see silero-stress.h)
+ * silero-stress - the TextStressHomographs=silero resolver (see silero-stress.h)
+ * libaudiocpp is loaded with dlopen on first use, so every module can use
+ * it and none needs it
  *
  * Copyright (C) 2026 Grigory Tuboltsev
  * SPDX-License-Identifier: GPL-3.0-or-later
@@ -8,14 +9,42 @@
 
 #include "silero-stress.h"
 
+#include <dlfcn.h>
 #include <string.h>
 
 #define ACUTE 0x0301
 #define MAX_TEXT 20000
 
+#ifndef ACPP_LIBDIR
+#define ACPP_LIBDIR "/usr/lib/linux-tts/audiocpp"
+#endif
+
+/* the functions of audiocpp.h used here */
+typedef struct
+{
+  __typeof__ (audiocpp_registry_create) *audiocpp_registry_create;
+  __typeof__ (audiocpp_registry_free) *audiocpp_registry_free;
+  __typeof__ (audiocpp_model_load) *audiocpp_model_load;
+  __typeof__ (audiocpp_model_free) *audiocpp_model_free;
+  __typeof__ (audiocpp_options_create) *audiocpp_options_create;
+  __typeof__ (audiocpp_options_free) *audiocpp_options_free;
+  __typeof__ (audiocpp_session_create) *audiocpp_session_create;
+  __typeof__ (audiocpp_session_run) *audiocpp_session_run;
+  __typeof__ (audiocpp_session_free) *audiocpp_session_free;
+  __typeof__ (audiocpp_request_create) *audiocpp_request_create;
+  __typeof__ (audiocpp_request_set_text) *audiocpp_request_set_text;
+  __typeof__ (audiocpp_request_set_option) *audiocpp_request_set_option;
+  __typeof__ (audiocpp_request_free) *audiocpp_request_free;
+  __typeof__ (audiocpp_result_text) *audiocpp_result_text;
+  __typeof__ (audiocpp_result_custom_schema) *audiocpp_result_custom_schema;
+  __typeof__ (audiocpp_result_free) *audiocpp_result_free;
+  __typeof__ (audiocpp_last_error) *audiocpp_last_error;
+} Api;
+
 struct SileroStress
 {
   GMutex lock;
+  Api api;
   audiocpp_registry *registry;
   gchar *path;              /* the GGUF given, or NULL: default places */
   int threads;
@@ -25,12 +54,11 @@ struct SileroStress
 };
 
 SileroStress *
-silero_stress_new (audiocpp_registry *registry, const gchar *path, int threads)
+silero_stress_new (const gchar *path, int threads)
 {
   SileroStress *s = g_new0 (SileroStress, 1);
 
   g_mutex_init (&s->lock);
-  s->registry = registry;
   s->path = g_strdup (path);
   s->threads = threads > 0 ? threads : 2;
   return s;
@@ -42,9 +70,11 @@ silero_stress_free (SileroStress *s)
   if (s == NULL)
     return;
   if (s->session != NULL)
-    audiocpp_session_free (s->session);
+    s->api.audiocpp_session_free (s->session);
   if (s->model != NULL)
-    audiocpp_model_free (s->model);
+    s->api.audiocpp_model_free (s->model);
+  if (s->registry != NULL)
+    s->api.audiocpp_registry_free (s->registry);
   g_free (s->path);
   g_mutex_clear (&s->lock);
   g_free (s);
@@ -226,6 +256,40 @@ find_model (const gchar *given)
   return found;
 }
 
+/* with the lock held: libaudiocpp and the registry */
+static gboolean
+open_library (SileroStress *s)
+{
+  const gchar *names[] = { ACPP_LIBDIR "/libaudiocpp.so.0", "libaudiocpp.so.0", NULL };
+  void *h = NULL;
+
+  if (s->registry != NULL)
+    return TRUE;
+  for (int i = 0; names[i] != NULL && h == NULL; i++)
+    h = dlopen (names[i], RTLD_NOW | RTLD_LOCAL);
+  if (h == NULL)
+    return FALSE;
+#define SYM(n) (s->api.n = dlsym (h, #n)) != NULL
+  if (!(SYM (audiocpp_registry_create) && SYM (audiocpp_registry_free) && SYM (audiocpp_model_load)
+        && SYM (audiocpp_model_free) && SYM (audiocpp_options_create) && SYM (audiocpp_options_free)
+        && SYM (audiocpp_session_create) && SYM (audiocpp_session_run) && SYM (audiocpp_session_free)
+        && SYM (audiocpp_request_create) && SYM (audiocpp_request_set_text)
+        && SYM (audiocpp_request_set_option) && SYM (audiocpp_request_free)
+        && SYM (audiocpp_result_text) && SYM (audiocpp_result_custom_schema)
+        && SYM (audiocpp_result_free) && SYM (audiocpp_last_error)))
+#undef SYM
+    {
+      dlclose (h);
+      return FALSE;
+    }
+  if (s->api.audiocpp_registry_create (NULL, &s->registry) != AUDIOCPP_OK)
+    {
+      s->registry = NULL;
+      return FALSE;
+    }
+  return TRUE;
+}
+
 /* with the lock held */
 static gboolean
 load (SileroStress *s)
@@ -241,6 +305,12 @@ load (SileroStress *s)
   if (s->tried)
     return FALSE;
   s->tried = TRUE;
+  if (!open_library (s))
+    {
+      g_printerr ("silero-stress: libaudiocpp not found (package libaudiocpp-tts); "
+                  "homographs keep the dictionary reading\n");
+      return FALSE;
+    }
   path = find_model (s->path);
   if (path == NULL)
     {
@@ -249,18 +319,18 @@ load (SileroStress *s)
                   "silero-stress or /usr/share/linux-tts/silero-stress");
       return FALSE;
     }
-  st = audiocpp_model_load (s->registry, path, &mc, NULL, &s->model);
+  st = s->api.audiocpp_model_load (s->registry, path, &mc, NULL, &s->model);
   if (st == AUDIOCPP_OK)
     {
-      so = audiocpp_options_create ();
-      st = audiocpp_session_create (s->model, "stress", "offline", &bc, so, &s->session);
-      audiocpp_options_free (so);
+      so = s->api.audiocpp_options_create ();
+      st = s->api.audiocpp_session_create (s->model, "stress", "offline", &bc, so, &s->session);
+      s->api.audiocpp_options_free (so);
     }
   if (st != AUDIOCPP_OK)
     {
-      g_printerr ("silero-stress: %s: %s\n", path, audiocpp_last_error ());
+      g_printerr ("silero-stress: %s: %s\n", path, s->api.audiocpp_last_error ());
       if (s->model != NULL)
-        audiocpp_model_free (s->model);
+        s->api.audiocpp_model_free (s->model);
       s->model = NULL;
       s->session = NULL;
       g_free (path);
@@ -322,22 +392,22 @@ silero_stress_resolve (const gchar *orig, const gchar *marked, RuStressMark mark
       g_mutex_unlock (&s->lock);
       return NULL;
     }
-  rq = audiocpp_request_create ();
-  if (audiocpp_request_set_text (rq, orig, "ru") != AUDIOCPP_OK
-      || audiocpp_request_set_option (rq, "stress_single_vowel", "false") != AUDIOCPP_OK
-      || audiocpp_session_run (s->session, rq, &res) != AUDIOCPP_OK)
+  rq = s->api.audiocpp_request_create ();
+  if (s->api.audiocpp_request_set_text (rq, orig, "ru") != AUDIOCPP_OK
+      || s->api.audiocpp_request_set_option (rq, "stress_single_vowel", "false") != AUDIOCPP_OK
+      || s->api.audiocpp_session_run (s->session, rq, &res) != AUDIOCPP_OK)
     {
-      g_printerr ("silero-stress: %s\n", audiocpp_last_error ());
-      audiocpp_request_free (rq);
+      g_printerr ("silero-stress: %s\n", s->api.audiocpp_last_error ());
+      s->api.audiocpp_request_free (rq);
       g_mutex_unlock (&s->lock);
       return NULL;
     }
-  audiocpp_result_text (res, &txt, &lang);
-  audiocpp_result_custom_schema (res, &schema, &json);
+  s->api.audiocpp_result_text (res, &txt, &lang);
+  s->api.audiocpp_result_custom_schema (res, &schema, &json);
   silero = g_strdup (txt);
   begins = parse_begins (json, &n);
-  audiocpp_result_free (res);
-  audiocpp_request_free (rq);
+  s->api.audiocpp_result_free (res);
+  s->api.audiocpp_request_free (rq);
   g_mutex_unlock (&s->lock);
 
   if (silero != NULL && g_utf8_validate (silero, -1, NULL))

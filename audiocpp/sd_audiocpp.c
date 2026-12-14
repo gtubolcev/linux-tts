@@ -82,7 +82,6 @@
 
 #include "tts-module.h"
 #include "tts-stress.h"
-#include "silero-stress.h"
 
 /* libaudiocpp phonemizes with espeak-ng, which is one global engine in the
  * process (voice, data, output buffer); our own Kokoro front end uses it too,
@@ -157,8 +156,6 @@ static gchar *cfg_models_dir = NULL;
 static gchar *cfg_backend = NULL;
 static int cfg_device = 0;
 static int cfg_threads = 0;
-static gchar *cfg_silero = NULL;           /* the Silero Stress GGUF */
-static SileroStress *silero = NULL;        /* TextStressHomographs silero */
 #if defined AUDIOCPP_KOKORO || defined AUDIOCPP_TERATTS
 static gchar *cfg_dictionary = NULL;       /* the stress dictionaries */
 #endif
@@ -203,8 +200,6 @@ audiocpp_config (const gchar *key, const gchar *value)
     cfg_device = MAX (atoi (value), 0);
   else if (g_ascii_strcasecmp (key, "AudiocppThreads") == 0)
     cfg_threads = atoi (value);
-  else if (g_ascii_strcasecmp (key, "AudiocppSileroStress") == 0)
-    g_free (cfg_silero), cfg_silero = *value != '\0' && g_path_is_absolute (value) ? g_strdup (value) : NULL;
 #ifdef AUDIOCPP_KOKORO
   else if (g_ascii_strcasecmp (key, "AudiocppKokoroData") == 0)
     g_free (cfg_kokoro_data), cfg_kokoro_data = g_strdup (value);
@@ -666,8 +661,6 @@ audiocpp_init (gchar **msg)
       *msg = g_strdup_printf ("audio.cpp: %s", audiocpp_last_error ());
       return FALSE;
     }
-  silero = silero_stress_new (registry, cfg_silero, 2);
-  tts_stress_set_silero (silero_stress_resolve, silero);
   user = g_build_filename (g_get_user_data_dir (), "audiocpp-tts", NULL);
   models = g_ptr_array_new ();
   scan_models (user);
@@ -1160,9 +1153,6 @@ audiocpp_speak (const TtsPiece *p, GError **error)
 static void
 audiocpp_close (void)
 {
-  tts_stress_set_silero (NULL, NULL);
-  silero_stress_free (silero);
-  silero = NULL;
   if (registry != NULL)
     audiocpp_registry_free (registry);
   registry = NULL;

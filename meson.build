@@ -95,6 +95,38 @@ if pcre2.found()
     include_directories: include_directories('textnorm/rn'), dependencies: [pcre2, threads])
 endif
 module_deps += rn_dep
+# ------------------------------------------------------------ audiocpp
+# libaudiocpp (audio.cpp, Apache-2.0): upstream has no pkg-config file;
+# the private build of audiocpp-tts has one (libaudiocpp-tts-dev, under
+# /usr/lib/<triplet>/linux-tts/pkgconfig), and sd_audiocpp then gets its
+# libdir as RUNPATH. Otherwise audiocpp_dir is its prefix (include/audiocpp.h,
+# lib/libaudiocpp.so) or its source and build tree, and audiocpp_rpath
+# the RUNPATH if the library is not in the default paths.
+audiocpp_ok = false
+acpp_rpath = get_option('audiocpp_rpath')
+if not get_option('audiocpp').disabled()
+  acpp_root = get_option('audiocpp_dir')
+  if acpp_root == ''
+    acpp_dep = dependency('audiocpp', required: false)
+    audiocpp_ok = acpp_dep.found()
+    if audiocpp_ok and acpp_rpath == ''
+      acpp_rpath = acpp_dep.get_variable(pkgconfig: 'libdir')
+    endif
+  endif
+  if not audiocpp_ok
+    acpp_inc_dirs = acpp_root != '' ? [acpp_root / 'include'] : []
+    acpp_lib_dirs = acpp_root != '' ? [acpp_root / 'lib', acpp_root / 'bin'] : []
+    acpp_lib = cc.find_library('audiocpp', dirs: acpp_lib_dirs, required: false)
+    acpp_args = []
+    foreach d : acpp_inc_dirs
+      acpp_args += '-I' + d
+    endforeach
+    audiocpp_ok = acpp_lib.found() and cc.has_header('audiocpp.h', args: acpp_args)
+    if audiocpp_ok
+      acpp_dep = declare_dependency(dependencies: acpp_lib, compile_args: acpp_args)
+    endif
+  endif
+endif
 norm_src = files('common/tts-norm.c', 'common/user-stress.c', 'common/tts-copy.c', 'common/tts-config.c')
 # the stress stage after it (Vosk dictionary; RUAccent homograph models
 # through a dlopen'ed onnxruntime: only its headers at build time, and zlib)
@@ -105,6 +137,17 @@ stress_deps = [cc.find_library('dl', required: false), math]
 if onnxruntime.found() and zlib.found()
   stress_deps += [declare_dependency(compile_args: '-DHAVE_ORT_HEADERS',
     dependencies: [onnxruntime.partial_dependency(compile_args: true), zlib])]
+endif
+# Silero Stress (TextStressHomographs silero): libaudiocpp is loaded with dlopen
+# from its private directory, so only the header is needed here
+if audiocpp_ok
+  acpp_libdir = acpp_rpath
+  if acpp_libdir == ''
+    acpp_libdir = get_option('prefix') / get_option('libdir') / 'linux-tts' / 'audiocpp'
+  endif
+  stress_src += files('common/silero-stress.c')
+  stress_deps += [acpp_dep.partial_dependency(compile_args: true, includes: true),
+    declare_dependency(compile_args: ['-DHAVE_AUDIOCPP', '-DACPP_LIBDIR="' + acpp_libdir + '"'])]
 endif
 module_deps += stress_deps
 # ru-tn-prolog (MIT, unchanged) with our line filter: TextNormalizationEngine ru_tn_prolog
@@ -292,42 +335,14 @@ if get_option('silero').allowed()
                install_dir: get_option('datadir') / 'speech-dispatcher-silero')
 endif
 
-# ------------------------------------------------------------ audiocpp
-# libaudiocpp (audio.cpp, Apache-2.0): upstream has no pkg-config file;
-# the private build of audiocpp-tts has one (libaudiocpp-tts-dev, under
-# /usr/lib/<triplet>/linux-tts/pkgconfig), and sd_audiocpp then gets its
-# libdir as RUNPATH. Otherwise audiocpp_dir is its prefix (include/audiocpp.h,
-# lib/libaudiocpp.so) or its source and build tree, and audiocpp_rpath
-# the RUNPATH if the library is not in the default paths.
-audiocpp_ok = false
-acpp_rpath = get_option('audiocpp_rpath')
-if not get_option('audiocpp').disabled()
-  acpp_root = get_option('audiocpp_dir')
-  if acpp_root == ''
-    acpp_dep = dependency('audiocpp', required: false)
-    audiocpp_ok = acpp_dep.found()
-    if audiocpp_ok and acpp_rpath == ''
-      acpp_rpath = acpp_dep.get_variable(pkgconfig: 'libdir')
-    endif
-  endif
-  if not audiocpp_ok
-    acpp_inc_dirs = acpp_root != '' ? [acpp_root / 'include'] : []
-    acpp_lib_dirs = acpp_root != '' ? [acpp_root / 'lib', acpp_root / 'bin'] : []
-    acpp_lib = cc.find_library('audiocpp', dirs: acpp_lib_dirs, required: false)
-    acpp_args = []
-    foreach d : acpp_inc_dirs
-      acpp_args += '-I' + d
-    endforeach
-    audiocpp_ok = acpp_lib.found() and cc.has_header('audiocpp.h', args: acpp_args)
-    if audiocpp_ok
-      acpp_dep = declare_dependency(dependencies: acpp_lib, compile_args: acpp_args)
-    endif
-  endif
+if audiocpp_ok
+  executable('silero-stress-test', 'common/silero-stress-test.c', stress_src,
+    include_directories: common_inc, dependencies: [glib] + stress_deps, install: false)
 endif
 if get_option('audiocpp').require(audiocpp_ok,
     error_message: 'sd_audiocpp needs libaudiocpp (libaudiocpp-tts-dev, or set -Daudiocpp_dir)').allowed()
   # Kokoro's phonemes from sd_kokoro's front end (phonemizer=kokoro)
-  acpp_src = ['audiocpp/sd_audiocpp.c', 'audiocpp/silero-stress.c']
+  acpp_src = ['audiocpp/sd_audiocpp.c']
   acpp_deps = [acpp_dep]
   acpp_cargs = []
   if espeak.found()
@@ -348,11 +363,6 @@ if get_option('audiocpp').require(audiocpp_ok,
     dependencies: module_deps + acpp_deps,
     install_rpath: acpp_rpath,
     install: true, install_dir: module_dir)
-  executable('silero-stress-test', 'audiocpp/silero-stress-test.c', 'audiocpp/silero-stress.c',
-    'common/tts-stress.c', 'common/ru-stress.c', 'common/ru-homograph.c',
-    'common/ru-homograph-rules.c', 'common/hf-tok.c',
-    include_directories: [common_inc, include_directories('audiocpp')],
-    dependencies: [glib] + stress_deps + acpp_deps, install_rpath: acpp_rpath, install: false)
   install_data('audiocpp/audiocpp.conf', install_dir: conf_dir)
   # the same module on the graphics card: a link and its own settings
   install_symlink('sd_audiocpp-vulkan-rs', pointing_to: 'sd_audiocpp', install_dir: module_dir)
