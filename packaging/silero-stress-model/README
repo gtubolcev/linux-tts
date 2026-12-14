@@ -1,0 +1,4 @@
+silero-stress.gguf: Silero Stress v1.5 (MIT, Silero Team,
+https://github.com/snakers4/silero-stress) converted to GGUF with
+tools/gguf/silero_stress_convert.py (audiocpp-tts, silero-stress.patch).
+Used by linux-tts (TextStressHomographs silero).
