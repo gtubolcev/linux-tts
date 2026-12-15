@@ -37,7 +37,7 @@
  *                                      dictionaries (TextStress), "+" before
  *                                      the vowel ("plus") or U+0301 after it
  *                                      ("acute"); default none, only ё
- *                                      (tiny-voca-ru: plus; Piper: acute)
+ *                                      (tiny-voca-ru: plus; Piper and Kokoro: acute)
  *
  *   [load-options]       key=value     audiocpp's --load-option
  *   [session-options]    key=value     --session-option
@@ -402,8 +402,9 @@ kokoro_ready (const gchar *dir, const gchar *lang)
   if (strcmp (lang, "ru") == 0)
     {
       if (ru_g2p == NULL)
-        ru_g2p = ru_g2p_new (*cfg_dictionary != '\0' ? cfg_dictionary : NULL, cfg_kokoro_data,
-                             &error);
+        /* the stress stage of the module (the dictionaries, the
+         * homographs) has marked the text already */
+        ru_g2p = ru_g2p_new (cfg_kokoro_data, &error);
       if (ru_g2p == NULL)
         {
           ERR ("%s: Russian phonemes: %s", dir, error->message);
@@ -562,7 +563,8 @@ add_model_dir (const gchar *dir)
      * (as in sherpa-onnx's Piper) takes the stress from the dictionaries
      * instead of espeak's own guess; the other families get none unless
      * their ini says so */
-    m->stress = m->family != NULL && strcmp (m->family, "piper_tts") == 0
+    m->stress = m->family != NULL && (strcmp (m->family, "piper_tts") == 0
+                                      || strcmp (m->family, "kokoro_tts") == 0)
                 ? RU_STRESS_ACUTE : RU_STRESS_NONE;
   else if (g_ascii_strcasecmp (stress, "none") == 0)
     m->stress = RU_STRESS_NONE;

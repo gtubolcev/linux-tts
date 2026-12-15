@@ -2,8 +2,10 @@
  * kokoro-test - try the Russian Kokoro
  *
  *   kokoro-test ipa   <espeak-path> <dict|-> < marked-or-plain lines
+ *       (<dict>: the stress dictionaries, applied here as the program's stress
+ *       stage does before the front end; "-": the lines are marked already)
  *   kokoro-test mark  <espeak-path> <dict>   < lines
- *   kokoro-test raw   <espeak-path>          < acute-marked lines (IPA, no dictionary)
+ *   kokoro-test raw   <espeak-path>          < acute-marked lines (IPA)
  *   kokoro-test synth <espeak-path> <dict> <onnx> <config> <voice.bin> <out-prefix> [speed]
  *       < lines: writes <out-prefix>NN.wav per line; with KOKORO_VULKAN_EP=<plugin.so>
  *       on the graphics card
@@ -19,6 +21,7 @@
 #include "kokoro.h"
 #include "espeak-g2p.h"
 #include "ru-g2p.h"
+#include "ru-stress.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -55,6 +58,7 @@ main (int argc, char **argv)
   GError *error = NULL;
   RuG2p *g;
   KokoroModel *m = NULL;
+  RuStress *stress = NULL;
   gfloat *voice = NULL;
   char line[8192];
   int n = 0;
@@ -67,7 +71,9 @@ main (int argc, char **argv)
       fprintf (stderr, "usage: see kokoro-test.c\n");
       return 2;
     }
-  g = ru_g2p_new (argc > 3 && strcmp (argv[3], "-") != 0 ? argv[3] : NULL, argv[2], &error);
+  if (argc > 3 && strcmp (argv[3], "-") != 0 && (stress = ru_stress_new (argv[3], &error)) == NULL)
+    goto err;
+  g = ru_g2p_new (argv[2], &error);
   if (g == NULL)
     goto err;
   {
@@ -88,13 +94,17 @@ main (int argc, char **argv)
       gchar *r;
       line[strcspn (line, "\n")] = '\0';
       if (strcmp (mode, "mark") == 0)
-        r = ru_g2p_accentuate (g, line);
+        r = ru_stress_apply (stress, line, RU_STRESS_ACUTE);
       else if (strcmp (mode, "raw") == 0)
-        r = ru_g2p_phonemize_marked (g, line);
+        r = ru_g2p_phonemize (g, line);
       else if (lang != NULL && *lang != '\0' && strcmp (lang, "ru") != 0)
         r = kokoro_g2p (lang, line);
       else
-        r = ru_g2p_phonemize (g, line);
+        {
+          gchar *m2 = ru_stress_apply (stress, line, RU_STRESS_ACUTE);
+          r = ru_g2p_phonemize (g, m2);
+          g_free (m2);
+        }
       if (synth)
         {
           gsize ns = 0;

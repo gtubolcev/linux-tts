@@ -7,8 +7,8 @@
  * voices as "<name> <male|female|-> [<onnx file>]" (a voice may need its own
  * fine-tuned model); without it every voices/<name>.bin is a voice of
  * model.onnx.  A voice is called kokoro-<lang>-<name>.  Russian has its own
- * text front end (ru-g2p.c: stress marks from the Vosk dictionary, espeak-ng
- * with an acute-aware ru_dict).  kokoro-mul is the model of Kokoro-82M v1.0
+ * text front end (ru-g2p.c: espeak-ng with an acute-aware ru_dict; the stress marks
+ * come from the common stress stage).  kokoro-mul is the model of Kokoro-82M v1.0
  * (hexgrad), whose voices tell their language by the first letter of the
  * name (af_heart: American English, female); its English, Spanish, French,
  * Hindi, Italian and Brazilian Portuguese voices get misaki's espeak-ng
@@ -53,7 +53,6 @@ typedef struct
 
 /* configuration */
 static gchar *cfg_models_dir = NULL;
-static gchar *cfg_dictionary = NULL;
 static gchar *cfg_espeak_data = NULL;
 static int cfg_threads = 0;
 static gboolean cfg_vulkan = FALSE;       /* Provider "vulkan" */
@@ -83,7 +82,6 @@ static void
 kokoro_setup (void)
 {
   cfg_models_dir = g_strdup ("/usr/share/kokoro-tts");
-  cfg_dictionary = g_strdup (RU_STRESS_DEFAULT_DICTIONARIES);
   cfg_espeak_data = g_strdup ("/usr/share/speech-dispatcher-kokoro");
 }
 
@@ -95,7 +93,7 @@ kokoro_config (const gchar *key, const gchar *value)
   if (g_ascii_strcasecmp (key, "KokoroModelsDir") == 0)
     g_free (cfg_models_dir), cfg_models_dir = g_strdup (value);
   else if (g_ascii_strcasecmp (key, "KokoroDictionary") == 0)
-    g_free (cfg_dictionary), cfg_dictionary = g_strdup (value);
+    ;  /* the stress stage is the frame's now: TextStressDictionary */
   else if (g_ascii_strcasecmp (key, "KokoroEspeakData") == 0)
     g_free (cfg_espeak_data), cfg_espeak_data = g_strdup (value);
   else if (g_ascii_strcasecmp (key, "KokoroThreads") == 0)
@@ -347,7 +345,7 @@ kokoro_init (gchar **msg)
   /* the stress dictionary only for Russian voices */
   for (guint i = 0; i < tts_voices ()->len && g2p == NULL && error == NULL; i++)
     if (strcmp (((TtsVoice *) g_ptr_array_index (tts_voices (), i))->language, "ru") == 0)
-      g2p = ru_g2p_new (*cfg_dictionary != '\0' ? cfg_dictionary : NULL, cfg_espeak_data, &error);
+      g2p = ru_g2p_new (cfg_espeak_data, &error);
   if (error != NULL)
     {
       *msg = g_strdup (error->message);
@@ -529,6 +527,17 @@ kokoro_model_path (gpointer model)
 
 
 
+/* the text stages after the normalizer: Russian voices read the acute after
+ * the stressed vowel (the stress stage is the frame's, as for every engine) */
+static void
+kokoro_text_profile (const TtsVoice *voice, TtsTextProfile *p)
+{
+  p->stress = strcmp (voice->language, "ru") == 0;
+  p->mark = RU_STRESS_ACUTE;
+}
+
+
+
 const TtsEngine tts_engine = {
   .name = "sd_kokoro",
   .prefix = "Kokoro",
@@ -543,5 +552,6 @@ const TtsEngine tts_engine = {
   .model_path = kokoro_model_path,
   .probe_salt = kokoro_probe_salt,
   .speak = kokoro_speak,
+  .text_profile = kokoro_text_profile,
   .close = kokoro_close,
 };

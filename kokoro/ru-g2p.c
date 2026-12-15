@@ -10,7 +10,6 @@
  */
 
 #include "ru-g2p.h"
-#include "ru-stress.h"
 #include "espeak-g2p.h"
 
 #include <string.h>
@@ -19,7 +18,7 @@
 
 struct RuG2p
 {
-  RuStress *stress;     /* NULL: no dictionary, no stress marks */
+  int unused;
 };
 
 
@@ -122,32 +121,16 @@ seat_acute (const gchar *bare, int vowel_n)
 #define RU_VOICE "ru-kokoro"
 
 RuG2p *
-ru_g2p_new (const gchar *dict, const gchar *espeak_path, GError **error)
+ru_g2p_new (const gchar *espeak_path, GError **error)
 {
-  RuG2p *g;
-
   if (!espeak_g2p_init (espeak_path, error) || !espeak_g2p_check_voice (RU_VOICE, error))
     return NULL;
-  g = g_new0 (RuG2p, 1);
-  if (dict != NULL)
-    {
-      GError *e = NULL;
-      /* without a dictionary espeak-ng guesses the stress */
-      if ((g->stress = ru_stress_new (dict, &e)) == NULL)
-        {
-          g_printerr ("ru-g2p: %s; the stress will be guessed\n", e->message);
-          g_error_free (e);
-        }
-    }
-  return g;
+  return g_new0 (RuG2p, 1);
 }
 
 void
 ru_g2p_free (RuG2p *g)
 {
-  if (g == NULL)
-    return;
-  ru_stress_free (g->stress);
   g_free (g);
 }
 
@@ -405,37 +388,6 @@ reduce_vowels (const gchar *ps)
 
 /* ----------------------------------------------------------- pipeline */
 
-gchar *
-ru_g2p_accentuate (RuG2p *g, const gchar *text)
-{
-  gchar *stressed, *marked;
-  glong n;
-  gunichar *t;
-  UStr *out;
-
-  if (g->stress == NULL)
-    return g_utf8_strdown (text, -1);
-  out = ustr_new ();
-  /* before lower case: a capital letter picks the reading of a name */
-  stressed = ru_stress_apply (g->stress, text, RU_STRESS_ACUTE);
-  marked = g_utf8_strdown (stressed, -1);
-  g_free (stressed);
-  /* a stress the user set with "+" before the vowel: the acute after it */
-  t = g_utf8_to_ucs4_fast (marked, -1, &n);
-  g_free (marked);
-  for (glong i = 0; i < n; i++)
-    if (t[i] == '+' && i + 1 < n && is_ru_vowel (t[i + 1]))
-      {
-        ustr_add (out, t[++i]);
-        if (t[i] != 0x0451)
-          ustr_add (out, ACUTE);
-      }
-    else
-      ustr_add (out, t[i]);
-  g_free (t);
-  return ustr_free_utf8 (out);
-}
-
 static gchar *
 brackets (const gchar *text)
 {
@@ -449,7 +401,7 @@ brackets (const gchar *text)
 }
 
 gchar *
-ru_g2p_phonemize_marked (RuG2p *g, const gchar *marked)
+ru_g2p_phonemize (RuG2p *g, const gchar *marked)
 {
   static const char *const e2m[][2] = {
     /* misaki EspeakG2P, sorted() by key */
@@ -486,16 +438,5 @@ ru_g2p_phonemize_marked (RuG2p *g, const gchar *marked)
     ps = replace_all (ps, normalize[i][0], normalize[i][1]);
   r = reduce_vowels (ps);
   g_free (ps);
-  return r;
-}
-
-gchar *
-ru_g2p_phonemize (RuG2p *g, const gchar *text)
-{
-  gchar *b = brackets (text);
-  gchar *m = ru_g2p_accentuate (g, b);
-  gchar *r = ru_g2p_phonemize_marked (g, m);
-  g_free (b);
-  g_free (m);
   return r;
 }
