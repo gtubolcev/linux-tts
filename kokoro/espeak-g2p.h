@@ -16,6 +16,9 @@
 
 #include <glib.h>
 
+/* a replacement for espeak_Initialize (a program that shares the engine with
+ * other code starts it once, see audiocpp/espeak-guard.c); NULL: the library's */
+void espeak_g2p_set_initializer (int (*init) (int, int, const char *, int));
 /* starts espeak-ng with the espeak-ng-data in @path; later calls keep the
  * first path */
 gboolean espeak_g2p_init (const gchar *path, GError **error);

@@ -21,6 +21,13 @@ static gchar *espeak_path;      /* the data our own calls run on (NULL: default)
 static gchar *espeak_voice;     /* the voice espeak-ng has loaded */
 static GRegex *marks_re;        /* phonemizer's punctuation */
 G_LOCK_DEFINE_STATIC (espeak);
+static int (*espeak_init_fn) (int, int, const char *, int);
+
+void
+espeak_g2p_set_initializer (int (*init) (int, int, const char *, int))
+{
+  espeak_init_fn = init;
+}
 
 
 
@@ -60,8 +67,8 @@ espeak_g2p_init (const gchar *path, GError **error)
                        "espeak-ng: no espeak-ng-data/phontab in %s", path);
           ok = FALSE;
         }
-      else if (espeak_Initialize (AUDIO_OUTPUT_SYNCHRONOUS, 0, path,
-                             espeakINITIALIZE_DONT_EXIT) < 0)
+      else if ((espeak_init_fn != NULL ? espeak_init_fn : (int (*) (int, int, const char *, int)) espeak_Initialize)
+               (AUDIO_OUTPUT_SYNCHRONOUS, 0, path, espeakINITIALIZE_DONT_EXIT) < 0)
         {
           g_set_error (error, G_FILE_ERROR, G_FILE_ERROR_FAILED,
                        "espeak-ng: cannot start with the data in %s", path);
