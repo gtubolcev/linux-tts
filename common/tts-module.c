@@ -61,7 +61,9 @@
 #include "tts-copy.h"
 #include "tts-module.h"
 #include "tts-norm.h"
+#include "ru-respell.h"
 #include "tts-stress.h"
+#include "ru-respell.h"
 
 #define E (&tts_engine)
 /* how often the main thread looks whether the configuration changed */
@@ -1681,6 +1683,13 @@ profile_text (const TtsTextProfile *prof, const gchar *text, const gchar *lang)
     s = tts_stress_marks (text, lang, prof->mark);
   else
     s = g_strdup (text);
+  if (prof->respell && lang != NULL && g_str_has_prefix (lang, "ru"))
+    {
+      gchar *r = ru_respell (s);
+
+      g_free (s);
+      s = r;
+    }
   if (!prof->lowercase)
     return s;
   low = g_utf8_strdown (s, -1);
@@ -1695,7 +1704,7 @@ speak_text (Msg *m)
   const gchar *lang = E->text_language != NULL ? E->text_language (&m->s, m->voice)
                                               : m->voice->language;
   gboolean first = TRUE;
-  TtsTextProfile prof = { TRUE, FALSE, RU_STRESS_NONE, FALSE };
+  TtsTextProfile prof = { TRUE, FALSE, RU_STRESS_NONE, FALSE, FALSE };
 
   /* the helper starts while the model loads */
   tts_norm_start (get_norm ());

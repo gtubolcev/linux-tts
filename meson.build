@@ -133,7 +133,7 @@ endif
 norm_src = files('common/tts-norm.c', 'common/user-stress.c', 'common/tts-copy.c', 'common/tts-config.c')
 # the stress stage after it (Vosk dictionary; RUAccent homograph models
 # through a dlopen'ed onnxruntime: only its headers at build time, and zlib)
-stress_src = files('common/tts-stress.c', 'common/ru-stress.c', 'common/ru-homograph.c',
+stress_src = files('common/tts-stress.c', 'common/ru-stress.c', 'common/ru-respell.c', 'common/ru-homograph.c',
   'common/ru-homograph-rules.c', 'common/hf-tok.c')
 zlib = dependency('zlib', required: false)
 stress_deps = [cc.find_library('dl', required: false), math]

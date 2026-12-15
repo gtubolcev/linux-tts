@@ -83,6 +83,9 @@ typedef struct
   RuStressMark mark;     /* the mark the voice reads; RU_STRESS_NONE: only
                           * ё.  TextStressMark overrides it */
   gboolean lowercase;    /* the engine knows lower case only */
+  gboolean respell;      /* Russian words written the way they are said
+                          * (ого -> ово ...) for espeak-ng, whose word
+                          * exceptions do not see through a stress mark */
 } TtsTextProfile;
 
 typedef struct

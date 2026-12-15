@@ -1219,6 +1219,9 @@ audiocpp_text_profile (const TtsVoice *voice, TtsTextProfile *p)
     {
       p->stress = TRUE;
       p->mark = m->stress;
+      /* espeak-ng reads the acute: its word exceptions need the respelling */
+      p->respell = m->stress == RU_STRESS_ACUTE && m->family != NULL
+                   && (strcmp (m->family, "piper_tts") == 0 || strcmp (m->family, "kokoro_tts") == 0);
     }
 }
 

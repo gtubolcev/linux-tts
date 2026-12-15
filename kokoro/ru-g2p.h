@@ -1,9 +1,9 @@
 /*
  * ru-g2p - Russian text to IPA for the Russian Kokoro (zaakirio/kokoro-ru)
  *
- * A port of its ru_g2p.py (Apache-2.0): stress marks (U+0301), orthoepic
- * respelling, espeak-ng with an acute-aware ru_dict, IPA normalization,
- * vowel reduction.  RUAccent is replaced by the common stress stage of the
+ * A port of its ru_g2p.py (Apache-2.0): espeak-ng with an acute-aware ru_dict,
+ * IPA normalization, vowel reduction.  The orthoepic respelling is the
+ * frame's stage (common/ru-respell.c, TtsTextProfile.respell).  RUAccent is replaced by the common stress stage of the
  * program (TextStress), which gives this file the text already marked.
  *
  * Copyright (C) 2026 Grigory Tuboltsev
