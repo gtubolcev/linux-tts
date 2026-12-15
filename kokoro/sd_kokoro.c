@@ -534,6 +534,7 @@ kokoro_text_profile (const TtsVoice *voice, TtsTextProfile *p)
 {
   p->stress = strcmp (voice->language, "ru") == 0;
   p->mark = RU_STRESS_ACUTE;
+  p->respell = p->stress;
 }
 
 

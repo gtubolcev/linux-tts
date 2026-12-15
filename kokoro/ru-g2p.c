@@ -25,19 +25,6 @@ struct RuG2p
 
 /* ------------------------------------------------------------- helpers */
 
-static gboolean
-is_ru_letter (gunichar c)
-{
-  return (c >= 0x0430 && c <= 0x044F) || c == 0x0451
-         || (c >= 0x0410 && c <= 0x042F) || c == 0x0401;
-}
-
-static gboolean
-is_ru_vowel (gunichar c)
-{
-  return c != 0 && g_utf8_strchr ("аеёиоуыэюя", -1, c) != NULL;
-}
-
 /* replaces every occurrence of old in s (in place: frees s) */
 static gchar *
 replace_all (gchar *s, const gchar *old, const gchar *new)
@@ -52,15 +39,6 @@ replace_all (gchar *s, const gchar *old, const gchar *new)
   g_strfreev (parts);
   g_free (s);
   return r;
-}
-
-static gboolean
-in_list (const gchar *s, const char *const *list)
-{
-  for (; *list != NULL; list++)
-    if (strcmp (s, *list) == 0)
-      return TRUE;
-  return FALSE;
 }
 
 /* UCS-4 string builder */
@@ -86,33 +64,6 @@ ustr_free_utf8 (UStr *u)
   return s;
 }
 
-/* the word without the stress marks */
-static gchar *
-strip_acute (const gunichar *w, glong n)
-{
-  UStr *u = ustr_new ();
-  for (glong i = 0; i < n; i++)
-    if (w[i] != ACUTE)
-      ustr_add (u, w[i]);
-  return ustr_free_utf8 (u);
-}
-
-/* bare (utf-8) with ACUTE after its vowel_n-th vowel */
-static UStr *
-seat_acute (const gchar *bare, int vowel_n)
-{
-  UStr *u = ustr_new ();
-  int n = 0;
-  for (const gchar *p = bare; *p != '\0'; p = g_utf8_next_char (p))
-    {
-      gunichar c = g_utf8_get_char (p);
-      ustr_add (u, c);
-      if (is_ru_vowel (c) && ++n == vowel_n)
-        ustr_add (u, ACUTE);
-    }
-  return u;
-}
-
 
 
 /* ------------------------------------------------------------ espeak */
@@ -133,148 +84,6 @@ ru_g2p_free (RuG2p *g)
 {
   g_free (g);
 }
-
-/* ---------------------------------------------------------- respelling */
-
-static const char *const ogo_blacklist[] = {
-  "много", "немного", "намного", "ненамного", "строго", "нестрого",
-  "настрого", "дорого", "недорого", "полого", "убого", "лего", "диего",
-  "ого", "огого", NULL
-};
-
-static const char *const respell_substr[][2] = {
-  { "солнц", "сонц" },
-  { "чувств", "чуств" },
-  { "здравств", "здраств" },
-  { "счастлив", "счаслив" },
-  { "завистлив", "завислив" },
-  { "участлив", "учаслив" },
-  { "совестлив", "совеслив" },
-};
-
-static const char *const respell_word_tab[][2] = {
-  { "дорого", "дорога" },
-  { "недорого", "недорога" },
-  { "настрого", "настрога" },
-  { "конечно", "конешно" },
-  { "скучно", "скушно" },
-  { "скучный", "скушный" },
-  { "нарочно", "нарошно" },
-  { "яичница", "яишница" },
-  { "скворечник", "скворешник" },
-  { "девичник", "девишник" },
-  { "двоечник", "двоешник" },
-  { "троечник", "троешник" },
-  { "прачечная", "прашечная" },
-  { "горчичник", "горчишник" },
-  { "пустячный", "пустяшный" },
-};
-
-static glong
-find_acute (const gunichar *w, glong n)
-{
-  for (glong i = 0; i < n; i++)
-    if (w[i] == ACUTE)
-      return i;
-  return -1;
-}
-
-static int
-vowels_before (const gunichar *w, glong idx)
-{
-  int n = 0;
-  for (glong i = 0; i < idx; i++)
-    if (is_ru_vowel (w[i]))
-      n++;
-  return n;
-}
-
-/* _respell_word(); appends the result to out */
-static void
-respell_word (const gunichar *w0, glong n, UStr *out)
-{
-  gunichar *w = g_memdup2 (w0, n * sizeof (gunichar));
-  gchar *bare = strip_acute (w, n);
-  gboolean any = FALSE;
-
-  for (guint i = 0; i < G_N_ELEMENTS (respell_word_tab); i++)
-    if (strcmp (bare, respell_word_tab[i][0]) == 0)
-      {
-        glong idx = find_acute (w, n);
-        UStr *u;
-        if (idx > 0)
-          u = seat_acute (respell_word_tab[i][1], vowels_before (w, idx));
-        else
-          u = seat_acute (respell_word_tab[i][1], 0);
-        g_array_append_vals (out, u->data, u->len);
-        g_array_free (u, TRUE);
-        goto done;
-      }
-  if (!in_list (bare, ogo_blacklist))
-    {
-      /* ([а-яё́]*?[ое]́?)го(́?)$ -> \1во\2 */
-      glong e = n;
-      if (e > 0 && w[e - 1] == ACUTE)
-        e--;
-      if (e >= 3 && w[e - 1] == 0x043E && w[e - 2] == 0x0433)
-        {
-          glong b = e - 3;
-          if (b >= 0 && w[b] == ACUTE)
-            b--;
-          if (b >= 0 && (w[b] == 0x043E || w[b] == 0x0435))
-            {
-              w[e - 2] = 0x0432;
-              g_free (bare);
-              bare = strip_acute (w, n);
-            }
-        }
-    }
-  for (guint i = 0; i < G_N_ELEMENTS (respell_substr); i++)
-    any = any || strstr (bare, respell_substr[i][0]) != NULL;
-  if (any)
-    {
-      glong idx = find_acute (w, n);
-      int vowel_n = idx > 0 ? vowels_before (w, idx) : 0;
-      UStr *u;
-      for (guint i = 0; i < G_N_ELEMENTS (respell_substr); i++)
-        bare = replace_all (bare, respell_substr[i][0], respell_substr[i][1]);
-      u = seat_acute (bare, vowel_n);
-      g_array_append_vals (out, u->data, u->len);
-      g_array_free (u, TRUE);
-      goto done;
-    }
-  g_array_append_vals (out, w, n);
-done:
-  g_free (bare);
-  g_free (w);
-}
-
-/* respell(): over the runs of [а-яё́] (the text is lower case) */
-static gchar *
-respell (const gchar *text)
-{
-  glong n;
-  gunichar *t = g_utf8_to_ucs4_fast (text, -1, &n);
-  UStr *out = ustr_new ();
-
-  for (glong i = 0; i < n;)
-    {
-      if (is_ru_letter (t[i]) || t[i] == ACUTE)
-        {
-          glong j = i;
-          while (j < n && (is_ru_letter (t[j]) || t[j] == ACUTE))
-            j++;
-          respell_word (t + i, j - i, out);
-          i = j;
-        }
-      else
-        ustr_add (out, t[i++]);
-    }
-  g_free (t);
-  return ustr_free_utf8 (out);
-}
-
-
 
 /* ------------------------------------------------------ vowel reduction */
 
@@ -415,11 +224,10 @@ ru_g2p_phonemize (RuG2p *g, const gchar *marked)
   };
   gchar *b = brackets (marked);
   gchar *low = g_utf8_strdown (b, -1);
-  gchar *s = respell (low), *ps, *r;
+  gchar *s = low, *ps, *r;
 
   (void) g;
   g_free (b);
-  g_free (low);
   /* misaki: angles to curly quotes, parentheses to angles */
   s = replace_all (s, "«", "“");
   s = replace_all (s, "»", "”");
