@@ -37,7 +37,7 @@
  *                                      dictionaries (TextStress), "+" before
  *                                      the vowel ("plus") or U+0301 after it
  *                                      ("acute"); default none, only ё
- *                                      (tiny-voca-ru: plus)
+ *                                      (tiny-voca-ru: plus; Piper: acute)
  *
  *   [load-options]       key=value     audiocpp's --load-option
  *   [session-options]    key=value     --session-option
@@ -70,6 +70,7 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 
+#include <dlfcn.h>
 #include <errno.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -164,6 +165,7 @@ static RuStress *tera_stress = NULL;       /* "+" marks for TeraTTS */
 static int tera_stress_state = 0;          /* 1 ready, -1 failed */
 #endif
 #ifdef AUDIOCPP_KOKORO
+static gchar *espeak_guard_lib = NULL;     /* libespeak-guard, when it loads */
 static gchar *cfg_kokoro_data = NULL;      /* espeak-ng-data, misaki */
 static int kokoro_state = 0;               /* 1 ready, -1 failed */
 static RuG2p *ru_g2p = NULL;
@@ -555,7 +557,14 @@ add_model_dir (const gchar *dir)
       m->speed_base = 1.0;
     }
   stress = key_string (kf, "model", "stress");
-  if (stress == NULL || g_ascii_strcasecmp (stress, "none") == 0)
+  if (stress == NULL)
+    /* Piper reads espeak-ng's phonemes: the acute accent after the vowel
+     * (as in sherpa-onnx's Piper) takes the stress from the dictionaries
+     * instead of espeak's own guess; the other families get none unless
+     * their ini says so */
+    m->stress = m->family != NULL && strcmp (m->family, "piper_tts") == 0
+                ? RU_STRESS_ACUTE : RU_STRESS_NONE;
+  else if (g_ascii_strcasecmp (stress, "none") == 0)
     m->stress = RU_STRESS_NONE;
   else if (g_ascii_strcasecmp (stress, "plus") == 0 || strcmp (stress, "+") == 0)
     m->stress = RU_STRESS_PLUS;
@@ -645,6 +654,22 @@ audiocpp_init (gchar **msg)
   gchar *user;
 
   audiocpp_log_set (log_message, NULL);
+#ifdef AUDIOCPP_KOKORO
+  /* espeak-ng must be started once: libaudiocpp and our front end both go
+   * through the guard library */
+  {
+    void *guard = dlopen (ESPEAK_GUARD_LIB, RTLD_NOW | RTLD_LOCAL);
+
+    if (guard != NULL)
+      {
+        espeak_guard_lib = g_strdup (ESPEAK_GUARD_LIB);
+        espeak_g2p_set_initializer ((int (*) (int, int, const char *, int))
+                                    dlsym (guard, "linuxtts_espeak_initialize"));
+      }
+    else
+      ERR ("%s: %s (espeak-ng may start twice)", ESPEAK_GUARD_LIB, dlerror ());
+  }
+#endif
   /* audio.cpp unpacks the files a GGUF carries (tokenizer, config) into
    * $TMPDIR/audiocpp-gguf/<hash>, a name every user of /tmp shares:
    * another user could own it and change the files.  Ours is private. */
@@ -758,6 +783,8 @@ audiocpp_load (gpointer model, GError **error)
       if (so == NULL)
         so = audiocpp_options_create ();
       audiocpp_options_set (so, "piper_tts.espeak_data_path", shared_data);
+      if (espeak_guard_lib != NULL)
+        audiocpp_options_set (so, "piper_tts.espeak_library_path", espeak_guard_lib);
       g_free (shared_data);
     }
 #endif

@@ -22,6 +22,9 @@ add_project_arguments('-DTTS_NORM_HELPER="@0@"'.format(norm_helper), language: '
 # the data of the C normalizer rn (cmorphy3-ru.bin, en-ipa.tsv)
 norm_data = get_option('prefix') / get_option('datadir') / 'speech-dispatcher-modules' / 'textnorm'
 add_project_arguments('-DTTS_NORM_DATA="@0@"'.format(norm_data), language: 'c')
+# the guard library that starts espeak-ng once (audiocpp/espeak-guard.c)
+add_project_arguments('-DESPEAK_GUARD_LIB="@0@"'.format(get_option('prefix') / get_option('libdir')
+  / 'linux-tts' / 'libespeak-guard.so.0'), language: 'c')
 # zyphra-textnorm for the other languages, loaded with dlopen when present
 zt_lib = get_option('zt_lib')
 if zt_lib == ''
@@ -343,6 +346,13 @@ endif
 if audiocpp_ok
   executable('silero-stress-test', 'common/silero-stress-test.c', stress_src,
     include_directories: common_inc, dependencies: [glib] + stress_deps, install: false)
+endif
+if audiocpp_ok
+  # one espeak_Initialize for the process (libaudiocpp and our front end)
+  espeak_guard = shared_library('espeak-guard', 'audiocpp/espeak-guard.c',
+    dependencies: cc.find_library('dl', required: false),
+    gnu_symbol_visibility: 'hidden', soversion: '0',
+    install: true, install_dir: get_option('libdir') / 'linux-tts')
 endif
 if get_option('audiocpp').require(audiocpp_ok,
     error_message: 'sd_audiocpp needs libaudiocpp (libaudiocpp-tts-dev, or set -Daudiocpp_dir)').allowed()
