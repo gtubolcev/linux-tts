@@ -1,3 +1,13 @@
+audiocpp-tts (0.9.8+git20261215.97ec890+ds-1) noble; urgency=medium
+
+  * New upstream snapshot: audio.cpp main 97ec8900 (after v0.9.8, shared
+    EspeakPhonemizer and language map); the patches are rebased on it.
+  * kokoro-ru.patch: Russian Kokoro (language ru, voices of kokoro-ru) is
+    phonemized inside the library with the eSpeak ru voice, mapped to the
+    Kokoro alphabet; the module only prepares the text.
+
+ -- Grigory Tuboltsev <gtubolcev@gmail.com>  Wed, 16 Dec 2026 03:00:00 +0100
+
 audiocpp-tts (0.9.6+ds-4) noble; urgency=medium
 
   * silero-stress.patch: the family silero_stress (Silero Stress v1.5,

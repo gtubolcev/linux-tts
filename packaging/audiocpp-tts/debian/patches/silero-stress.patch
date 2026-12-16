@@ -1,25 +1,39 @@
-Description: silero-stress, the Silero Stress family (stress for Russian)
- New family silero_stress, task "stress": a port of Silero Stress v1.5
- (MIT): the homograph resolver (2208 homographs, BERT with int8
- embeddings, phrases, homograph dictionary) and the accentor (n-gram
- embedding bag with two small MLPs for the stress and for yo, plus the
- exceptions dictionary).  The request options put_yo, stress_single_vowel
- and accent; the result is the marked text and a custom result
- silero_stress.homographs.v1 with the byte offsets of the homographs.
- One GGUF made by tools/gguf/silero_stress_convert.py from accentor.pt.
- Checked against the Python package: the same result on 3183 test lines,
- 153 of 183 right on a hand-checked set of homographs in context.
-Author: Grigory Tuboltsev
-Forwarded: not-yet
-Last-Update: 2026-12-14
+From 1ee0916fdaa918f7c560fd0d8add0ee747337755 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Wed, 16 Dec 2026 02:14:14 +0100
+Subject: [PATCH] ours: silero-stress.patch
+
 ---
+ CMakeLists.txt                                |  11 +
+ .../community_models/silero_stress/accentor.h |  36 +
+ .../silero_stress/homosolver.h                |  81 ++
+ .../community_models/silero_stress/session.h  |  11 +
+ include/engine/framework/runtime/session.h    |   1 +
+ model_specs/silero_stress.json                | 131 +++
+ .../silero_stress/THIRD_PARTY_NOTICES.md      |  27 +
+ .../silero_stress/accentor.cpp                | 420 +++++++++
+ .../silero_stress/homosolver.cpp              | 886 ++++++++++++++++++
+ .../silero_stress/session.cpp                 | 116 +++
+ src/framework/runtime/task_vocabulary.cpp     |   2 +
+ tools/gguf/silero_stress_convert.py           | 149 +++
+ 12 files changed, 1871 insertions(+)
+ create mode 100644 include/engine/community_models/silero_stress/accentor.h
+ create mode 100644 include/engine/community_models/silero_stress/homosolver.h
+ create mode 100644 include/engine/community_models/silero_stress/session.h
+ create mode 100644 model_specs/silero_stress.json
+ create mode 100644 src/community_models/silero_stress/THIRD_PARTY_NOTICES.md
+ create mode 100644 src/community_models/silero_stress/accentor.cpp
+ create mode 100644 src/community_models/silero_stress/homosolver.cpp
+ create mode 100644 src/community_models/silero_stress/session.cpp
+ create mode 100644 tools/gguf/silero_stress_convert.py
+
 diff --git a/CMakeLists.txt b/CMakeLists.txt
-index d27e611..9aa8101 100644
+index 58add130..8e04254e 100644
 --- a/CMakeLists.txt
 +++ b/CMakeLists.txt
-@@ -1311,6 +1311,17 @@ audiocpp_add_model(piper_tts
-         engine::models::piper_tts::make_piper_tts_loader
- )
+@@ -1508,6 +1508,17 @@ if (MSVC)
+     target_compile_options(engine_model_gigaedge_tts PRIVATE /utf-8)
+ endif()
  
 +audiocpp_add_model(silero_stress
 +    SOURCES
@@ -37,7 +51,7 @@ index d27e611..9aa8101 100644
          src/community_models/kitten_tts2/session.cpp
 diff --git a/include/engine/community_models/silero_stress/accentor.h b/include/engine/community_models/silero_stress/accentor.h
 new file mode 100644
-index 0000000..3c8c42b
+index 00000000..3c8c42b0
 --- /dev/null
 +++ b/include/engine/community_models/silero_stress/accentor.h
 @@ -0,0 +1,36 @@
@@ -79,7 +93,7 @@ index 0000000..3c8c42b
 +}  // namespace engine::models::silero_stress
 diff --git a/include/engine/community_models/silero_stress/homosolver.h b/include/engine/community_models/silero_stress/homosolver.h
 new file mode 100644
-index 0000000..e28bed6
+index 00000000..e28bed61
 --- /dev/null
 +++ b/include/engine/community_models/silero_stress/homosolver.h
 @@ -0,0 +1,81 @@
@@ -166,7 +180,7 @@ index 0000000..e28bed6
 +}  // namespace engine::models::silero_stress
 diff --git a/include/engine/community_models/silero_stress/session.h b/include/engine/community_models/silero_stress/session.h
 new file mode 100644
-index 0000000..4506d9b
+index 00000000..4506d9b7
 --- /dev/null
 +++ b/include/engine/community_models/silero_stress/session.h
 @@ -0,0 +1,11 @@
@@ -182,7 +196,7 @@ index 0000000..4506d9b
 +
 +}  // namespace engine::models::silero_stress
 diff --git a/include/engine/framework/runtime/session.h b/include/engine/framework/runtime/session.h
-index 60433a1..44371fc 100644
+index f60da91c..a24f562c 100644
 --- a/include/engine/framework/runtime/session.h
 +++ b/include/engine/framework/runtime/session.h
 @@ -38,6 +38,7 @@ enum class VoiceTaskKind {
@@ -195,7 +209,7 @@ index 60433a1..44371fc 100644
  enum class RunMode {
 diff --git a/model_specs/silero_stress.json b/model_specs/silero_stress.json
 new file mode 100644
-index 0000000..5322052
+index 00000000..53220524
 --- /dev/null
 +++ b/model_specs/silero_stress.json
 @@ -0,0 +1,131 @@
@@ -332,7 +346,7 @@ index 0000000..5322052
 +}
 diff --git a/src/community_models/silero_stress/THIRD_PARTY_NOTICES.md b/src/community_models/silero_stress/THIRD_PARTY_NOTICES.md
 new file mode 100644
-index 0000000..a2977fc
+index 00000000..a2977fc4
 --- /dev/null
 +++ b/src/community_models/silero_stress/THIRD_PARTY_NOTICES.md
 @@ -0,0 +1,27 @@
@@ -365,7 +379,7 @@ index 0000000..a2977fc
 +SOFTWARE.
 diff --git a/src/community_models/silero_stress/accentor.cpp b/src/community_models/silero_stress/accentor.cpp
 new file mode 100644
-index 0000000..fee881f
+index 00000000..fee881f7
 --- /dev/null
 +++ b/src/community_models/silero_stress/accentor.cpp
 @@ -0,0 +1,420 @@
@@ -791,7 +805,7 @@ index 0000000..fee881f
 +}  // namespace engine::models::silero_stress
 diff --git a/src/community_models/silero_stress/homosolver.cpp b/src/community_models/silero_stress/homosolver.cpp
 new file mode 100644
-index 0000000..b79b7d0
+index 00000000..b79b7d0b
 --- /dev/null
 +++ b/src/community_models/silero_stress/homosolver.cpp
 @@ -0,0 +1,886 @@
@@ -1683,7 +1697,7 @@ index 0000000..b79b7d0
 +}  // namespace engine::models::silero_stress
 diff --git a/src/community_models/silero_stress/session.cpp b/src/community_models/silero_stress/session.cpp
 new file mode 100644
-index 0000000..6560e01
+index 00000000..6560e01e
 --- /dev/null
 +++ b/src/community_models/silero_stress/session.cpp
 @@ -0,0 +1,116 @@
@@ -1804,7 +1818,7 @@ index 0000000..6560e01
 +
 +}  // namespace engine::models::silero_stress
 diff --git a/src/framework/runtime/task_vocabulary.cpp b/src/framework/runtime/task_vocabulary.cpp
-index 106a25c..9f97d25 100644
+index 106a25cc..9f97d253 100644
 --- a/src/framework/runtime/task_vocabulary.cpp
 +++ b/src/framework/runtime/task_vocabulary.cpp
 @@ -29,6 +29,7 @@ constexpr TaskVocabularyEntry kVocabulary[] = {
@@ -1825,7 +1839,7 @@ index 106a25c..9f97d25 100644
      return false;
 diff --git a/tools/gguf/silero_stress_convert.py b/tools/gguf/silero_stress_convert.py
 new file mode 100644
-index 0000000..4903c30
+index 00000000..4903c30a
 --- /dev/null
 +++ b/tools/gguf/silero_stress_convert.py
 @@ -0,0 +1,149 @@

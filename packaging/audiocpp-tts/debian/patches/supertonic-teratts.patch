@@ -1,18 +1,20 @@
-Description: Supertonic: run TeraTTS v2 (distilled, own vocabulary)
- TeraTTS v2 has Supertonic's architecture with a 135-character vocabulary
- and a distilled sampler (guidance baked in, no unconditional tokens).
-  - vocabulary size from the char_embedder weights instead of 8322;
-  - distilled models (no uncond_masker tensors): one pass per step,
-    x = (x + v / total) * mask;
-  - request option raw_text: the caller prepared the text (language tags,
-    stress marks), only NFKD and the indexer lookup;
-  - tts.json "text": {"duration_skip": "+"}: characters left out of the
-    duration predictor's input (Tera's stress marks).
- Output matches the TeraTTS ONNX pipeline (correlation 1.0000 on CPU and
- Vulkan with the same noise).
-Author: Grigory Tuboltsev <gtubolcev@gmail.com>
-Forwarded: no
+From b927121b32150d6f1fc2d15d9ba76ad16b2fa69a Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Wed, 16 Dec 2026 02:14:14 +0100
+Subject: [PATCH] ours: supertonic-teratts.patch
+
 ---
+ include/engine/models/supertonic/assets.h     |  3 ++
+ include/engine/models/supertonic/session.h    |  2 +
+ .../engine/models/supertonic/tokenizer_text.h |  2 +-
+ src/models/supertonic/assets.cpp              | 26 +++++++++++
+ src/models/supertonic/runtime.cpp             | 46 +++++++++++++++++--
+ src/models/supertonic/session.cpp             |  3 ++
+ src/models/supertonic/tokenizer_text.cpp      |  4 +-
+ 7 files changed, 78 insertions(+), 8 deletions(-)
+
+diff --git a/include/engine/models/supertonic/assets.h b/include/engine/models/supertonic/assets.h
+index 06d0c564..a15bfe6e 100644
 --- a/include/engine/models/supertonic/assets.h
 +++ b/include/engine/models/supertonic/assets.h
 @@ -7,6 +7,7 @@
@@ -32,6 +34,8 @@ Forwarded: no
  };
  
  std::shared_ptr<const SupertonicAssets> load_supertonic_assets(const std::filesystem::path & model_path);
+diff --git a/include/engine/models/supertonic/session.h b/include/engine/models/supertonic/session.h
+index a39784b8..e98b7d2d 100644
 --- a/include/engine/models/supertonic/session.h
 +++ b/include/engine/models/supertonic/session.h
 @@ -21,6 +21,8 @@ struct SupertonicGenerationOptions {
@@ -43,6 +47,8 @@ Forwarded: no
  };
  
  class SupertonicSession final
+diff --git a/include/engine/models/supertonic/tokenizer_text.h b/include/engine/models/supertonic/tokenizer_text.h
+index 9b4e0fb2..7a2704c3 100644
 --- a/include/engine/models/supertonic/tokenizer_text.h
 +++ b/include/engine/models/supertonic/tokenizer_text.h
 @@ -19,7 +19,7 @@ class SupertonicTextTokenizer {
@@ -54,6 +60,8 @@ Forwarded: no
  
  private:
      std::string preprocess(const std::string & text, const std::string & language) const;
+diff --git a/src/models/supertonic/assets.cpp b/src/models/supertonic/assets.cpp
+index 15e809ff..870c959e 100644
 --- a/src/models/supertonic/assets.cpp
 +++ b/src/models/supertonic/assets.cpp
 @@ -61,6 +61,31 @@ std::unordered_map<uint32_t, int64_t> parse_unicode_indexer(const assets::Resour
@@ -96,6 +104,8 @@ Forwarded: no
      return assets;
  }
  
+diff --git a/src/models/supertonic/runtime.cpp b/src/models/supertonic/runtime.cpp
+index ac3de1f1..dbb274bd 100644
 --- a/src/models/supertonic/runtime.cpp
 +++ b/src/models/supertonic/runtime.cpp
 @@ -786,7 +786,7 @@ public:
@@ -199,9 +209,11 @@ Forwarded: no
      engine::debug::timing_log_scalar("supertonic.chunk.duration_predictor_ms", engine::debug::elapsed_ms(timing_start));
      if (duration.values.empty() || !(duration.values[0] > 0.0F)) {
          throw std::runtime_error("Supertonic duration predictor returned invalid duration");
+diff --git a/src/models/supertonic/session.cpp b/src/models/supertonic/session.cpp
+index 39a346a3..9db5355f 100644
 --- a/src/models/supertonic/session.cpp
 +++ b/src/models/supertonic/session.cpp
-@@ -232,6 +232,9 @@ SupertonicGenerationOptions SupertonicSession::generation_options_from_request(c
+@@ -229,6 +229,9 @@ SupertonicGenerationOptions SupertonicSession::generation_options_from_request(c
      if (const auto value = runtime::parse_u32_option(request.options, {"seed"})) {
          options.seed = *value;
      }
@@ -211,9 +223,11 @@ Forwarded: no
      return options;
  }
  
+diff --git a/src/models/supertonic/tokenizer_text.cpp b/src/models/supertonic/tokenizer_text.cpp
+index faff6fbf..9171c1c5 100644
 --- a/src/models/supertonic/tokenizer_text.cpp
 +++ b/src/models/supertonic/tokenizer_text.cpp
-@@ -83,8 +83,8 @@ bool ends_with_reference_punctuation(const std::string & text) {
+@@ -36,8 +36,8 @@ const std::vector<text::CodepointRange> kExcludedRanges{
  SupertonicTextTokenizer::SupertonicTextTokenizer(std::shared_ptr<const SupertonicAssets> assets)
      : assets_(require_assets(std::move(assets))) {}
  
@@ -221,6 +235,6 @@ Forwarded: no
 -    const auto processed = preprocess(text, language);
 +SupertonicTextInputs SupertonicTextTokenizer::encode(const std::string & text, const std::string & language, bool raw) const {
 +    const auto processed = raw ? text : preprocess(text, language);
-     const auto codepoints = engine::text::normalize_nfkd_codepoints(utf8_to_codepoints(processed));
+     const auto codepoints = engine::text::decode_codepoints(processed);
      SupertonicTextInputs out;
      out.length = static_cast<int64_t>(codepoints.size());
