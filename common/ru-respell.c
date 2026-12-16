@@ -17,6 +17,8 @@
 
 #include <string.h>
 
+#include "ru-hard-e.inc"
+
 #define ACUTE 0x0301
 
 /* ------------------------------------------------------------- helpers */
@@ -183,6 +185,53 @@ vowels_before (const gunichar *w, glong idx)
   return n;
 }
 
+
+/* loanword stems with a hard consonant before е (ru-hard-e.tsv): w is the
+ * word (marks inside), bare the same without marks.  Rewrites е -> э in w
+ * (same length, marks stay) and returns TRUE when the word is stem + an
+ * ending of the stem's class. */
+static gboolean
+hard_e_word (gunichar *w, glong n, const gchar *bare)
+{
+  glong blen = g_utf8_strlen (bare, -1);
+
+  for (glong k = 3; k <= blen; k++)
+    {
+      gchar *stem = g_utf8_substring (bare, 0, k);
+      const gchar *rest = g_utf8_offset_to_pointer (bare, k);
+
+      for (guint i = 0; i < G_N_ELEMENTS (hard_e_tab); i++)
+        {
+          if (strcmp (hard_e_tab[i].stem, stem) != 0)
+            continue;
+          for (guint c = 0; c < G_N_ELEMENTS (hard_e_endings); c++)
+            {
+              if (!(hard_e_tab[i].classes & (1u << c)))
+                continue;
+              for (const char *const *e = hard_e_endings[c]; *e != NULL; e++)
+                if (strcmp (*e, rest) == 0)
+                  {
+                    const gchar *sp = hard_e_tab[i].spelling;
+                    glong pos = 0;
+
+                    for (glong j = 0; j < n && pos < k; j++)
+                      {
+                        if (w[j] == ACUTE)
+                          continue;
+                        if (g_utf8_get_char (g_utf8_offset_to_pointer (sp, pos)) == 0x044D)
+                          w[j] = 0x044D;
+                        pos++;
+                      }
+                    g_free (stem);
+                    return TRUE;
+                  }
+            }
+        }
+      g_free (stem);
+    }
+  return FALSE;
+}
+
 /* _respell_word(); appends the result to out */
 static void
 respell_word (const gunichar *w0, glong n, UStr *out)
@@ -204,6 +253,11 @@ respell_word (const gunichar *w0, glong n, UStr *out)
         g_array_free (u, TRUE);
         goto done;
       }
+  if (hard_e_word (w, n, bare))
+    {
+      g_array_append_vals (out, w, n);
+      goto done;
+    }
   if (!in_list (bare, ogo_blacklist))
     {
       /* ([а-яё́]*?[ое]́?)го(́?)$ -> \1во\2 */
