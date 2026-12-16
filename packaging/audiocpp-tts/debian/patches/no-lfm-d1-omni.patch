@@ -1,13 +1,17 @@
-Description: drop the model family lfm_d1_omni
- Its sources carry LiquidAI's calibration data under the LFM Open License
- 1.0 (not free: commercial use is restricted), so the orig tarball leaves
- out src/models/lfm_d1_omni and include/engine/models/lfm_d1_omni.
-Author: Grigory Tuboltsev <gtubolcev@gmail.com>
-Forwarded: not-needed
+From de59933b343253f76d7b51c46edfe3723230b517 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Wed, 16 Dec 2026 02:14:14 +0100
+Subject: [PATCH] ours: no-lfm-d1-omni.patch
+
 ---
+ CMakeLists.txt | 12 ------------
+ 1 file changed, 12 deletions(-)
+
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index e58f3475..85ea512e 100644
 --- a/CMakeLists.txt
 +++ b/CMakeLists.txt
-@@ -899,18 +899,6 @@
+@@ -995,18 +995,6 @@ audiocpp_add_model(ced
          engine::models::ced::make_ced_loader
  )
  

@@ -2,7 +2,7 @@ Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
 Upstream-Name: audio.cpp
 Upstream-Contact: https://github.com/0xShug0/audio.cpp/issues
 Source: https://github.com/0xShug0/audio.cpp
-Comment: The orig tarball is git archive of v0.9.6 (04a37f2e) without the
+Comment: The orig tarball is git archive of main 97ec8900 (after v0.9.8) without the
  files below. The model weights and audio in assets/, tests/ and webui/
  have licences of their own or none stated; the web UI, notebooks and
  documentation are not used by the library; cpp-httplib (with BoringSSL)

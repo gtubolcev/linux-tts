@@ -1,23 +1,33 @@
-Description: tiny-voca-ru, the Russian tiny-voca model
- tiny-voca-ru (egnch/tiny-voca-ru, Apache-2.0) is the tiny-voca
- architecture trained on Russian.  The new family tiny_voca_ru runs on the
- tiny_voca runtime with a port of the model's rule-based frontend (clean,
- lexicon, g2p, tokenizer) for stressed ("+" or U+0301), normalised text.
- tiny_voca: the phonemes and vowels come from the config ("phones",
- "vowels") when it has them, the phonemizer section is optional, and the
- assets loader takes the family name.
- Checked against the Python package: the same tokens on 1514 of 1517 test
- lines (the other 3 it refuses), equal durations and a median waveform
- error of 4.5e-4 of the peak on 190 utterances.
-Author: Grigory Tuboltsev
-Forwarded: not-yet
-Last-Update: 2026-11-23
+From 34f4d05ccd880f27d8608b7e2c8f3484b1712122 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Wed, 16 Dec 2026 02:14:14 +0100
+Subject: [PATCH] ours: tiny-voca-ru.patch
+
 ---
+ CMakeLists.txt                                |  18 +
+ .../community_models/tiny_voca/assets.h       |  16 +-
+ .../community_models/tiny_voca_ru/session.h   |  68 ++
+ model_specs/tiny_voca_ru.json                 | 187 ++++
+ src/community_models/tiny_voca/assets.cpp     |  63 +-
+ src/community_models/tiny_voca/runtime.cpp    |  17 +-
+ src/community_models/tiny_voca/session.cpp    |   2 +-
+ src/community_models/tiny_voca_ru/g2p.cpp     | 842 ++++++++++++++++++
+ src/community_models/tiny_voca_ru/g2p.h       |  52 ++
+ src/community_models/tiny_voca_ru/session.cpp | 354 ++++++++
+ tools/gguf/convert_tiny_voca_ru.py            | 110 +++
+ 11 files changed, 1703 insertions(+), 26 deletions(-)
+ create mode 100644 include/engine/community_models/tiny_voca_ru/session.h
+ create mode 100644 model_specs/tiny_voca_ru.json
+ create mode 100644 src/community_models/tiny_voca_ru/g2p.cpp
+ create mode 100644 src/community_models/tiny_voca_ru/g2p.h
+ create mode 100644 src/community_models/tiny_voca_ru/session.cpp
+ create mode 100644 tools/gguf/convert_tiny_voca_ru.py
+
 diff --git a/CMakeLists.txt b/CMakeLists.txt
-index bd9352a..452f2f0 100644
+index 85ea512e..58add130 100644
 --- a/CMakeLists.txt
 +++ b/CMakeLists.txt
-@@ -1291,6 +1291,24 @@ if (MSVC)
+@@ -1420,6 +1420,24 @@ if (MSVC)
      target_compile_options(engine_model_tiny_voca PRIVATE /utf-8)
  endif()
  
@@ -39,28 +49,11 @@ index bd9352a..452f2f0 100644
 +    endif()
 +endif()
 +
- audiocpp_add_model(piper_tts
+ audiocpp_add_model(kale_tts
      SOURCES
-         src/community_models/piper_tts/assets.cpp
-@@ -4024,6 +4042,16 @@ if (ENGINE_BUILD_TESTS OR ENGINE_BUILD_EXTENDED_TESTS OR ENGINE_BUILD_MODEL_TEST
-         endif()
-         add_test(NAME tiny_voca_unit_test COMMAND tiny_voca_unit_test)
-     endif()
-+    if (ENGINE_BUILD_MODEL_TESTS AND tiny_voca_ru IN_LIST AUDIOCPP_LINKED_MODELS)
-+        add_executable(tiny_voca_ru_frontend_probe tests/community_models/tiny_voca_ru/frontend_probe.cpp)
-+        target_include_directories(tiny_voca_ru_frontend_probe PRIVATE
-+            ${CMAKE_CURRENT_SOURCE_DIR}/src/community_models/tiny_voca_ru
-+            ${CMAKE_CURRENT_SOURCE_DIR}/src/community_models/tiny_voca)
-+        target_link_libraries(tiny_voca_ru_frontend_probe PRIVATE engine_runtime ggml)
-+        if (MSVC)
-+            target_compile_options(tiny_voca_ru_frontend_probe PRIVATE /utf-8)
-+        endif()
-+    endif()
-     if (ENGINE_BUILD_MODEL_TESTS AND tiny_voca IN_LIST AUDIOCPP_LINKED_MODELS)
-         # Speaks given phoneme ids with given noise, for the comparison with the Python model.
-         add_executable(tiny_voca_synth_probe tests/community_models/tiny_voca/synth_probe.cpp)
+         src/community_models/kale_tts/assets.cpp
 diff --git a/include/engine/community_models/tiny_voca/assets.h b/include/engine/community_models/tiny_voca/assets.h
-index 69c15a3..a384167 100644
+index 69c15a30..a384167d 100644
 --- a/include/engine/community_models/tiny_voca/assets.h
 +++ b/include/engine/community_models/tiny_voca/assets.h
 @@ -39,7 +39,12 @@ struct TinyVocaConfig {
@@ -94,7 +87,7 @@ index 69c15a3..a384167 100644
  }  // namespace engine::models::tiny_voca
 diff --git a/include/engine/community_models/tiny_voca_ru/session.h b/include/engine/community_models/tiny_voca_ru/session.h
 new file mode 100644
-index 0000000..72eefa9
+index 00000000..72eefa9a
 --- /dev/null
 +++ b/include/engine/community_models/tiny_voca_ru/session.h
 @@ -0,0 +1,68 @@
@@ -168,7 +161,7 @@ index 0000000..72eefa9
 +}  // namespace engine::models::tiny_voca_ru
 diff --git a/model_specs/tiny_voca_ru.json b/model_specs/tiny_voca_ru.json
 new file mode 100644
-index 0000000..ca4fc88
+index 00000000..ca4fc885
 --- /dev/null
 +++ b/model_specs/tiny_voca_ru.json
 @@ -0,0 +1,187 @@
@@ -360,7 +353,7 @@ index 0000000..ca4fc88
 +  ]
 +}
 diff --git a/src/community_models/tiny_voca/assets.cpp b/src/community_models/tiny_voca/assets.cpp
-index 1c53ec6..8439fec 100644
+index 1c53ec69..8439fec7 100644
 --- a/src/community_models/tiny_voca/assets.cpp
 +++ b/src/community_models/tiny_voca/assets.cpp
 @@ -4,6 +4,7 @@
@@ -464,7 +457,7 @@ index 1c53ec6..8439fec 100644
      return std::make_shared<TinyVocaAssets>(std::move(out));
  }
 diff --git a/src/community_models/tiny_voca/runtime.cpp b/src/community_models/tiny_voca/runtime.cpp
-index 0307e22..bab0617 100644
+index 0307e228..bab06179 100644
 --- a/src/community_models/tiny_voca/runtime.cpp
 +++ b/src/community_models/tiny_voca/runtime.cpp
 @@ -437,21 +437,8 @@ struct TinyVocaRuntime::State {
@@ -492,7 +485,7 @@ index 0307e22..bab0617 100644
  
      // Runs one stack over `length` rows of `channels` values, in place.
 diff --git a/src/community_models/tiny_voca/session.cpp b/src/community_models/tiny_voca/session.cpp
-index 6a1aeee..f66faa6 100644
+index 6a1aeee4..f66faa64 100644
 --- a/src/community_models/tiny_voca/session.cpp
 +++ b/src/community_models/tiny_voca/session.cpp
 @@ -232,7 +232,7 @@ runtime::TaskResult TinyVocaSession::run(const runtime::TaskRequest & request) {
@@ -506,7 +499,7 @@ index 6a1aeee..f66faa6 100644
                                  const runtime::SessionOptions & options,
 diff --git a/src/community_models/tiny_voca_ru/g2p.cpp b/src/community_models/tiny_voca_ru/g2p.cpp
 new file mode 100644
-index 0000000..783476d
+index 00000000..783476d9
 --- /dev/null
 +++ b/src/community_models/tiny_voca_ru/g2p.cpp
 @@ -0,0 +1,842 @@
@@ -1354,7 +1347,7 @@ index 0000000..783476d
 +}  // namespace engine::models::tiny_voca_ru
 diff --git a/src/community_models/tiny_voca_ru/g2p.h b/src/community_models/tiny_voca_ru/g2p.h
 new file mode 100644
-index 0000000..f7cc24e
+index 00000000..f7cc24e2
 --- /dev/null
 +++ b/src/community_models/tiny_voca_ru/g2p.h
 @@ -0,0 +1,52 @@
@@ -1412,7 +1405,7 @@ index 0000000..f7cc24e
 +}  // namespace engine::models::tiny_voca_ru
 diff --git a/src/community_models/tiny_voca_ru/session.cpp b/src/community_models/tiny_voca_ru/session.cpp
 new file mode 100644
-index 0000000..cb377b8
+index 00000000..cb377b8e
 --- /dev/null
 +++ b/src/community_models/tiny_voca_ru/session.cpp
 @@ -0,0 +1,354 @@
@@ -1770,11 +1763,11 @@ index 0000000..cb377b8
 +}
 +
 +}  // namespace engine::models::tiny_voca_ru
-diff --git a/tools/community_models/convert_tiny_voca_ru.py b/tools/community_models/convert_tiny_voca_ru.py
+diff --git a/tools/gguf/convert_tiny_voca_ru.py b/tools/gguf/convert_tiny_voca_ru.py
 new file mode 100644
-index 0000000..ce540a2
+index 00000000..ce540a2f
 --- /dev/null
-+++ b/tools/community_models/convert_tiny_voca_ru.py
++++ b/tools/gguf/convert_tiny_voca_ru.py
 @@ -0,0 +1,110 @@
 +#!/usr/bin/env python3
 +"""Pack tiny-voca-ru as one GGUF file for audio.cpp.

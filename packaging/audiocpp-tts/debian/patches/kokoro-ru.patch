@@ -1,43 +1,56 @@
-From a494d1ba0a4fc32170d33fb39c5956b706efe022 Mon Sep 17 00:00:00 2001
+From ca86d628b8ab18484c4c259cf309ece96175b730 Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
-Date: Wed, 16 Dec 2026 02:13:43 +0100
-Subject: [PATCH] kokoro_tts: Russian phonemization (eSpeak ru + misaki mapping
- + vowel reduction)
+Date: Wed, 16 Dec 2026 02:14:14 +0100
+Subject: [PATCH] ours: kokoro-ru.patch
 
 ---
- src/models/kokoro_tts/frontend.cpp         |  6 ++-
- src/models/kokoro_tts/g2p_multilingual.cpp | 61 +++++++++++++++++++++-
- 2 files changed, 64 insertions(+), 3 deletions(-)
+ src/models/kokoro_tts/frontend.cpp         |  6 +-
+ src/models/kokoro_tts/g2p_multilingual.cpp | 68 +++++++++++++++++++++-
+ 2 files changed, 71 insertions(+), 3 deletions(-)
 
 diff --git a/src/models/kokoro_tts/frontend.cpp b/src/models/kokoro_tts/frontend.cpp
-index ae4c9b4..ad527ca 100644
+index d101b114..7aa58029 100644
 --- a/src/models/kokoro_tts/frontend.cpp
 +++ b/src/models/kokoro_tts/frontend.cpp
-@@ -51,7 +51,8 @@ std::string resolve_language_code_alias(const std::string & value) {
-         {"e", "e"}, {"es", "e"}, {"es-es", "e"}, {"f", "f"}, {"fr", "f"}, {"fr-fr", "f"},
-         {"h", "h"}, {"hi", "h"}, {"hi-in", "h"}, {"i", "i"}, {"it", "i"}, {"it-it", "i"},
-         {"j", "j"}, {"ja", "j"}, {"ja-jp", "j"}, {"p", "p"}, {"pt", "p"}, {"pt-br", "p"},
--        {"z", "z"}, {"zh", "z"}, {"zh-cn", "z"}, {"cmn", "z"}})
-+        {"z", "z"}, {"zh", "z"}, {"zh-cn", "z"}, {"cmn", "z"},
-+        {"r", "r"}, {"ru", "r"}, {"ru-ru", "r"}})
-         if (normalized == pair.first) return pair.second;
+@@ -36,7 +36,8 @@ std::string resolve_language_code_alias(const std::string & value) {
+         {"en-gb", "b", {"b", "gb", "uk", "british", "british english"}},
+         {"es", "e", {"e", "es-es"}}, {"fr", "f", {"f", "fr-fr"}}, {"hi", "h", {"h", "hi-in"}},
+         {"it", "i", {"i", "it-it"}}, {"ja", "j", {"j", "ja-jp"}}, {"pt", "p", {"p", "pt-br"}},
+-        {"zh", "z", {"z", "zh-cn", "cmn"}}});
++        {"zh", "z", {"z", "zh-cn", "cmn"}},
++        {"ru", "r", {"r", "ru-ru"}}});
+     if (auto code = codes.find(normalized)) return std::string(*code);
      throw std::runtime_error("unsupported Kokoro language: " + value);
  }
-@@ -128,7 +129,8 @@ std::string resolve_language_code(
-         language_code = voice_language_code(voice_id);
-     }
-     const std::string expected = voice_language_code(voice_id);
+@@ -97,7 +98,8 @@ std::string resolve_language_code(const std::optional<std::string> & hint, const
+     if (!hint) return language_code_from_voice_id(voice_id);
+     const auto language_code = resolve_language_code_alias(*hint);
+     const auto expected = language_code_from_voice_id(voice_id);
 -    if (language_code != expected) {
-+    // Russian has no voice ids of its own: the Russian model's voices carry other languages' prefixes
++    // Russian has no voice ids of its own: the Russian model voices carry other languages prefixes
 +    if (language_code != expected && language_code != "r") {
          throw std::runtime_error(
              "Kokoro voice/language mismatch: voice " + voice_id +
              " requires lang_code=" + expected +
 diff --git a/src/models/kokoro_tts/g2p_multilingual.cpp b/src/models/kokoro_tts/g2p_multilingual.cpp
-index 25eb9fd..1a0fd7c 100644
+index c168528b..06e0bfe7 100644
 --- a/src/models/kokoro_tts/g2p_multilingual.cpp
 +++ b/src/models/kokoro_tts/g2p_multilingual.cpp
-@@ -210,6 +210,64 @@ std::string espeak_text(const std::string & text, const std::string & language,
+@@ -29,6 +29,13 @@ void replace(std::string & s, const std::string & from, const std::string & to)
+     size_t p = 0;
+     while ((p = s.find(from, p)) != std::string::npos) { s.replace(p, from.size(), to); p += to.size(); }
+ }
++U decode(const std::string & s) {
++    const auto cps = engine::text::decode_codepoints(s);
++    return U(cps.begin(), cps.end());
++}
++std::string encode(const U & u) {
++    return engine::text::encode_codepoints(std::vector<uint32_t>(u.begin(), u.end()));
++}
+ namespace prep = engine::text::normalization;
+ const prep::PreparationOptions kPhonemeSpacing{prep::UnicodeForm::Preserve, prep::Whitespace::Collapse};
+ 
+@@ -175,6 +182,64 @@ std::string espeak_text(const std::string & text, const std::string & language,
      return generic_kokoro_mapping(espeak_raw(text, language, root));
  }
  
@@ -102,7 +115,7 @@ index 25eb9fd..1a0fd7c 100644
  std::vector<std::string> split(const std::string & s, char delim) {
      std::vector<std::string> out;
      std::istringstream in(s); std::string item;
-@@ -487,13 +545,14 @@ std::string MultilingualG2P::phonemize(const std::string & text, const std::stri
+@@ -452,13 +517,14 @@ std::string MultilingualG2P::phonemize(const std::string & text, const std::stri
      if (language == "j") return impl_->japanese(text);
      if (language == "z") return impl_->chinese(text);
      static const std::map<std::string, std::string> langs = {{"a", "en-us"}, {"b", "en"},
@@ -118,6 +131,3 @@ index 25eb9fd..1a0fd7c 100644
      return espeak_text(text, it->second, impl_->root);
  }
  }
--- 
-2.43.0
-
