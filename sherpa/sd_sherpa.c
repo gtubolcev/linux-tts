@@ -1160,6 +1160,9 @@ sherpa_text_profile (const TtsVoice *voice, TtsTextProfile *p)
 
   p->stress = TRUE;
   p->mark = stress_mark_for (v);
+  /* the Russian Piper voices read espeak-ng phonemes, as in audio.cpp: its word
+   * exceptions need the respelling (consonant before e, see common/ru-respell.c) */
+  p->respell = p->mark == RU_STRESS_ACUTE;
   /* MMS knows only lower case (synthesize() lowers it too, for the test load) */
   p->lowercase = v->model->family == FAMILY_VITS;
 }
