@@ -1,0 +1,123 @@
+From a494d1ba0a4fc32170d33fb39c5956b706efe022 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Wed, 16 Dec 2026 02:13:43 +0100
+Subject: [PATCH] kokoro_tts: Russian phonemization (eSpeak ru + misaki mapping
+ + vowel reduction)
+
+---
+ src/models/kokoro_tts/frontend.cpp         |  6 ++-
+ src/models/kokoro_tts/g2p_multilingual.cpp | 61 +++++++++++++++++++++-
+ 2 files changed, 64 insertions(+), 3 deletions(-)
+
+diff --git a/src/models/kokoro_tts/frontend.cpp b/src/models/kokoro_tts/frontend.cpp
+index ae4c9b4..ad527ca 100644
+--- a/src/models/kokoro_tts/frontend.cpp
++++ b/src/models/kokoro_tts/frontend.cpp
+@@ -51,7 +51,8 @@ std::string resolve_language_code_alias(const std::string & value) {
+         {"e", "e"}, {"es", "e"}, {"es-es", "e"}, {"f", "f"}, {"fr", "f"}, {"fr-fr", "f"},
+         {"h", "h"}, {"hi", "h"}, {"hi-in", "h"}, {"i", "i"}, {"it", "i"}, {"it-it", "i"},
+         {"j", "j"}, {"ja", "j"}, {"ja-jp", "j"}, {"p", "p"}, {"pt", "p"}, {"pt-br", "p"},
+-        {"z", "z"}, {"zh", "z"}, {"zh-cn", "z"}, {"cmn", "z"}})
++        {"z", "z"}, {"zh", "z"}, {"zh-cn", "z"}, {"cmn", "z"},
++        {"r", "r"}, {"ru", "r"}, {"ru-ru", "r"}})
+         if (normalized == pair.first) return pair.second;
+     throw std::runtime_error("unsupported Kokoro language: " + value);
+ }
+@@ -128,7 +129,8 @@ std::string resolve_language_code(
+         language_code = voice_language_code(voice_id);
+     }
+     const std::string expected = voice_language_code(voice_id);
+-    if (language_code != expected) {
++    // Russian has no voice ids of its own: the Russian model's voices carry other languages' prefixes
++    if (language_code != expected && language_code != "r") {
+         throw std::runtime_error(
+             "Kokoro voice/language mismatch: voice " + voice_id +
+             " requires lang_code=" + expected +
+diff --git a/src/models/kokoro_tts/g2p_multilingual.cpp b/src/models/kokoro_tts/g2p_multilingual.cpp
+index 25eb9fd..1a0fd7c 100644
+--- a/src/models/kokoro_tts/g2p_multilingual.cpp
++++ b/src/models/kokoro_tts/g2p_multilingual.cpp
+@@ -210,6 +210,64 @@ std::string espeak_text(const std::string & text, const std::string & language,
+     return generic_kokoro_mapping(espeak_raw(text, language, root));
+ }
+ 
++/// Russian (not a Kokoro language upstream; the Russian model of zaakirio/kokoro-ru was trained on
++/// these phonemes): eSpeak's IPA after the generic mapping, then the normalisation and the vowel
++/// reduction of that model's ru_g2p.py.
++bool ru_in(char32_t c, const U & set) { return set.find(c) != U::npos; }
++
++/// Unstressed a/o get reduced: after a soft consonant or j to ɪ, before the next stressed vowel
++/// (or word-initially) to ɐ, elsewhere to ə. Secondary stress after the primary one is dropped.
++U ru_reduce_token(U c) {
++    const U vowel_set = U(U"aɑoeiuyʌəɪɐɛɨ"), reducible = U(U"aɑoʌə");
++    std::vector<size_t> vowels;
++    for (size_t i = 0; i < c.size(); i++) if (ru_in(c[i], vowel_set)) vowels.push_back(i);
++    if (vowels.empty()) return c;
++    const size_t npos = U::npos;
++    size_t primary = c.find(char32_t(0x02C8));
++    std::vector<bool> stressed(c.size() + 1, false);
++    for (size_t i = 0; i < c.size(); i++) {
++        if (c[i] != 0x02C8 && c[i] != 0x02CC) continue;
++        if (c[i] == 0x02CC && primary != npos && i > primary) continue;
++        for (size_t v : vowels) if (v > i) { stressed[v] = true; break; }
++    }
++    std::vector<size_t> stressed_order;
++    for (size_t k = 0; k < vowels.size(); k++) if (stressed[vowels[k]]) stressed_order.push_back(k);
++    for (size_t ord = 0; ord < vowels.size(); ord++) {
++        const size_t i = vowels[ord];
++        if (stressed[i] || !ru_in(c[i], reducible)) continue;
++        if (i > 0 && (c[i - 1] == 0x02B2 || c[i - 1] == U'j')) { c[i] = 0x026A; continue; }
++        size_t next = npos;
++        for (size_t s : stressed_order) if (s > ord) { next = s; break; }
++        c[i] = (next == ord + 1 || i == 0) ? char32_t(0x0250) : char32_t(0x0259);
++    }
++    U out;
++    for (size_t k = 0; k < c.size(); k++)
++        if (!(primary != npos && c[k] == 0x02CC && k > primary)) out += c[k];
++    return out;
++}
++
++std::string russian_kokoro_mapping(const std::string & mapped) {
++    std::string ps = mapped;
++    for (const auto & pair : std::vector<std::pair<std::string, std::string>>{
++        {"u\"", "u"}, {u8"ɭ", "l"}, {u8"ɵ", "o"}, {u8"ʑ", u8"ʒ"}, {u8"ʐ", u8"ʒ"}, {u8"ʧʲ", u8"ʧ"}})
++        replace(ps, pair.first, pair.second);
++    const U in = decode(ps);
++    U reduced, token;
++    for (size_t i = 0; i <= in.size(); i++) {
++        if (i == in.size() || in[i] == U' ') {
++            reduced += ru_reduce_token(token);
++            token.clear();
++            if (i < in.size()) reduced += U' ';
++        } else token += in[i];
++    }
++    U out;
++    for (size_t i = 0; i < reduced.size(); i++) {
++        out += reduced[i];
++        if (reduced[i] == 0x0255 && (i + 1 >= reduced.size() || reduced[i + 1] != 0x02D0)) out += char32_t(0x02D0);
++    }
++    return encode(out);
++}
++
+ std::vector<std::string> split(const std::string & s, char delim) {
+     std::vector<std::string> out;
+     std::istringstream in(s); std::string item;
+@@ -487,13 +545,14 @@ std::string MultilingualG2P::phonemize(const std::string & text, const std::stri
+     if (language == "j") return impl_->japanese(text);
+     if (language == "z") return impl_->chinese(text);
+     static const std::map<std::string, std::string> langs = {{"a", "en-us"}, {"b", "en"},
+-        {"e", "es"}, {"f", "fr-fr"}, {"h", "hi"}, {"i", "it"}, {"p", "pt-br"}};
++        {"e", "es"}, {"f", "fr-fr"}, {"h", "hi"}, {"i", "it"}, {"p", "pt-br"}, {"r", "ru"}};
+     auto it = langs.find(language);
+     if (it == langs.end()) throw std::runtime_error("Unsupported Kokoro language: " + language);
+     // English has its own mapping upstream, and gets it here too.
+     if (language == "a" || language == "b") {
+         return english_kokoro_mapping(espeak_raw(text, it->second, impl_->root), language == "b");
+     }
++    if (language == "r") return russian_kokoro_mapping(espeak_text(text, it->second, impl_->root));
+     return espeak_text(text, it->second, impl_->root);
+ }
+ }
+-- 
+2.43.0
+

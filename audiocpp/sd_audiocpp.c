@@ -780,6 +780,21 @@ audiocpp_load (gpointer model, GError **error)
       if (!g_file_test (shared_data, G_FILE_TEST_IS_DIR))
         g_clear_pointer (&shared_data, g_free);
     }
+  /* the Russian Kokoro is phonemized by libaudiocpp as well: same data
+   * directory (master rules read U+0301) and the same guard library; the
+   * library takes them from the environment */
+  if (strcmp (m->family, "kokoro_tts") == 0 && !m->kokoro
+      && cfg_kokoro_data != NULL && *cfg_kokoro_data != '\0')
+    {
+      gchar *d = g_build_filename (cfg_kokoro_data, "espeak-ng-data", NULL);
+      if (g_file_test (d, G_FILE_TEST_IS_DIR))
+        {
+          g_setenv ("AUDIOCPP_ESPEAK_DATA", d, TRUE);
+          if (espeak_guard_lib != NULL)
+            g_setenv ("AUDIOCPP_ESPEAK_LIBRARY", espeak_guard_lib, TRUE);
+        }
+      g_free (d);
+    }
   if (shared_data != NULL)
     {
       if (so == NULL)
@@ -1222,6 +1237,8 @@ audiocpp_text_profile (const TtsVoice *voice, TtsTextProfile *p)
       /* espeak-ng reads the acute: its word exceptions need the respelling */
       p->respell = m->stress == RU_STRESS_ACUTE && m->family != NULL
                    && (strcmp (m->family, "piper_tts") == 0 || strcmp (m->family, "kokoro_tts") == 0);
+      /* the Russian Kokoro was trained on lower-case text (misaki) */
+      p->lowercase = m->family != NULL && strcmp (m->family, "kokoro_tts") == 0 && !m->kokoro;
     }
 }
 
