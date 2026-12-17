@@ -1668,7 +1668,8 @@ speak_piece (Msg *m, const gchar *text, gboolean *first)
 /* the stages after the normalizer, as the voice's profile asks: a new
  * string */
 static gchar *
-profile_text (const TtsTextProfile *prof, const gchar *text, const gchar *lang)
+profile_text (const TtsTextProfile *prof, const gchar *text, const gchar *lang,
+              const gchar *voice)
 {
   gchar *s, *low;
 
@@ -1685,7 +1686,7 @@ profile_text (const TtsTextProfile *prof, const gchar *text, const gchar *lang)
     s = g_strdup (text);
   if (prof->respell && lang != NULL && g_str_has_prefix (lang, "ru"))
     {
-      gchar *r = ru_respell (s);
+      gchar *r = ru_respell_voice (s, voice);
 
       g_free (s);
       s = r;
@@ -1727,7 +1728,8 @@ speak_text (Msg *m)
         {
           const gchar *piece = g_ptr_array_index (pieces, j);
           gchar *normed = whole ? NULL : tts_norm_text (norm, piece, lang);
-          gchar *ready = profile_text (&prof, normed != NULL ? normed : piece, lang);
+          gchar *ready = profile_text (&prof, normed != NULL ? normed : piece, lang,
+                                      m->voice != NULL ? m->voice->name : NULL);
 
           if (!tts_stopped ())
             speak_piece (m, ready, &first);
