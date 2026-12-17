@@ -1,18 +1,3 @@
-From b927121b32150d6f1fc2d15d9ba76ad16b2fa69a Mon Sep 17 00:00:00 2001
-From: Claude <noreply@anthropic.com>
-Date: Wed, 16 Dec 2026 02:14:14 +0100
-Subject: [PATCH] ours: supertonic-teratts.patch
-
----
- include/engine/models/supertonic/assets.h     |  3 ++
- include/engine/models/supertonic/session.h    |  2 +
- .../engine/models/supertonic/tokenizer_text.h |  2 +-
- src/models/supertonic/assets.cpp              | 26 +++++++++++
- src/models/supertonic/runtime.cpp             | 46 +++++++++++++++++--
- src/models/supertonic/session.cpp             |  3 ++
- src/models/supertonic/tokenizer_text.cpp      |  4 +-
- 7 files changed, 78 insertions(+), 8 deletions(-)
-
 diff --git a/include/engine/models/supertonic/assets.h b/include/engine/models/supertonic/assets.h
 index 06d0c564..a15bfe6e 100644
 --- a/include/engine/models/supertonic/assets.h
@@ -105,10 +90,10 @@ index 15e809ff..870c959e 100644
  }
  
 diff --git a/src/models/supertonic/runtime.cpp b/src/models/supertonic/runtime.cpp
-index ac3de1f1..dbb274bd 100644
+index 5d3f76d7..5225df63 100644
 --- a/src/models/supertonic/runtime.cpp
 +++ b/src/models/supertonic/runtime.cpp
-@@ -786,7 +786,7 @@ public:
+@@ -888,7 +888,7 @@ public:
          const core::TensorValue & text_ids,
          const core::TensorValue & text_mask,
          const core::TensorValue & style_dp) {
@@ -117,7 +102,7 @@ index ac3de1f1..dbb274bd 100644
          const auto text_mask_btc = modules::TransposeModule({{0, 2, 1, 3}, 3}).build(ctx_, text_mask);
          x_btc = mul(x_btc, text_mask_btc);
          auto sentence_mask = modules::SliceModule({2, 0, 1}).build(ctx_, text_mask);
-@@ -840,7 +840,7 @@ public:
+@@ -942,7 +942,7 @@ public:
          const core::TensorValue & text_ids,
          const core::TensorValue & text_mask,
          const core::TensorValue & style_ttl) {
@@ -126,7 +111,7 @@ index ac3de1f1..dbb274bd 100644
          x = modules::TransposeModule({{0, 2, 1, 3}, 3}).build(ctx_, x);
          x = core::ensure_backend_addressable_layout(ctx_, x);
          x = convnext(x, "text_encoder.tts.ttl.text_encoder.convnext", {1, 1, 2, 2, 4, 4});
-@@ -898,11 +898,29 @@ private:
+@@ -1000,11 +1000,29 @@ private:
          core::TensorValue style_value_pair;
      };
  
@@ -156,7 +141,7 @@ index ac3de1f1..dbb274bd 100644
          auto uncond_text = broadcast_to(
              ctx_,
              weight("vector_estimator.vector_estimator.tts.ttl.uncond_masker.text_special_token"),
-@@ -934,7 +952,8 @@ private:
+@@ -1036,7 +1054,8 @@ private:
          const core::TensorValue & current_step,
          const core::TensorValue & total_step) {
          auto time = time_embedding(current_step, total_step);
@@ -166,7 +151,7 @@ index ac3de1f1..dbb274bd 100644
          const auto & proj_in_weight = weight("vector_estimator.vector_estimator.tts.ttl.vector_field.proj_in.net.weight");
          auto latent_pair_btc = modules::TransposeModule({{0, 2, 1, 3}, 3}).build(ctx_, latent_pair);
          latent_pair_btc = core::ensure_backend_addressable_layout(ctx_, latent_pair_btc);
-@@ -971,6 +990,9 @@ private:
+@@ -1073,6 +1092,9 @@ private:
              {proj_out_weight_2d, std::nullopt});
          x = modules::TransposeModule({{0, 2, 1, 3}, 3}).build(ctx_, x);
          x = mul(x, state.mask_pair);
@@ -176,7 +161,7 @@ index ac3de1f1..dbb274bd 100644
          auto conditional = modules::SliceModule({0, 0, 1}).build(ctx_, x);
          auto unconditional = modules::SliceModule({0, 1, 1}).build(ctx_, x);
          auto guided = core::wrap_tensor(
-@@ -2318,7 +2340,7 @@ SupertonicChunkOutput synthesize_supertonic_chunk(
+@@ -2353,7 +2375,7 @@ SupertonicChunkOutput synthesize_supertonic_chunk(
      NumpyMt19937Normal & rng) {
      const auto chunk_start = std::chrono::steady_clock::now();
      auto timing_start = std::chrono::steady_clock::now();
@@ -185,7 +170,7 @@ index ac3de1f1..dbb274bd 100644
      engine::debug::trace_log_scalar("supertonic.chunk.text_chars", static_cast<int64_t>(text.size()));
      engine::debug::trace_log_scalar("supertonic.chunk.text_tokens", text_inputs.length);
      engine::debug::timing_log_scalar("supertonic.chunk.encode_ms", engine::debug::elapsed_ms(timing_start));
-@@ -2329,8 +2351,22 @@ SupertonicChunkOutput synthesize_supertonic_chunk(
+@@ -2364,8 +2386,22 @@ SupertonicChunkOutput synthesize_supertonic_chunk(
          ids.push_back(static_cast<int32_t>(id));
      }
  

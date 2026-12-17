@@ -1,37 +1,8 @@
-From 1ee0916fdaa918f7c560fd0d8add0ee747337755 Mon Sep 17 00:00:00 2001
-From: Claude <noreply@anthropic.com>
-Date: Wed, 16 Dec 2026 02:14:14 +0100
-Subject: [PATCH] ours: silero-stress.patch
-
----
- CMakeLists.txt                                |  11 +
- .../community_models/silero_stress/accentor.h |  36 +
- .../silero_stress/homosolver.h                |  81 ++
- .../community_models/silero_stress/session.h  |  11 +
- include/engine/framework/runtime/session.h    |   1 +
- model_specs/silero_stress.json                | 131 +++
- .../silero_stress/THIRD_PARTY_NOTICES.md      |  27 +
- .../silero_stress/accentor.cpp                | 420 +++++++++
- .../silero_stress/homosolver.cpp              | 886 ++++++++++++++++++
- .../silero_stress/session.cpp                 | 116 +++
- src/framework/runtime/task_vocabulary.cpp     |   2 +
- tools/gguf/silero_stress_convert.py           | 149 +++
- 12 files changed, 1871 insertions(+)
- create mode 100644 include/engine/community_models/silero_stress/accentor.h
- create mode 100644 include/engine/community_models/silero_stress/homosolver.h
- create mode 100644 include/engine/community_models/silero_stress/session.h
- create mode 100644 model_specs/silero_stress.json
- create mode 100644 src/community_models/silero_stress/THIRD_PARTY_NOTICES.md
- create mode 100644 src/community_models/silero_stress/accentor.cpp
- create mode 100644 src/community_models/silero_stress/homosolver.cpp
- create mode 100644 src/community_models/silero_stress/session.cpp
- create mode 100644 tools/gguf/silero_stress_convert.py
-
 diff --git a/CMakeLists.txt b/CMakeLists.txt
-index 58add130..8e04254e 100644
+index 17de99d9..45053dd4 100644
 --- a/CMakeLists.txt
 +++ b/CMakeLists.txt
-@@ -1508,6 +1508,17 @@ if (MSVC)
+@@ -1523,6 +1523,17 @@ if (MSVC)
      target_compile_options(engine_model_gigaedge_tts PRIVATE /utf-8)
  endif()
  

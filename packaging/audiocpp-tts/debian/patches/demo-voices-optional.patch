@@ -1,17 +1,8 @@
-From 3dbd356f36633961a5bbccb469c7e13a5ce5e2eb Mon Sep 17 00:00:00 2001
-From: Claude <noreply@anthropic.com>
-Date: Wed, 16 Dec 2026 02:14:13 +0100
-Subject: [PATCH] ours: demo-voices-optional.patch
-
----
- CMakeLists.txt | 12 ++++++++----
- 1 file changed, 8 insertions(+), 4 deletions(-)
-
 diff --git a/CMakeLists.txt b/CMakeLists.txt
-index f31a92a6..e58f3475 100644
+index bd1b3a2d..f6059963 100644
 --- a/CMakeLists.txt
 +++ b/CMakeLists.txt
-@@ -4099,10 +4099,14 @@ file(GENERATE
+@@ -4127,10 +4127,14 @@ file(GENERATE
  
  set(AUDIOCPP_DEMO_VOICE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/webui/native/demo_voices")
  macro(audiocpp_embed_demo_voice_file INPUT_FILE OUTPUT_VARIABLE)

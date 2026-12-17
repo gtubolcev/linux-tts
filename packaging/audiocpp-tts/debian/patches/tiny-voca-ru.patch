@@ -1,33 +1,8 @@
-From 34f4d05ccd880f27d8608b7e2c8f3484b1712122 Mon Sep 17 00:00:00 2001
-From: Claude <noreply@anthropic.com>
-Date: Wed, 16 Dec 2026 02:14:14 +0100
-Subject: [PATCH] ours: tiny-voca-ru.patch
-
----
- CMakeLists.txt                                |  18 +
- .../community_models/tiny_voca/assets.h       |  16 +-
- .../community_models/tiny_voca_ru/session.h   |  68 ++
- model_specs/tiny_voca_ru.json                 | 187 ++++
- src/community_models/tiny_voca/assets.cpp     |  63 +-
- src/community_models/tiny_voca/runtime.cpp    |  17 +-
- src/community_models/tiny_voca/session.cpp    |   2 +-
- src/community_models/tiny_voca_ru/g2p.cpp     | 842 ++++++++++++++++++
- src/community_models/tiny_voca_ru/g2p.h       |  52 ++
- src/community_models/tiny_voca_ru/session.cpp | 354 ++++++++
- tools/gguf/convert_tiny_voca_ru.py            | 110 +++
- 11 files changed, 1703 insertions(+), 26 deletions(-)
- create mode 100644 include/engine/community_models/tiny_voca_ru/session.h
- create mode 100644 model_specs/tiny_voca_ru.json
- create mode 100644 src/community_models/tiny_voca_ru/g2p.cpp
- create mode 100644 src/community_models/tiny_voca_ru/g2p.h
- create mode 100644 src/community_models/tiny_voca_ru/session.cpp
- create mode 100644 tools/gguf/convert_tiny_voca_ru.py
-
 diff --git a/CMakeLists.txt b/CMakeLists.txt
-index 85ea512e..58add130 100644
+index 09e5d627..17de99d9 100644
 --- a/CMakeLists.txt
 +++ b/CMakeLists.txt
-@@ -1420,6 +1420,24 @@ if (MSVC)
+@@ -1435,6 +1435,24 @@ if (MSVC)
      target_compile_options(engine_model_tiny_voca PRIVATE /utf-8)
  endif()
  
@@ -457,10 +432,10 @@ index 1c53ec69..8439fec7 100644
      return std::make_shared<TinyVocaAssets>(std::move(out));
  }
 diff --git a/src/community_models/tiny_voca/runtime.cpp b/src/community_models/tiny_voca/runtime.cpp
-index 0307e228..bab06179 100644
+index 657f8373..c1cf3ba9 100644
 --- a/src/community_models/tiny_voca/runtime.cpp
 +++ b/src/community_models/tiny_voca/runtime.cpp
-@@ -437,21 +437,8 @@ struct TinyVocaRuntime::State {
+@@ -435,21 +435,8 @@ struct TinyVocaRuntime::State {
          acoustic = {"acoustic_stack", c.acoustic_layers, 2};
  
          // Which tokens are phonemes (they always sound) and which are vowels (always voiced).
