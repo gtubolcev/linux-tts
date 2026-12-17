@@ -1,3 +1,12 @@
+audiocpp-tts (0.9.8+git20261217.7c0253d+ds-1) noble; urgency=medium
+
+  * New upstream snapshot: audio.cpp main 7c0253d2 (the Piper, Kitten, Kale,
+    Inflect, SanoTTS and ZipVoice frontends use the shared espeak
+    phonemizer); the patches are rebased on it, the only conflict was
+    kokoro-ru.patch in g2p_multilingual.cpp.
+
+ -- Grigory Tuboltsev <gtubolcev@gmail.com>  Thu, 17 Dec 2026 18:30:00 +0100
+
 audiocpp-tts (0.9.8+git20261215.97ec890+ds-1) noble; urgency=medium
 
   * New upstream snapshot: audio.cpp main 97ec8900 (after v0.9.8, shared

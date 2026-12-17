@@ -1,13 +1,3 @@
-From ca86d628b8ab18484c4c259cf309ece96175b730 Mon Sep 17 00:00:00 2001
-From: Claude <noreply@anthropic.com>
-Date: Wed, 16 Dec 2026 02:14:14 +0100
-Subject: [PATCH] ours: kokoro-ru.patch
-
----
- src/models/kokoro_tts/frontend.cpp         |  6 +-
- src/models/kokoro_tts/g2p_multilingual.cpp | 68 +++++++++++++++++++++-
- 2 files changed, 71 insertions(+), 3 deletions(-)
-
 diff --git a/src/models/kokoro_tts/frontend.cpp b/src/models/kokoro_tts/frontend.cpp
 index d101b114..7aa58029 100644
 --- a/src/models/kokoro_tts/frontend.cpp
@@ -33,10 +23,10 @@ index d101b114..7aa58029 100644
              "Kokoro voice/language mismatch: voice " + voice_id +
              " requires lang_code=" + expected +
 diff --git a/src/models/kokoro_tts/g2p_multilingual.cpp b/src/models/kokoro_tts/g2p_multilingual.cpp
-index c168528b..06e0bfe7 100644
+index c7b458a7..902b4f5d 100644
 --- a/src/models/kokoro_tts/g2p_multilingual.cpp
 +++ b/src/models/kokoro_tts/g2p_multilingual.cpp
-@@ -29,6 +29,13 @@ void replace(std::string & s, const std::string & from, const std::string & to)
+@@ -24,6 +24,13 @@ void replace(std::string & s, const std::string & from, const std::string & to)
      size_t p = 0;
      while ((p = s.find(from, p)) != std::string::npos) { s.replace(p, from.size(), to); p += to.size(); }
  }
@@ -50,7 +40,7 @@ index c168528b..06e0bfe7 100644
  namespace prep = engine::text::normalization;
  const prep::PreparationOptions kPhonemeSpacing{prep::UnicodeForm::Preserve, prep::Whitespace::Collapse};
  
-@@ -175,6 +182,64 @@ std::string espeak_text(const std::string & text, const std::string & language,
+@@ -126,6 +133,70 @@ std::string espeak_text(const std::string & text, const std::string & language,
      return generic_kokoro_mapping(espeak_raw(text, language, root));
  }
  
@@ -112,10 +102,16 @@ index c168528b..06e0bfe7 100644
 +    return encode(out);
 +}
 +
- std::vector<std::string> split(const std::string & s, char delim) {
-     std::vector<std::string> out;
-     std::istringstream in(s); std::string item;
-@@ -452,13 +517,14 @@ std::string MultilingualG2P::phonemize(const std::string & text, const std::stri
++std::vector<std::string> split(const std::string & s, char delim) {
++    std::vector<std::string> out;
++    std::istringstream in(s); std::string item;
++    while (std::getline(in, item, delim)) out.push_back(item);
++    return out;
++}
+ U cjk_number(uint64_t n, bool ja) {
+     const U digits = ja ? U"零一二三四五六七八九" : U"零一二三四五六七八九";
+     if (n < 10) return U(1, digits[n]);
+@@ -303,13 +374,14 @@ std::string MultilingualG2P::phonemize(const std::string & text, const std::stri
      if (language == "j") return impl_->japanese(text);
      if (language == "z") return impl_->chinese(text);
      static const std::map<std::string, std::string> langs = {{"a", "en-us"}, {"b", "en"},
