@@ -15,4 +15,8 @@
  * rules do not touch stays as it is */
 gchar *ru_respell (const gchar *text);
 
+/* the same for one voice: a spelling the voice reads badly (a weak spot found
+ * by listening) is written the safe way; voice NULL: as ru_respell() */
+gchar *ru_respell_voice (const gchar *text, const gchar *voice);
+
 #endif

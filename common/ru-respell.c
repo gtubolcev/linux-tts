@@ -297,11 +297,79 @@ done:
   g_free (w);
 }
 
+/* Weak spots of single voices: a spelling the voice reads badly is replaced by
+ * a safe one of the same length (marks stay).  The voices that read the
+ * spelling well are listed in `keep` (parts of the voice name, lower case).
+ * Found by listening, see _tmp/hard-e notes: the Piper voices irina and dmitri
+ * lose the soft l after a stressed hard e at the end of a word (модэль ->
+ * "модей"), ruslan reads it right. */
+static const struct
+{
+  const char *from, *to;      /* word ending, as written after the rules */
+  const char *keep;           /* voice name parts, '|' between; may be "" */
+} weak_spots[] = {
+  { "эль", "ель", "ruslan" },
+};
+
+static gboolean
+voice_kept (const gchar *voice, const char *keep)
+{
+  gboolean found = FALSE;
+  gchar *low = g_ascii_strdown (voice, -1);
+  gchar **parts = g_strsplit (keep, "|", -1);
+
+  for (gchar **p = parts; *p != NULL; p++)
+    if (**p != '\0' && strstr (low, *p) != NULL)
+      found = TRUE;
+  g_strfreev (parts);
+  g_free (low);
+  return found;
+}
+
+/* w: a respelled word, changed in place */
+static void
+weak_spot_word (gunichar *w, glong n, const gchar *voice)
+{
+  for (guint i = 0; i < G_N_ELEMENTS (weak_spots); i++)
+    {
+      glong flen = g_utf8_strlen (weak_spots[i].from, -1);
+      glong pos = n, k = flen;
+
+      if (voice_kept (voice, weak_spots[i].keep))
+        continue;
+      /* compare from the end, skipping stress marks */
+      while (k > 0 && pos > 0)
+        {
+          pos--;
+          if (w[pos] == ACUTE)
+            continue;
+          k--;
+          if (w[pos] != g_utf8_get_char (g_utf8_offset_to_pointer (weak_spots[i].from, k)))
+            break;
+        }
+      if (k != 0)
+        continue;
+      /* the word ends with `from`: write `to` over the same letters */
+      k = 0;
+      for (glong j = pos; j < n; j++)
+        if (w[j] != ACUTE)
+          w[j] = g_utf8_get_char (g_utf8_offset_to_pointer (weak_spots[i].to, k++));
+    }
+}
+
 /* the runs of [а-яё́] of the text, in any case: a word the rules change is
  * written in lower case (with its capital first letter kept), the others stay
  * as they are */
 gchar *
 ru_respell (const gchar *text)
+{
+  return ru_respell_voice (text, NULL);
+}
+
+/* voice: the name of the voice that reads the text; NULL: no voice-specific
+ * rules */
+gchar *
+ru_respell_voice (const gchar *text, const gchar *voice)
 {
   glong n;
   gunichar *t = g_utf8_to_ucs4_fast (text, -1, &n);
@@ -321,6 +389,8 @@ ru_respell (const gchar *text)
           for (glong k = 0; k < len; k++)
             low[k] = g_unichar_tolower (low[k]);
           respell_word (low, len, w);
+          if (voice != NULL)
+            weak_spot_word ((gunichar *) w->data, w->len, voice);
           if (w->len == (guint) len && memcmp (w->data, low, len * sizeof (gunichar)) == 0)
             g_array_append_vals (out, t + i, len);      /* unchanged: as written */
           else
