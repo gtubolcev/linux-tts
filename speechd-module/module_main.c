@@ -55,7 +55,8 @@ int main(int argc, char *argv[])
 
 	/* Wait for server init */
 	line = module_readline(STDIN_FILENO, 1);
-	if (strcmp(line, "INIT\n") != 0) {
+	/* NULL: the input closed before INIT (started by hand, or the server died) */
+	if (line == NULL || strcmp(line, "INIT\n") != 0) {
 		fprintf(stderr, "ERROR: Server did not start with INIT\n");
 		free(line);
 		module_close();
