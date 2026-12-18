@@ -1,0 +1,24 @@
+#!/usr/bin/make -f
+# espeak-ng master, shared library, all of it under the private prefix
+# /usr/lib/linux-tts/espeak-ng (lib, bin, share/espeak-ng-data, include):
+# the compiled-in data path is then right without a setting.
+# The library and the tool find each other through RUNPATH $ORIGIN/../lib.
+export DEB_BUILD_MAINT_OPTIONS = hardening=+all
+P = /usr/lib/linux-tts/espeak-ng
+
+%:
+	dh $@ --buildsystem=cmake
+
+override_dh_auto_configure:
+	dh_auto_configure -- -DCMAKE_BUILD_TYPE=Release \
+	  -DCMAKE_INSTALL_PREFIX=$(P) -DCMAKE_INSTALL_LIBDIR=lib \
+	  -DBUILD_SHARED_LIBS=ON -DENABLE_TESTS=OFF \
+	  -DUSE_ASYNC=OFF -DUSE_MBROLA=OFF -DUSE_LIBPCAUDIO=OFF \
+	  -DUSE_LIBSONIC=OFF -DUSE_SPEECHPLAYER=OFF \
+	  -DCMAKE_INSTALL_RPATH='$$ORIGIN/../lib'
+
+# the library is private: no shlibs file, no ldconfig trigger
+override_dh_makeshlibs:
+
+override_dh_shlibdeps:
+	dh_shlibdeps -l$(CURDIR)/debian/tmp$(P)/lib

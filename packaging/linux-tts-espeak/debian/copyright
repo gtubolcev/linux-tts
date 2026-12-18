@@ -1,0 +1,23 @@
+Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
+Upstream-Name: espeak-ng
+Upstream-Contact: https://github.com/espeak-ng/espeak-ng/issues
+Source: https://github.com/espeak-ng/espeak-ng
+Comment: The commit 688cb60 of the master (1.53.0-dev), unchanged. COPYING in
+ the source lists the licences of the parts (GPL-3+, BSD-2, Apache-2.0,
+ Unicode data in COPYING.UCD).
+
+Files: *
+Copyright: 1995-2016 Jonathan Duddington, 2012-2026 Reece H. Dunn and the espeak-ng contributors
+License: GPL-3+
+
+Files: debian/*
+Copyright: 2026 Grigory Tuboltsev
+License: GPL-3+
+
+License: GPL-3+
+ This program is free software: you can redistribute it and/or modify it
+ under the terms of the GNU General Public License as published by the Free
+ Software Foundation, either version 3 of the License, or (at your option)
+ any later version.
+ .
+ On Debian systems the full text is in /usr/share/common-licenses/GPL-3.

@@ -4,6 +4,7 @@ project('speech-dispatcher-modules', 'c',
   meson_version: '>= 0.62',
   default_options: ['c_std=gnu11', 'warning_level=2', 'buildtype=debugoptimized'])
 
+fs = import('fs')
 cc = meson.get_compiler('c')
 add_project_arguments('-Wno-unused-parameter', '-Wno-unused-result', language: 'c')
 
@@ -232,7 +233,10 @@ endif
 
 # -------------------------------------------------------------- kokoro
 espeak = dependency('espeak-ng', required: false)
-espeak_prog = find_program('espeak-ng', required: false)
+# the private espeak-ng master of linux-tts-espeak (prefix /usr/lib/linux-tts/espeak-ng:
+# bin, lib, share/espeak-ng-data), or a distribution's espeak-ng
+espeak_prefix = espeak.found() ? espeak.get_variable(pkgconfig: 'prefix', default_value: '/usr') : '/usr'
+espeak_prog = find_program('espeak-ng', dirs: [espeak_prefix / 'bin'], required: false)
 if get_option('kokoro').require(onnx_ok and espeak.found() and espeak_prog.found(),
     error_message: 'sd_kokoro needs json-glib, onnxruntime and espeak-ng').allowed()
   vulkan_ep_args = ['-DVULKAN_EP_LIBRARY="@0@"'.format(get_option('prefix') / get_option('libdir')
@@ -262,20 +266,24 @@ if get_option('kokoro').require(onnx_ok and espeak.found() and espeak_prog.found
       install: true, install_dir: conf_dir)
   endif
   # ru-kokoro_dict (voice ru-kokoro) from the espeak-ng master rules, which
-  # honour the stress mark U+0301; it serves the voices ru-kokoro and ru (Piper) of this directory; the rest of espeak-ng-data is linked to the system's at install, except the master's phoneme tables (kokoro/espeak-master)
-  espeak_data = espeak.get_variable(pkgconfig: 'libdir', default_value: get_option('prefix') / get_option('libdir')) / 'espeak-ng-data'
+  # honour the stress mark U+0301; it serves the voices ru-kokoro and ru (Piper)
+  # of this directory; the rest of espeak-ng-data is linked to the data of the
+  # espeak-ng the module is built with (linux-tts-espeak: share/espeak-ng-data
+  # under its prefix; a distribution's: in its libdir)
+  espeak_data = espeak_prefix / 'share' / 'espeak-ng-data'
+  if not fs.is_dir(espeak_data)
+    espeak_data = espeak.get_variable(pkgconfig: 'libdir', default_value: get_option('prefix') / get_option('libdir')) / 'espeak-ng-data'
+  endif
   espeak_data = get_option('espeak_data') != '' ? get_option('espeak_data') : espeak_data
   kokoro_data = get_option('datadir') / 'speech-dispatcher-kokoro' / 'espeak-ng-data'
   custom_target('ru_dict',
     input: files('kokoro/espeak-ru/ru_rules', 'kokoro/espeak-ru/ru_list', 'kokoro/espeak-ru/ru_emoji'),
     output: 'ru-kokoro_dict',
     command: [find_program('kokoro/compile-ru-dict.sh'), espeak_prog, espeak_data,
-              meson.current_source_dir() / 'kokoro' / 'espeak-ru', '@OUTPUT@',
-              meson.current_source_dir() / 'kokoro' / 'espeak-master'],
+              meson.current_source_dir() / 'kokoro' / 'espeak-ru', '@OUTPUT@'],
     install: true, install_dir: kokoro_data)
   meson.add_install_script('kokoro/link-espeak-data.sh', espeak_data, kokoro_data,
-    meson.current_source_dir() / 'kokoro' / 'espeak-ru' / 'ru-kokoro.voice',
-    meson.current_source_dir() / 'kokoro' / 'espeak-master')
+    meson.current_source_dir() / 'kokoro' / 'espeak-ru' / 'ru-kokoro.voice')
   # misaki's English dictionaries (kokoro/misaki-lexicon.py) and the tagger's
   # data (kokoro/en-tagger-export.py)
   install_data('kokoro/misaki/us-gold.tsv', 'kokoro/misaki/us-silver.tsv',
@@ -353,6 +361,9 @@ if audiocpp_ok
   # one espeak_Initialize for the process (libaudiocpp and our front end)
   espeak_guard = shared_library('espeak-guard', 'audiocpp/espeak-guard.c',
     dependencies: cc.find_library('dl', required: false),
+    # it dlopens libespeak-ng.so.1: that of the espeak-ng the module is built
+    # with (the private linux-tts-espeak), found by this RUNPATH
+    link_args: espeak.found() ? ['-Wl,-rpath,' + espeak.get_variable(pkgconfig: 'libdir', default_value: '/usr/lib')] : [],
     gnu_symbol_visibility: 'hidden', soversion: '0',
     install: true, install_dir: get_option('libdir') / 'linux-tts')
 endif

@@ -3,8 +3,7 @@ Section: sound
 Priority: optional
 Maintainer: Grigory Tuboltsev <gtubolcev@gmail.com>
 Build-Depends: debhelper-compat (= 13),
-               espeak-ng,
-               libespeak-ng-dev,
+               linux-tts-espeak-dev,
                libglib2.0-dev (>= 2.70),
                libjson-glib-dev,
                libpcre2-dev,
@@ -36,7 +35,7 @@ Description: Speech Dispatcher module for Vosk TTS voices
 
 Package: speech-dispatcher-kokoro
 Architecture: any
-Depends: espeak-ng-data, speech-dispatcher (>= 0.12~), ${misc:Depends}, ${shlibs:Depends}
+Depends: linux-tts-espeak, speech-dispatcher (>= 0.12~), ${misc:Depends}, ${shlibs:Depends}
 Recommends: speech-dispatcher-text-normalizer, kokoro-tts-model-ru, kokoro-tts-model-mul,
  vosk-tts-model-ru-0.9-multi
 Description: Speech Dispatcher module for Kokoro voices
@@ -112,7 +111,7 @@ Description: Speech Dispatcher module for sherpa-onnx voices on the graphics car
 Package: speech-dispatcher-audiocpp
 Architecture: any
 # the C API of audio.cpp is young (0.x): exactly the version built against
-Depends: libaudiocpp-tts (= ${audiocpp:Version}), speech-dispatcher (>= 0.12~), ${misc:Depends}, ${shlibs:Depends}
+Depends: linux-tts-espeak, libaudiocpp-tts (= ${audiocpp:Version}), speech-dispatcher (>= 0.12~), ${misc:Depends}, ${shlibs:Depends}
 # python3: the model installer audiocpp-models.py (the settings app runs it)
 Recommends: speech-dispatcher-text-normalizer, python3
 # speech-dispatcher-kokoro: the phonemes of Kokoro models (its espeak-ng data

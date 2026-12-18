@@ -1,0 +1,29 @@
+Source: linux-tts-espeak
+Section: sound
+Priority: optional
+Maintainer: Grigory Tuboltsev <gtubolcev@gmail.com>
+Build-Depends: debhelper-compat (= 13), cmake, pkgconf
+Standards-Version: 4.7.0
+Homepage: https://github.com/espeak-ng/espeak-ng
+Rules-Requires-Root: no
+
+Package: linux-tts-espeak
+Architecture: any
+Depends: ${misc:Depends}, ${shlibs:Depends}
+Description: espeak-ng master for the linux-tts speech modules (private)
+ The phonemizer of the Piper, Kokoro and sherpa-onnx voices of the
+ speech-dispatcher modules, built from a commit of the espeak-ng master
+ (1.53.0-dev). It sits in /usr/lib/linux-tts/espeak-ng, apart from the
+ distribution's espeak-ng, which it does not replace; the modules find it
+ through their RUNPATH.
+ .
+ Its Russian tables give the soft sign at the end of a word (модель) and
+ read the stress mark, which espeak-ng 1.52 does not.
+
+Package: linux-tts-espeak-dev
+Architecture: any
+Depends: linux-tts-espeak (= ${binary:Version}), ${misc:Depends}
+Description: espeak-ng master for the linux-tts speech modules, development files
+ Headers, the .pc file and the library link of linux-tts-espeak, in the
+ private directory /usr/lib/linux-tts/espeak-ng. The modules are built
+ against these with PKG_CONFIG_PATH=/usr/lib/linux-tts/espeak-ng/lib/pkgconfig.
