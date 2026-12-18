@@ -17,8 +17,10 @@ override_dh_auto_configure:
 	  -DUSE_LIBSONIC=OFF -DUSE_SPEECHPLAYER=OFF \
 	  -DCMAKE_INSTALL_RPATH='$$ORIGIN/../lib'
 
-# the library is private: no shlibs file, no ldconfig trigger
+# the library is private: a shlibs file (so the modules depend on this package),
+# no ldconfig trigger
 override_dh_makeshlibs:
+	dh_makeshlibs --no-scripts
 
 override_dh_shlibdeps:
 	dh_shlibdeps -l$(CURDIR)/debian/tmp$(P)/lib
