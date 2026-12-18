@@ -5,8 +5,8 @@
 # (checked against release.sha256), repacked as an .orig.tar.xz.
 # NO_UPLOAD=1: unsigned, no upload. SIGN_KEY, PPA as in upload-ppa.sh.
 set -euo pipefail
-COMMIT=688cb60368d6e0998f3632af8d1c3c2ad4191fc2
-VER=1.53.0~git20261108.688cb60
+COMMIT=fe4ad0aa63a91d1ba3b90bb634e6aead00cd8aba
+VER=1.53.0~git20261215.fe4ad0a
 . /etc/os-release
 DIST=${1:-$VERSION_CODENAME}
 PPA=${PPA:-ppa:gtubolcev/linux-tts}

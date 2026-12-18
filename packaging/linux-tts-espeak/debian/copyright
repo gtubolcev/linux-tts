@@ -2,7 +2,7 @@ Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
 Upstream-Name: espeak-ng
 Upstream-Contact: https://github.com/espeak-ng/espeak-ng/issues
 Source: https://github.com/espeak-ng/espeak-ng
-Comment: The commit 688cb60 of the master (1.53.0-dev), unchanged. COPYING in
+Comment: The commit fe4ad0a of the master (1.53.0-dev), unchanged. COPYING in
  the source lists the licences of the parts (GPL-3+, BSD-2, Apache-2.0,
  Unicode data in COPYING.UCD).
 

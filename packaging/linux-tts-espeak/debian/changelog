@@ -1,6 +1,6 @@
-linux-tts-espeak (1.53.0~git20261108.688cb60-1) noble; urgency=medium
+linux-tts-espeak (1.53.0~git20261215.fe4ad0a-1) noble; urgency=medium
 
-  * espeak-ng master 688cb60 (1.53.0-dev) for the speech modules, private
+  * espeak-ng master fe4ad0a (1.53.0-dev) for the speech modules, private
     paths only (/usr/lib/linux-tts/espeak-ng): its Russian phoneme tables
     keep the soft sign at the end of a word (модель ends in ɭʲ), and it
     reads the stress mark U+0301.

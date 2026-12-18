@@ -70,7 +70,7 @@ this repository from upstream data; *consulted* = upstream read for behaviour on
 | `kokoro/en-g2p.c`, `kokoro/misaki/*.tsv` | hexgrad/misaki fba1236 (en.py, us/gb gold/silver) | Apache-2.0 | hexgrad and misaki contributors | port / converted data | notice; dictionary provenance open (misaki issues 107, 113) |
 | `kokoro/en-tagger*`, `kokoro/misaki/en-tagger*` | spaCy 3.8, en_core_web_sm 3.8.0, spacy-lookups-data 1.0.5 | Expat | ExplosionAI GmbH | port + converted weights | notice; weights trained on OntoNotes 5 (LDC) |
 | `kokoro/espeak-g2p.c` | phonemizer (behaviour of its espeak backend) | GPL-3.0-or-later | Mathieu Bernard, CoML | port | — |
-| `kokoro/espeak-ru/*`, `sherpa/espeak-ru/ru_rules_stress` | espeak-ng master 688cb60 (ru_rules, ru_list, ru_emoji) | GPL-3.0-or-later | espeak-ng contributors | copied / modified | notice |
+| `kokoro/espeak-ru/*`, `sherpa/espeak-ru/ru_rules_stress` | espeak-ng master fe4ad0a (ru_rules, ru_list, ru_emoji) | GPL-3.0-or-later | espeak-ng contributors | copied / modified | notice |
 | `teratts/teratts.c` | teratts.py of TeraSpace/TeraTTSv2 | not stated upstream (to check) | TeraSpace | port of the text preparation | — |
 | `common/num-words.c` | follows num2words (lang_RU) | GPL-3.0-or-later (own code); upstream LGPL-2.1-or-later | — | consulted / port (to decide) | num2words notice if port |
 | `textnorm/rn/` (`rn-*.c/.h`) | NickZaitsev/ru_normalizr 5f3a016 (1.3.0) | MIT | NickZaitsev and contributors | port | MIT notice |
