@@ -303,7 +303,7 @@ done:
  * Found by listening, see _tmp/hard-e notes: the Piper voices irina and dmitri
  * lose the soft l after a stressed hard e at the end of a word (модэль ->
  * "модей"), ruslan reads it right.  irina is kept since the espeak-ng master
- * phoneme tables (kokoro/espeak-master) give the soft l itself (listened
+ * phoneme tables (linux-tts-espeak) give the soft l itself (listened
  * 2026-12-18), and so do the other Piper ru voices run on audio.cpp.  The
  * entry stays for engines with the old phoneme tables. */
 static const struct
