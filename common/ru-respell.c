@@ -304,13 +304,14 @@ done:
  * lose the soft l after a stressed hard e at the end of a word (модэль ->
  * "модей"), ruslan reads it right.  irina is kept since the espeak-ng master
  * phoneme tables (kokoro/espeak-master) give the soft l itself (listened
- * 2026-12-18); dmitri and denis stay until sherpa's data has them too. */
+ * 2026-12-18), and so do the other Piper ru voices run on audio.cpp.  The
+ * entry stays for engines with the old phoneme tables. */
 static const struct
 {
   const char *from, *to;      /* word ending, as written after the rules */
   const char *keep;           /* voice name parts, '|' between; may be "" */
 } weak_spots[] = {
-  { "эль", "ель", "ruslan|irina" },
+  { "эль", "ель", "ruslan|irina|denis|dmitri" },
 };
 
 static gboolean
