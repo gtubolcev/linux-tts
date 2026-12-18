@@ -83,7 +83,7 @@ index c7b458a7..902b4f5d 100644
 +std::string russian_kokoro_mapping(const std::string & mapped) {
 +    std::string ps = mapped;
 +    for (const auto & pair : std::vector<std::pair<std::string, std::string>>{
-+        {"u\"", "u"}, {u8"ɭʲ", "l"}, {u8"ɭ", "l"}, {u8"ɵ", "o"}, {u8"ʑ", u8"ʒ"}, {u8"ʐ", u8"ʒ"}, {u8"ʧʲ", u8"ʧ"}})
++        {"u\"", "u"}, {u8"ɭʲ", u8"lʲ"}, {u8"ɭ", "l"}, {u8"ɵ", "o"}, {u8"ʑ", u8"ʒ"}, {u8"ʐ", u8"ʒ"}, {u8"ʧʲ", u8"ʧ"}})
 +        replace(ps, pair.first, pair.second);
 +    const U in = decode(ps);
 +    U reduced, token;
