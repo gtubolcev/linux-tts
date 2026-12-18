@@ -302,13 +302,15 @@ done:
  * spelling well are listed in `keep` (parts of the voice name, lower case).
  * Found by listening, see _tmp/hard-e notes: the Piper voices irina and dmitri
  * lose the soft l after a stressed hard e at the end of a word (модэль ->
- * "модей"), ruslan reads it right. */
+ * "модей"), ruslan reads it right.  irina is kept since the espeak-ng master
+ * phoneme tables (kokoro/espeak-master) give the soft l itself (listened
+ * 2026-12-18); dmitri and denis stay until sherpa's data has them too. */
 static const struct
 {
   const char *from, *to;      /* word ending, as written after the rules */
   const char *keep;           /* voice name parts, '|' between; may be "" */
 } weak_spots[] = {
-  { "эль", "ель", "ruslan" },
+  { "эль", "ель", "ruslan|irina" },
 };
 
 static gboolean
