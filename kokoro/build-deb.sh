@@ -64,7 +64,7 @@ License: GPL-3+
  On Debian systems the full text of the GNU General Public License version 3
  is in /usr/share/common-licenses/GPL-3.
 Comment: compiled from ru_rules, ru_list and ru_emoji of espeak-ng master
- (688cb60), which honour the stress mark U+0301.
+ (fe4ad0a), which honour the stress mark U+0301.
 X
 for f in sd_kokoro.c kokoro.c ru-g2p.c; do gzip -9n -c $HERE/$f > $D/$f.gz; done
 gzip -9n -c $HERE/../common/ru-stress.c > $D/ru-stress.c.gz
