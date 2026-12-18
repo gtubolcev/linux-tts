@@ -219,7 +219,7 @@ ru_g2p_phonemize (RuG2p *g, const gchar *marked)
     { "t^ʃ", "ʧ" }, { "ɔ^ɪ", "Y" }, { "ə^ʊ", "Q" },
   };
   static const char *const normalize[][2] = {
-    { "u\"", "u" }, { "ɭʲ", "l" }, { "ɭ", "l" }, { "ɵ", "o" }, { "ʑ", "ʒ" }, { "ʐ", "ʒ" },
+    { "u\"", "u" }, { "ɭʲ", "lʲ" }, { "ɭ", "l" }, { "ɵ", "o" }, { "ʑ", "ʒ" }, { "ʐ", "ʒ" },
     { "ʧʲ", "ʧ" },
   };
   gchar *b = brackets (marked);

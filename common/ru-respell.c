@@ -311,7 +311,7 @@ static const struct
   const char *from, *to;      /* word ending, as written after the rules */
   const char *keep;           /* voice name parts, '|' between; may be "" */
 } weak_spots[] = {
-  { "эль", "ель", "ruslan|irina|denis|dmitri" },
+  { "эль", "ель", "ruslan|irina|denis|dmitri|kokoro" },
 };
 
 static gboolean
@@ -346,9 +346,9 @@ weak_spot_word (gunichar *w, glong n, const gchar *voice)
           pos--;
           if (w[pos] == ACUTE)
             continue;
-          k--;
-          if (w[pos] != g_utf8_get_char (g_utf8_offset_to_pointer (weak_spots[i].from, k)))
+          if (w[pos] != g_utf8_get_char (g_utf8_offset_to_pointer (weak_spots[i].from, k - 1)))
             break;
+          k--;
         }
       if (k != 0)
         continue;
