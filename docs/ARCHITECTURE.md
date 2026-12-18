@@ -45,8 +45,8 @@ replaced by the Piper voices of `sherpa-onnx`.
 | Module | Models | Front end | Runtime | Graphics card |
 |---|---|---|---|---|
 | `sd_sherpa-onnx` (synthesizers `sherpa-onnx`, `sherpa-onnx-vulkan-rs`) | Supertonic 3, Piper voices (`vits-piper-*`: piper-voice-* packages, the downloader), MMS, Pocket TTS | sherpa-onnx; for Piper espeak-ng in `sd_sherpa.c`, as piper-phonemize | ONNX Runtime | Piper, MMS, Supertonic: `-vulkan-rs`; Pocket: no |
-| `sd_kokoro` | Kokoro (Russian) | `kokoro/ru-g2p.c`, espeak-ng | ONNX Runtime | `kokoro-vulkan-rs` (ONNX Runtime Vulkan EP) |
-| `sd_audiocpp` (synthesizers `audiocpp`, `audiocpp-vulkan-rs`) | GGUF models of audio.cpp: Piper, Supertonic, Pocket TTS, Kitten TTS; Kokoro | the model's own; for Kokoro (`phonemizer=kokoro`) sd_kokoro's front end, passed as the option `phonemes` | audio.cpp (ggml) | Vulkan: `-vulkan-rs` |
+| `sd_kokoro` (ONNX, kept as a fallback; Kokoro-ru runs on `sd_audiocpp`) | Kokoro (Russian) | `kokoro/ru-g2p.c`, espeak-ng | ONNX Runtime | `kokoro-vulkan-rs` (ONNX Runtime Vulkan EP) |
+| `sd_audiocpp` (synthesizers `audiocpp`, `audiocpp-vulkan-rs`) | GGUF models of audio.cpp (`libaudiocpp-tts`): Piper (the Russian voices Irina, Denis, Ruslan), Supertonic, Pocket TTS, Kitten TTS, TeraTTS; Kokoro-ru; Silero Stress (stress, not a voice) | inside the library: espeak-ng (the private `linux-tts-espeak`) for Piper, the Kokoro-ru mapping (patch `kokoro-ru`) for Kokoro-ru; the module only prepares the text (stress, respell, lower case) | audio.cpp (ggml) | Vulkan: `-vulkan-rs` |
 | `sd_teratts` | TeraTTS | `teratts/`, stress dictionary | ONNX Runtime | not yet, as above |
 | `sd_vosk` | Vosk TTS | `vosk/vosk.c` | ONNX Runtime | not yet, as above |
 | `sd_zonos3` (`extra/`, not packaged) | ZONOS3-Mini | zonos3.cpp | ggml | Vulkan (`Zonos3Gpu`) |
@@ -56,10 +56,12 @@ replaced by the Piper voices of `sherpa-onnx`.
 
 ## The module frame
 
-All five modules are built on `common/tts-module.c`; an engine file
-(`sherpa/sd_sherpa.c`, `vosk/sd_vosk.c`, ...) only fills a `TtsEngine`:
-its configuration keys, its voices, how to load a model and how to speak one
-piece of text. The frame does the rest the same way for everyone:
+All modules are built on `common/tts-module.c`; an engine file
+(`sherpa/sd_sherpa.c`, `audiocpp/sd_audiocpp.c`, `vosk/sd_vosk.c`, ...) only
+fills a `TtsEngine`: its configuration keys, its voices, how to load a model,
+how to speak one piece of text, and (`text_profile`) which text stages its
+voice wants (`TtsTextProfile`: `stress`, the stress `mark`, `lowercase`,
+`respell`). The frame does the rest the same way for everyone:
 
 - three threads. The main thread only reads speech-dispatcher's commands:
   SPEAK queues the message, STOP and PAUSE answer at once. A worker speaks the
@@ -68,8 +70,9 @@ piece of text. The frame does the rest the same way for everyone:
 - the events: every message gets one `701 BEGIN` and one of `702`/`703`/`704`,
   index marks (`700`) in order, nothing of a message after its final event;
 - the text: SSML with its marks, CHAR/KEY, the normalizer, the stress stage
-  (per engine), the sentence splitter with `<Prefix>FirstChunk`, the audio
-  copy;
+  (`common/tts-stress.c`), respelling (`common/ru-respell.c`), the sentence
+  splitter with `<Prefix>FirstChunk`, the audio copy; which stages run is the
+  voice's `TtsTextProfile` (see "The Russian text path" below);
 - the normalizer (`common/tts-norm.c`): one `tts-normalize` per user and
   helper path, `$XDG_RUNTIME_DIR/tts-normalize-<hash>.sock`; the first module
   that finds nobody there starts it detached, a lock file keeps a second one
@@ -136,7 +139,9 @@ What turns the text into the model's input, per voice family:
 
 | Voices | Text normalization (numbers, abbreviations) | Stress | Phonemes |
 |---|---|---|---|
-| Piper | espeak-ng (its own number rules) | espeak-ng | espeak-ng, Piper's data (`piper-espeak-ng-data`), clause by clause as piper-phonemize; called from `sd_sherpa.c`. Voices with `phoneme_type "text"` (letters) are not supported yet |
+| Piper on audio.cpp (`sd_audiocpp`, the default for Russian) | the normalizer (`TextNormalizationEngine`) | `tts-stress` (U+0301 after the vowel) | espeak-ng master from `linux-tts-espeak` inside libaudiocpp, after respelling; a phoneme missing from the model's vocabulary is a model problem (Dmitri is off for that) |
+| Piper on sherpa-onnx (fallback) | espeak-ng (its own number rules) | espeak-ng | espeak-ng, Piper's data (`piper-espeak-ng-data`), clause by clause as piper-phonemize; called from `sd_sherpa.c`. Voices with `phoneme_type "text"` (letters) are not supported yet |
+| Kokoro-ru on audio.cpp | the normalizer | `tts-stress`, lower case | inside libaudiocpp: espeak-ng master, then the `russian_kokoro_mapping` of patch `kokoro-ru` (`ɭʲ` -> `lʲ`, vowel reduction) |
 | Supertonic 3 | none: digits and Latin letters go to the model as they are, so "2026 году" is read wrongly | none (the model) | none: characters |
 | MMS | none | none | characters (`tokens.txt`) |
 | Pocket TTS | the model | the model | the model's tokenizer |
@@ -144,6 +149,34 @@ What turns the text into the model's input, per voice family:
 | TeraTTS | numbers spelt out in `teratts/teratts.c` | stress dictionaries (`common/ru-stress.c`, below); "+" before a vowel wins | characters with stress marks |
 | Vosk | `vosk/vosk.c` (as vosk_tts) | the model's dictionary, g2p for missing words | the model's phonemes, plus BERT tokens |
 | RHVoice, espeak-ng | built in | built in | built in |
+
+### The Russian text path (audio.cpp voices)
+
+```
+text -> normalizer (tts-normalize: rn | ru_normalizr | ru_tn_prolog | normnorm | command)
+     -> stress stage (common/tts-stress.c): dictionary, rules, Silero Stress
+        for homographs and unknown words; writes U+0301 and ё
+     -> respell (common/ru-respell.c, only Piper/Kokoro with the acute):
+        ого -> ово, hard-е loanwords (модэ́ль), per-voice weak spots
+     -> lower case (Kokoro-ru only)
+     -> libaudiocpp: espeak-ng phonemes (linux-tts-espeak) -> model -> audio
+```
+
+Each stage runs once; the engine never repeats one. The profile of a voice
+(`audiocpp_text_profile` in `sd_audiocpp.c`) decides which run.
+
+**linux-tts-espeak** is espeak-ng master (1.53.0-dev, commit fe4ad0a) in
+`/usr/lib/linux-tts/espeak-ng` with its own data, used by all modules and
+libaudiocpp through RUNPATH and environment. The distribution's espeak-ng
+1.52 ignores U+0301 and writes ль as hard `ɭ`; the master reads the mark and
+writes soft `ɭʲ`. Nothing is replaced in the distribution (no
+Provides/Replaces/Conflicts). `libespeak-guard` makes espeak start once per
+process.
+
+**Respell** exists because espeak's word exceptions do not see through a
+stress mark. `ru_respell_voice` also writes a spelling the voice reads badly
+(a weak spot found by listening) the safe way, per voice (for example
+`эль` -> `ель`, kept for Ruslan, Irina, Denis, Dmitri and Kokoro-ru).
 
 Stress dictionaries (`common/ru-stress.c`), tried in this order, the first
 that knows a word decides:
@@ -155,12 +188,19 @@ that knows a word decides:
    (Ангары́), a small letter the common word (анга́ры); rare readings
    (Baikal wind ангары́) only when nothing else is left; the rest are
    ordered by the lemma frequency of the Russian National Corpus
-   (уже́ before у́же). Other homographs (за́мок/замо́к) wait for a resolver.
-2. the Vosk TTS dictionary (phonemes), for words Wiktionary lacks.
+   (уже́ before у́же).
+2. the user's own dictionary (`common/user-stress.c`).
+3. the Vosk TTS dictionary is no longer a default; it is not trusted for stress.
 
-Planned: Russian text preparation (numbers, abbreviations, Latin words)
-as sherpa-onnx FST rules first, then a library of its own for all
-modules.
+Homographs (за́мок/замо́к) and unknown words: `TextStressHomographs`
+`silero` (the Silero Stress model, GGUF, MIT, run in libaudiocpp-tts through
+dlopen; installed by `linux-tts-ruaccent-installer`/`silero-stress-model`),
+first by context rules (`common/ru-homograph-rules.c`); the RUAccent models
+(`tiny|turbo`) are a temporary alternative.
+
+The text normalizer is one process per user (`tts-normalize`); its engine
+is chosen by `TextNormalizationEngine` and names the normalizer, not the
+language.
 
 ## The layers
 
