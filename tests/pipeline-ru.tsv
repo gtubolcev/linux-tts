@@ -1,0 +1,35 @@
+# id	stage	text	what is checked
+# Fixed Russian corpus for the pipeline: normalizer -> stress -> respell -> phonemes -> voice.
+# One line per sentence; the stage says which part it is meant to break first.
+n01	norm	В 2026 году цена выросла на 15,5 процента.	cardinal, decimal, percent, year
+n02	norm	Встреча назначена на 3 марта в 14:30.	date, time
+n03	norm	Дом 12, кв. 7, ул. Ленина, г. Москва.	address abbreviations
+n04	norm	Скорость составила 120 км/ч, а масса 2,5 кг.	units
+n05	norm	Он родился в XIX веке, а умер в 1905 г.	roman numeral, ordinal, year
+n06	norm	Позвоните по номеру +7 (495) 123-45-67.	phone number
+n07	norm	Файл report.pdf весит 3 МБ.	latin, file name, units
+n08	norm	Компания IBM купила стартап за $2 млн.	latin acronym, currency
+n09	norm	Первое, второе и третье места заняли команды №5, №8 и №11.	ordinals, number sign
+s01	stress	Я не могу открыть замок, потому что на двери старый замок.	homograph замок/замок
+s02	stress	Мы пришли в дом, где стоят большие шкафы и стоит стол.	homograph стоят/стоит context
+s03	stress	Она написала письмо, а потом ушла, не сказав ни слова.	common stress, ё-less text
+s04	stress	Все звонят, но никто не звонит: она звонит ему, он звонит ей.	стресс звонит
+s05	stress	Это договор, а не договор о намерениях; договоры подписаны.	договор/договор
+s06	stress	Включите, пожалуйста, звонок, свёкла дороже, чем была.	ё words
+r01	respell	Модель.	hard е: модель
+r02	respell	Новая модель телефона лучше, чем старая модель.	модель in a sentence
+r03	respell	Интервью, кафе, отель, тема и тест — слова с твёрдым «э».	hard-е list
+r04	respell	Моделировать, модельер, модельный ряд, модернизация.	hard-е derivatives
+r05	respell	Его, её, того, этого, сегодня, чего, кого.	ого→ово, ё
+r06	respell	Нет, спасибо, до свидания, пожалуйста.	short fixed phrases
+p01	phon	Мать, мать, мяч, мел, мыл, мил, мол — ряд из мягких и твёрдых.	soft/hard pairs
+p02	phon	Соль, соль, сталь, даль, дань, жаль, ель, уголь, быль.	ль at the end of a word
+p03	phon	Мягкий знак в словах: конь, день, лень, семь, восемь, пять.	soft sign at the end
+p04	phon	Шесть, шёл, щель, чай, цель, жизнь, ширина, цирк.	hushing and ц
+p05	phon	Во всём вокруг светится вода в ворота.	в- clusters, voicing assimilation
+p06	phon	Подъезд, объект, съёмка, обезьяна, сильно.	hard sign, ъ
+c01	chunk	Привет!	one word with punctuation
+c02	chunk	Что это? Почему так? Зачем вы пришли сюда сегодня вечером... Не знаю.	question, ellipsis, short chunks
+c03	chunk	Он сказал: «Мы выезжаем завтра утром, если погода не испортится, и вернёмся, когда закончатся запасы, но пока всё спокойно, и дорога свободна, так что можно не спешить и не волноваться по пустякам.»	long sentence, quotes, commas
+c04	chunk	Первая строка.\nВторая строка после перевода строки.	line break
+e01	mixed	Мама мыла раму, а папа читал газету «Известия» и пил чай.	plain reference sentence for ASR
