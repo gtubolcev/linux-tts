@@ -262,7 +262,7 @@ if get_option('kokoro').require(onnx_ok and espeak.found() and espeak_prog.found
       install: true, install_dir: conf_dir)
   endif
   # ru-kokoro_dict (voice ru-kokoro) from the espeak-ng master rules, which
-  # honour the stress mark U+0301; it serves the voices ru-kokoro and ru (Piper) of this directory; the rest of espeak-ng-data is linked to the system's at install
+  # honour the stress mark U+0301; it serves the voices ru-kokoro and ru (Piper) of this directory; the rest of espeak-ng-data is linked to the system's at install, except the master's phoneme tables (kokoro/espeak-master)
   espeak_data = espeak.get_variable(pkgconfig: 'libdir', default_value: get_option('prefix') / get_option('libdir')) / 'espeak-ng-data'
   espeak_data = get_option('espeak_data') != '' ? get_option('espeak_data') : espeak_data
   kokoro_data = get_option('datadir') / 'speech-dispatcher-kokoro' / 'espeak-ng-data'
@@ -270,10 +270,12 @@ if get_option('kokoro').require(onnx_ok and espeak.found() and espeak_prog.found
     input: files('kokoro/espeak-ru/ru_rules', 'kokoro/espeak-ru/ru_list', 'kokoro/espeak-ru/ru_emoji'),
     output: 'ru-kokoro_dict',
     command: [find_program('kokoro/compile-ru-dict.sh'), espeak_prog, espeak_data,
-              meson.current_source_dir() / 'kokoro' / 'espeak-ru', '@OUTPUT@'],
+              meson.current_source_dir() / 'kokoro' / 'espeak-ru', '@OUTPUT@',
+              meson.current_source_dir() / 'kokoro' / 'espeak-master'],
     install: true, install_dir: kokoro_data)
   meson.add_install_script('kokoro/link-espeak-data.sh', espeak_data, kokoro_data,
-    meson.current_source_dir() / 'kokoro' / 'espeak-ru' / 'ru-kokoro.voice')
+    meson.current_source_dir() / 'kokoro' / 'espeak-ru' / 'ru-kokoro.voice',
+    meson.current_source_dir() / 'kokoro' / 'espeak-master')
   # misaki's English dictionaries (kokoro/misaki-lexicon.py) and the tagger's
   # data (kokoro/en-tagger-export.py)
   install_data('kokoro/misaki/us-gold.tsv', 'kokoro/misaki/us-silver.tsv',
