@@ -369,6 +369,100 @@ ru_respell (const gchar *text)
   return ru_respell_voice (text, NULL);
 }
 
+/* Piper Denis runs a comma-separated list of single words together ("соль,
+ * даль, жаль, ель": one fast block, the words hardly tell apart; found by
+ * listening 2026-12-19, irina does not).  A run of four or more single words
+ * between commas gets " — " in place of the commas, which he pauses at
+ * (about 25% slower than commas).  A dash he reads without any pause
+ * ("мол — ряд") becomes a comma. */
+#define ORIG_DASH 0xE000
+static gboolean
+is_list_word (gunichar c)
+{
+  return is_ru_letter (c) || c == ACUTE || c == '+' || c == '-' || g_unichar_isalpha (c);
+}
+
+static gchar *
+piper_list_pauses (const gchar *text)
+{
+  glong n;
+  gunichar *t = g_utf8_to_ucs4_fast (text, -1, &n);
+  UStr *out = ustr_new ();
+  glong i = 0;
+
+  /* 1. a dash with spaces around it: marked, as the later pass makes its own */
+  for (glong k = 0; k < n; k++)
+    if (k > 0 && k + 1 < n && t[k] == 0x2014 && t[k - 1] == ' ' && t[k + 1] == ' ')
+      t[k] = ORIG_DASH;
+  /* 2. runs of single words "a, b, c, d" */
+  while (i < n)
+    {
+      glong start = i, pos = i, items = 0;
+
+      if (!is_list_word (t[i]) || (i > 0 && is_list_word (t[i - 1])))
+        {
+          ustr_add (out, t[i++]);
+          continue;
+        }
+      for (;;)
+        {
+          glong e = pos;
+
+          while (e < n && is_list_word (t[e]))
+            e++;
+          items++;
+          if (e + 2 < n && t[e] == ',' && t[e + 1] == ' ' && is_list_word (t[e + 2]))
+            pos = e + 2;
+          else
+            {
+              pos = e;
+              break;
+            }
+        }
+      if (items >= 4)
+        {
+          for (glong k = start; k < pos; k++)
+            {
+              if (t[k] == ',' && t[k + 1] == ' ')
+                {
+                  ustr_add (out, ' ');
+                  ustr_add (out, 0x2014);
+                  k++;
+                  ustr_add (out, ' ');
+                }
+              else
+                ustr_add (out, t[k]);
+            }
+        }
+      else
+        g_array_append_vals (out, t + start, pos - start);
+      i = pos;
+    }
+  /* 3. the marked dashes: ", " */
+  gchar *r = ustr_free_utf8 (out), *q;
+  GString *g = g_string_new (NULL);
+  const gchar *u = r;
+
+  while (*u != '\0')
+    {
+      gunichar c = g_utf8_get_char (u);
+
+      if (c == ORIG_DASH)
+        {
+          if (g->len > 0 && g->str[g->len - 1] == ' ')
+            g_string_truncate (g, g->len - 1);
+          g_string_append (g, ",");
+        }
+      else
+        g_string_append_unichar (g, c);
+      u = g_utf8_next_char (u);
+    }
+  q = g_string_free (g, FALSE);
+  g_free (r);
+  g_free (t);
+  return q;
+}
+
 /* voice: the name of the voice that reads the text; NULL: no voice-specific
  * rules */
 gchar *
@@ -412,7 +506,16 @@ ru_respell_voice (const gchar *text, const gchar *voice)
         ustr_add (out, t[i++]);
     }
   g_free (t);
-  return ustr_free_utf8 (out);
+  gchar *res = ustr_free_utf8 (out);
+
+  if (voice != NULL && voice_kept (voice, "denis"))
+    {
+      gchar *l = piper_list_pauses (res);
+
+      g_free (res);
+      res = l;
+    }
+  return res;
 }
 
 
