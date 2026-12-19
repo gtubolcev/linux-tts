@@ -373,8 +373,8 @@ ru_respell (const gchar *text)
  * даль, жаль, ель": one fast block, the words hardly tell apart; found by
  * listening 2026-12-19, irina does not).  A run of four or more single words
  * between commas gets " — " in place of the commas, which he pauses at
- * (about 25% slower than commas).  A dash he reads without any pause
- * ("мол — ряд") becomes a comma. */
+ * (about 25% slower than commas).  The Piper voices read a dash without any
+ * pause ("мол — ряд"; listened 2026-12-19, irina too), so it becomes a comma. */
 #define ORIG_DASH 0xE000
 static gboolean
 is_list_word (gunichar c)
@@ -383,7 +383,7 @@ is_list_word (gunichar c)
 }
 
 static gchar *
-piper_list_pauses (const gchar *text)
+piper_list_pauses (const gchar *text, gboolean lists)
 {
   glong n;
   gunichar *t = g_utf8_to_ucs4_fast (text, -1, &n);
@@ -419,7 +419,7 @@ piper_list_pauses (const gchar *text)
               break;
             }
         }
-      if (items >= 4)
+      if (lists && items >= 4)
         {
           for (glong k = start; k < pos; k++)
             {
@@ -508,9 +508,9 @@ ru_respell_voice (const gchar *text, const gchar *voice)
   g_free (t);
   gchar *res = ustr_free_utf8 (out);
 
-  if (voice != NULL && voice_kept (voice, "denis"))
+  if (voice != NULL && voice_kept (voice, "piper|denis|irina|ruslan|dmitri"))
     {
-      gchar *l = piper_list_pauses (res);
+      gchar *l = piper_list_pauses (res, voice_kept (voice, "denis"));
 
       g_free (res);
       res = l;
