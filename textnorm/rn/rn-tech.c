@@ -258,6 +258,34 @@ int rn_run_tech(const rn_str *in, rn_str *out)
 	for (size_t k = 0; k < n && !cyr; k++)
 		cyr = is_cyr(s[k]);
 	while (i < n) {
+		/* R36: "$2 млн" → "2 млн $": the sign goes after the magnitude word, so the
+		 * currency agrees with it ("два миллиона долларов") */
+		if ((rn_fixes & RN_FIX_PAUCAL_NOUN) && cyr && (s[i] == '$' || s[i] == 0x20AC || s[i] == 0xA3) &&
+		    (!i || !word_char(s[i - 1]))) {
+			size_t d = i + 1, e;
+			while (d < n && rn_is_ascii_digit(s[d]))
+				d++;
+			if (d > i + 1 && d + 1 < n && s[d] == ' ') {
+				e = d + 1;
+				static const char32_t *const MAG[] = {U"тыс", U"млн", U"млрд", U"трлн"};
+				size_t m = 0, k;
+				for (; m < 4; m++) {
+					for (k = 0; MAG[m][k] && e + k < n && s[e + k] == (uint32_t)MAG[m][k]; k++)
+						;
+					if (!MAG[m][k] && (e + k == n || !word_char(s[e + k])))
+						break;
+				}
+				if (m < 4) {
+					size_t w = e + k;
+					if (rn_str_put(out, s + done, i - done) < 0 ||
+					    rn_str_put(out, s + i + 1, w - i - 1) < 0 || rn_str_putc(out, ' ') < 0 ||
+					    rn_str_putc(out, s[i]) < 0)
+						return -1;
+					done = i = w;
+					continue;
+				}
+			}
+		}
 		if (!word_char(s[i]) && s[i] != '/') {
 			i++;
 			continue;
@@ -305,6 +333,19 @@ int rn_run_tech(const rn_str *in, rn_str *out)
 				return -1;
 			done = b;
 			continue;
+		}
+		/* R28: "No5" (the sign glued to its number: "№5" after NFKC) */
+		if ((rn_fixes & RN_FIX_NO_SIGN) && cyr && b - a >= 3 && s[a] == 'N' && s[a + 1] == 'o' &&
+		    (!a || !link_char(s[a - 1]))) {
+			size_t d = a + 2;
+			while (d < b && rn_is_ascii_digit(s[d]))
+				d++;
+			if (d == b) {
+				if (rn_str_put(out, s + done, a - done) < 0 || rn_str_putc(out, 0x2116) < 0)
+					return -1;
+				done = a + 2;
+				continue;
+			}
 		}
 		int lat = latin_name(s, n, a, b);
 		const uint32_t *reading = lat ? rn_tech_word(s + a, b - a) : NULL;
