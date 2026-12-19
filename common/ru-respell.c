@@ -369,7 +369,9 @@ ru_respell (const gchar *text)
   return ru_respell_voice (text, NULL);
 }
 
-/* Piper Denis runs a comma-separated list of single words together ("соль,
+/* Pauses of the written text, for every Russian voice and engine: a dash with
+ * spaces around it is a pause that the engines drop ("мол — ряд", listened
+ * 2026-12-19), so it becomes a comma.  Piper Denis runs a comma-separated list of single words together ("соль,
  * даль, жаль, ель": one fast block, the words hardly tell apart; found by
  * listening 2026-12-19, irina does not).  A run of four or more single words
  * between commas gets " — " in place of the commas, which he pauses at
@@ -382,8 +384,8 @@ is_list_word (gunichar c)
   return is_ru_letter (c) || c == ACUTE || c == '+' || c == '-' || g_unichar_isalpha (c);
 }
 
-static gchar *
-piper_list_pauses (const gchar *text, gboolean lists)
+gchar *
+ru_pauses (const gchar *text, gboolean lists)
 {
   glong n;
   gunichar *t = g_utf8_to_ucs4_fast (text, -1, &n);
@@ -506,16 +508,7 @@ ru_respell_voice (const gchar *text, const gchar *voice)
         ustr_add (out, t[i++]);
     }
   g_free (t);
-  gchar *res = ustr_free_utf8 (out);
-
-  if (voice != NULL && voice_kept (voice, "piper|denis|irina|ruslan|dmitri"))
-    {
-      gchar *l = piper_list_pauses (res, voice_kept (voice, "denis"));
-
-      g_free (res);
-      res = l;
-    }
-  return res;
+  return ustr_free_utf8 (out);
 }
 
 

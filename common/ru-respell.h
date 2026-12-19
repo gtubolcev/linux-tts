@@ -19,4 +19,9 @@ gchar *ru_respell (const gchar *text);
  * by listening) is written the safe way; voice NULL: as ru_respell() */
 gchar *ru_respell_voice (const gchar *text, const gchar *voice);
 
+/* pauses for any Russian voice: a spaced dash becomes a comma; lists: a run of
+ * four or more single words between commas gets " — " instead (Piper Denis runs
+ * such lists together) */
+gchar *ru_pauses (const gchar *text, gboolean lists);
+
 #endif

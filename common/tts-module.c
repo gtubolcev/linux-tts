@@ -1691,6 +1691,15 @@ profile_text (const TtsTextProfile *prof, const gchar *text, const gchar *lang,
       g_free (s);
       s = r;
     }
+  if (lang != NULL && g_str_has_prefix (lang, "ru"))
+    {
+      gchar *low_voice = voice != NULL ? g_ascii_strdown (voice, -1) : NULL;
+      gchar *r = ru_pauses (s, low_voice != NULL && strstr (low_voice, "denis") != NULL);
+
+      g_free (low_voice);
+      g_free (s);
+      s = r;
+    }
   if (!prof->lowercase)
     return s;
   low = g_utf8_strdown (s, -1);
