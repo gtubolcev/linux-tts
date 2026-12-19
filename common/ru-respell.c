@@ -385,7 +385,7 @@ is_list_word (gunichar c)
 }
 
 gchar *
-ru_pauses (const gchar *text, gboolean lists)
+ru_pauses (const gchar *text, gboolean lists, gboolean glue)
 {
   glong n;
   gunichar *t = g_utf8_to_ucs4_fast (text, -1, &n);
@@ -462,6 +462,35 @@ ru_pauses (const gchar *text, gboolean lists)
   q = g_string_free (g, FALSE);
   g_free (r);
   g_free (t);
+  if (glue)
+    {
+      /* the lone conjunction "и" is a phoneme of its own for
+       * espeak, and Piper Irina stops before it for half a second ("из мягких
+       * и твёрдых"; measured 2026-12-19); "и-твёрдых" has the same phonemes as
+       * one word and no pause */
+      glong n2;
+      gunichar *u2 = g_utf8_to_ucs4_fast (q, -1, &n2);
+      GString *o = g_string_new (NULL);
+
+      for (glong k = 0; k < n2; k++)
+        {
+          g_string_append_unichar (o, u2[k]);
+          if (k + 2 < n2 && u2[k + 1] == ' ' && is_ru_letter (u2[k + 2])
+              && k > 0 && u2[k - 1] == ' ')
+            {
+              gunichar l = g_unichar_tolower (u2[k]);
+
+              if (l == 0x438)
+                {
+                  g_string_append_c (o, '-');
+                  k++;
+                }
+            }
+        }
+      g_free (u2);
+      g_free (q);
+      q = g_string_free (o, FALSE);
+    }
   return q;
 }
 

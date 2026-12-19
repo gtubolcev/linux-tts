@@ -22,6 +22,8 @@ gchar *ru_respell_voice (const gchar *text, const gchar *voice);
 /* pauses for any Russian voice: a spaced dash becomes a comma; lists: a run of
  * four or more single words between commas gets " — " instead (Piper Denis runs
  * such lists together) */
-gchar *ru_pauses (const gchar *text, gboolean lists);
+/* glue: a lone "и" is joined to the next word with a hyphen
+ * (Piper voices pause before it) */
+gchar *ru_pauses (const gchar *text, gboolean lists, gboolean glue);
 
 #endif
