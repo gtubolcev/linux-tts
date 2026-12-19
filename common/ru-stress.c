@@ -444,8 +444,31 @@ apply (RuStress *s, const gchar *text, RuStressMark mark, gboolean no_yo)
           gchar *lower = g_utf8_strdown (word, -1);
           gboolean *stressed = g_new0 (gboolean, nv), *yo = g_new0 (gboolean, nv);
 
-          if (lookup_stress (s, lower, nv, want_of (t + i, j - i, sentence_start), no_yo,
-                             stressed, yo))
+          gboolean found = lookup_stress (s, lower, nv, want_of (t + i, j - i, sentence_start),
+                                          no_yo, stressed, yo);
+
+          /* an ё the text already has is the stress (свёкла, not свекла́),
+           * whatever the dictionary prefers for the spelling with е */
+          if (nv >= 2)
+            {
+              int v0 = 0;
+
+              for (glong k = i; k < j; k++)
+                {
+                  if (!is_ru_vowel (t[k]))
+                    continue;
+                  if (t[k] == YO || t[k] == YO_UPPER)
+                    {
+                      for (int q = 0; q < nv; q++)
+                        stressed[q] = yo[q] = FALSE;
+                      stressed[v0] = yo[v0] = TRUE;
+                      found = TRUE;
+                      break;
+                    }
+                  v0++;
+                }
+            }
+          if (found)
             {
               int v = 0;
 
