@@ -1695,7 +1695,8 @@ profile_text (const TtsTextProfile *prof, const gchar *text, const gchar *lang,
     {
       gchar *low_voice = voice != NULL ? g_ascii_strdown (voice, -1) : NULL;
       gboolean denis = low_voice != NULL && strstr (low_voice, "denis") != NULL;
-      gchar *r = ru_pauses (s, denis, low_voice != NULL && strstr (low_voice, "piper") != NULL);
+      gchar *r = ru_pauses (s, denis,
+                             !denis && low_voice != NULL && strstr (low_voice, "piper") != NULL);
 
       g_free (low_voice);
       g_free (s);
