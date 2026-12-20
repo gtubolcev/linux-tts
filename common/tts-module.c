@@ -1709,6 +1709,30 @@ profile_text (const TtsTextProfile *prof, const gchar *text, const gchar *lang,
   return low;
 }
 
+/* speechd puts a <mark/> after every sentence end, also after "кв." in
+ * "кв. 47"; the text before and after a mark is normalized separately, so
+ * "кв." lost its number and was read letter by letter.  A segment that ends
+ * with a short word and a dot (an abbreviation, maybe) is spoken together
+ * with the next one. */
+static gboolean
+ends_with_abbrev (const gchar *t)
+{
+  glong n = g_utf8_strlen (t, -1), k = 0;
+  const gchar *p;
+
+  if (n < 2 || g_utf8_get_char (g_utf8_offset_to_pointer (t, n - 1)) != '.')
+    return FALSE;
+  p = g_utf8_offset_to_pointer (t, n - 2);
+  while (n - 2 - k >= 0 && g_unichar_isalpha (g_utf8_get_char (p)))
+    {
+      k++;
+      if (n - 2 - k < 0)
+        break;
+      p = g_utf8_offset_to_pointer (t, n - 2 - k);
+    }
+  return k >= 1 && k <= 4;
+}
+
 static void
 speak_text (Msg *m)
 {
@@ -1730,7 +1754,19 @@ speak_text (Msg *m)
   for (guint i = 0; i < segs->len && !tts_stopped (); i++)
     {
       TtsSegment *seg = &g_array_index (segs, TtsSegment, i);
-      gchar *text = g_strdup (seg->text);
+      TtsSegment *next = i + 1 < segs->len ? &g_array_index (segs, TtsSegment, i + 1) : NULL;
+      gchar *text;
+      const gchar *pre_mark = NULL;
+
+      if (seg->mark != NULL && next != NULL && ends_with_abbrev (seg->text))
+        {
+          text = g_strconcat (seg->text, " ", next->text, NULL);
+          pre_mark = seg->mark;   /* sent after the joint text, in order */
+          i++;
+          seg = next;
+        }
+      else
+        text = g_strdup (seg->text);
       gboolean whole = *text == '\0' || !prof.normalize
                        || tts_norm_message (norm, &text, lang);
       GPtrArray *pieces = tts_split_sentences (text, first ? first_chunk () : 0);
@@ -1749,6 +1785,8 @@ speak_text (Msg *m)
         }
       g_ptr_array_free (pieces, TRUE);
       g_free (text);
+      if (pre_mark != NULL && !tts_stopped ())
+        send_mark (pre_mark);
       if (seg->mark != NULL && !tts_stopped ())
         send_mark (seg->mark);
     }
