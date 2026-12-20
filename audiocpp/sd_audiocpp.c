@@ -756,7 +756,7 @@ audiocpp_load (gpointer model, GError **error)
   audiocpp_status st;
 
 #ifdef AUDIOCPP_TERATTS
-  if (m->tera && tera_stress_state == 0)
+  if (m->tera && m->stress == RU_STRESS_NONE && tera_stress_state == 0)
     {
       GError *e = NULL;
       tera_stress = ru_stress_new (*cfg_dictionary != '\0' ? cfg_dictionary : NULL, &e);
@@ -958,7 +958,8 @@ model_text (Model *m, TtsVoice *tv, const gchar *text, GError **error)
   {
     gchar *t = tera_text_prepare (m->tera_text, text,
                                   g_str_has_prefix (tv->language, "en") ? "en" : "ru",
-                                  tera_stress != NULL ? tera_stress_cb : NULL, tera_stress);
+                                  m->stress == RU_STRESS_NONE && tera_stress != NULL ? tera_stress_cb : NULL,
+                                  tera_stress);
     if (t != NULL && tts_debug)
       DBG ("model text: %s", t);
     return t;
