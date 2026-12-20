@@ -1725,6 +1725,8 @@ ends_with_abbrev (const gchar *t)
   p = g_utf8_offset_to_pointer (t, n - 2);
   while (n - 2 - k >= 0 && g_unichar_isalpha (g_utf8_get_char (p)))
     {
+      if (!g_unichar_islower (g_utf8_get_char (p)))
+        return FALSE;   /* "One." ends a sentence; "кв." is lower case */
       k++;
       if (n - 2 - k < 0)
         break;
