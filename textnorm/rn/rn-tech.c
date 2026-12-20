@@ -358,6 +358,30 @@ int rn_run_tech(const rn_str *in, rn_str *out)
 				continue;
 			}
 		}
+		/* R42: "ауд. 304", "упр. 113", "2019 г.в." (words the abbreviation table lacks) */
+		if ((rn_fixes & RN_FIX_TECH_NUM) && cyr && (!i || !word_char(s[i - 1]))) {
+			static const struct {
+				const char32_t *a, *w;
+				int digit;
+			} AB[] = {{U"ауд.", U"аудитории", 1}, {U"упр.", U"упражнение", 1}, {U"г.в.", U"года выпуска", 0}};
+			size_t k, l;
+			for (k = 0; k < 3; k++) {
+				for (l = 0; AB[k].a[l] && i + l < n && s[i + l] == (uint32_t)AB[k].a[l]; l++)
+					;
+				if (AB[k].a[l])
+					continue;
+				if (AB[k].digit ? !(i + l + 1 < n && s[i + l] == ' ' && rn_is_ascii_digit(s[i + l + 1]))
+						: !(i && s[i - 1] == ' ' && i >= 2 && rn_is_ascii_digit(s[i - 2]) &&
+						    (i + l == n || !word_char(s[i + l]))))
+					continue;
+				if (rn_str_put(out, s + done, i - done) < 0 || rn_puts(out, (const uint32_t *)AB[k].w) < 0)
+					return -1;
+				done = i += l;
+				break;
+			}
+			if (k < 3)
+				continue;
+		}
 		if (!word_char(s[i]) && s[i] != '/') {
 			i++;
 			continue;

@@ -63,6 +63,7 @@ Examples marked "core" are from the oracle output `tests/golden/core.jsonl.zst`.
 | R39 | A bare "г" after a number below 1000 is read as a year | "по 50 г на порцию" → "по пятидесятый год"; "с 5 г до 7 г" → "с пятого года до седьмого года"; now grams (four-digit years and "г." are untouched) | fixed, `RN_FIX_DATE_PREP_CASE` |
 | R40 | A ratio of units absent from the unit table loses its denominator | "142 г/л" → "грамма л", "28 нг/мл" → "нанограммов мл", "7,8 л/100 км" → "литра/сто километров", "кг/м³" → "килограмм м три", "100 м³/ч" → "…метров/ч"; now "грамма на литр", "…на миллилитр", "…на сто километров", "…на кубический метр", "…в час" (rn-tech.c; table of denominators; "км/ч", "м/с" stay with the unit stage) | fixed, `RN_FIX_TECH_NUM` |
 | R41 | A currency sign before a grouped number or a ruble sign before a magnitude word | "$105 000" → "сто пять долларов ноль", "$92 400" → "девяносто два доллара четыреста", "₽890 млрд" → "восемьсот девяносто рублей миллиардов"; now the sign moves behind the number (R36 extended: groups of three, decimals, ₽) | fixed, `RN_FIX_PAUCAL_NOUN` |
+| R42 | "ауд.", "упр." before a number and "г.в." after a year stay unexpanded | "в ауд. 304" → "в ауд. триста четыре"; now "в аудитории…", "упр. 113" → "упражнение…", "2019 г.в." → "…года выпуска" | fixed, `RN_FIX_TECH_NUM` |
 
 ## pymorphy3 (`cmorphy3/`)
 
