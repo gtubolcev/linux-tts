@@ -1131,6 +1131,56 @@ static int utf8_eq_lower(const char *u, const uint32_t *s, size_t n)
 	return r;
 }
 
+/* a preposition or conjunction ends the noun phrase after the number: "за 2 млн евро с правом"
+ * must not take "правом" for the number's noun (oracle RUNorm) */
+static int phrase_stop(const uint32_t *s, size_t n)
+{
+	static const char32_t *const W[] = {U"с", U"со", U"в", U"во", U"на", U"к", U"ко", U"по", U"до",
+	                                    U"от", U"из", U"за", U"под", U"над", U"при", U"для", U"без",
+	                                    U"у", U"о", U"об", U"и", U"а", U"но", U"или", NULL};
+	rn_str l = {0};
+	int r = 0;
+	if (rn_py_lower(s, n, &l) == 0)
+		for (int i = 0; W[i] && !r; i++)
+			r = eq(l.s, l.n, W[i]);
+	rn_str_free(&l);
+	return r;
+}
+
+/* "с 5% кислоты", "с 200 г сметаны", "с 6 ГБ": a percent sign or a unit right after the number
+ * after "с" means the instrumental, unless "до/по" follows soon ("с 5 г до 7 г") */
+static int with_unit_instr(X *x)
+{
+	static const char32_t *const U_[] = {
+		U"%", U"г", U"кг", U"мг", U"л", U"мл", U"см", U"мм", U"м", U"км", U"т", U"гб", U"мб", U"кб",
+		U"тб", U"мин", U"сек", U"шт", U"сот", U"га", U"квт", U"вт", U"мвт", U"°c", U"°", NULL};
+	size_t n;
+	const uint32_t *s = raw(x, 1, &n);
+	rn_str l = {0};
+	int unit = 0;
+	if (n && n <= 4 && rn_py_lower(s, n, &l) == 0)
+		for (int i = 0; U_[i] && !unit; i++)
+			unit = eq(l.s, l.n, U_[i]);
+	rn_str_free(&l);
+	if (!unit)
+		return 0;
+	long lim = x->vlen - x->idx < 6 ? x->vlen - x->idx : 6;
+	for (long o = 2; o < lim; o++) {
+		s = raw(x, o, &n);
+		rn_str t = {0};
+		int stop = 0;
+		if (rn_py_lower(s, n, &t) == 0)
+			stop = eq(t.s, t.n, U"до") || eq(t.s, t.n, U"по") || eq(t.s, t.n, U"и") ||
+			       eq(t.s, t.n, U"—") || eq(t.s, t.n, U"–") || eq(t.s, t.n, U"-");
+		rn_str_free(&t);
+		if (stop)
+			return 0;
+		if (has_any(s, n, U".!?;:,"))
+			break;
+	}
+	return 1;
+}
+
 static int r_preposition_before_number(X *x)
 {
 	const rn_kv *pm = prep_before(x->c, x->idx);
@@ -1144,6 +1194,8 @@ static int r_preposition_before_number(X *x)
 	if (!strcmp(wl, "за") || !strcmp(wl, "под")) {
 		for (long o = 1; o < lim5; o++) {
 			s = raw(x, o, &n);
+			if ((rn_fixes & RN_FIX_DATE_PREP_CASE) && phrase_stop(s, n))
+				break;
 			const cmorphy3_form *rp = rn_mfirst(s, n);
 			if (rn_reliable(rp)) {
 				if (rn_case(rp->tag) == rn_g.ablt)
@@ -1153,6 +1205,8 @@ static int r_preposition_before_number(X *x)
 		}
 	}
 	if (!strcmp(wl, "с") || !strcmp(wl, "со")) {
+		if ((rn_fixes & RN_FIX_DATE_PREP_CASE) && with_unit_instr(x))
+			return rn_g.ablt;
 		for (long o = 1; o < lim5; o++) {
 			s = raw(x, o, &n);
 			rn_str *l = &x->c->tmp;

@@ -1,3 +1,4 @@
+#include "rn-units.h"
 /* Our own first pass for technical text (QUIRKS.md R27–R30), before the URL stage:
  *
  * R27 RN_FIX_TECH_NUM: a number after a Latin name or after "версия"/"ядро" is a name or
@@ -250,6 +251,63 @@ static int put_version(rn_str *out, const uint32_t *s, size_t c, size_t e)
 	return 0;
 }
 
+/* R37: "142 г/л", "28 нг/мл", "7,8 л/100 км": a ratio of units that the unit table lacks is read
+ * "<unit> на <denominator>" (time units "в <unit>"). The denominators are in the accusative. */
+static const struct {
+	const char32_t *k, *w;
+} DEN[] = {
+	{U"л", U" на литр"},          {U"мл", U" на миллилитр"},        {U"дл", U" на децилитр"},
+	{U"кг", U" на килограмм"},    {U"г", U" на грамм"},             {U"мг", U" на миллиграмм"},
+	{U"м", U" на метр"},          {U"см", U" на сантиметр"},        {U"мм", U" на миллиметр"},
+	{U"км", U" на километр"},     {U"м²", U" на квадратный метр"},  {U"м2", U" на квадратный метр"},
+	{U"м³", U" на кубический метр"}, {U"м3", U" на кубический метр"}, {U"см³", U" на кубический сантиметр"},
+	{U"га", U" на гектар"},       {U"с", U" в секунду"},            {U"сек", U" в секунду"},
+	{U"мин", U" в минуту"},       {U"ч", U" в час"},                {U"сут", U" в сутки"},
+	{U"мес", U" в месяц"},        {U"год", U" в год"},              {U"дн", U" в день"},
+};
+
+/* i at the "/": the end of the ratio when it is one and the denominator text is in *den */
+static size_t unit_ratio(const uint32_t *s, size_t n, size_t i, const char32_t **den, size_t *astart)
+{
+	size_t a = i;
+	while (a && (word_char(s[a - 1]) || s[a - 1] == 0xB2 || s[a - 1] == 0xB3) && i - a < 7)
+		a--;
+	if (a == i || (a && word_char(s[a - 1])))
+		return 0;
+	size_t p = a;
+	if (p && s[p - 1] == ' ')
+		p--;
+	if (!p || !rn_is_ascii_digit(s[p - 1]))
+		return 0;
+	/* "100 км": the per-100 form */
+	size_t b = i + 1;
+	if (b + 6 < n && s[b] == '1' && s[b + 1] == '0' && s[b + 2] == '0' && s[b + 3] == ' ' &&
+	    s[b + 4] == 0x43A && s[b + 5] == 0x43C && (b + 6 == n || !word_char(s[b + 6]))) {
+		*den = U" на сто километров";
+		*astart = a;
+		return b + 6;
+	}
+	while (b < n && (word_char(s[b]) || s[b] == 0xB2 || s[b] == 0xB3) && b - i <= 4)
+		b++;
+	if (b == i + 1 || (b < n && (word_char(s[b]) || s[b] == '/')))
+		return 0;
+	for (size_t k = 0; k < sizeof DEN / sizeof *DEN; k++) {
+		size_t l = 0;
+		while (DEN[k].k[l] && i + 1 + l < b && s[i + 1 + l] == (uint32_t)DEN[k].k[l])
+			l++;
+		if (!DEN[k].k[l] && i + 1 + l == b) {
+			/* the pair is a unit of its own ("км/ч", "м/с"): the unit stage reads it */
+			const rn_unit *u = rn_unit_resolve(s + a, b - a);
+			if (u)
+				return 0;
+			*den = DEN[k].w;
+			*astart = a;
+			return b;
+		}
+	}
+	return 0;
+}
+
 int rn_run_tech(const rn_str *in, rn_str *out)
 {
 	const uint32_t *s = in->s;
@@ -258,14 +316,27 @@ int rn_run_tech(const rn_str *in, rn_str *out)
 	for (size_t k = 0; k < n && !cyr; k++)
 		cyr = is_cyr(s[k]);
 	while (i < n) {
-		/* R36: "$2 млн" → "2 млн $": the sign goes after the magnitude word, so the
-		 * currency agrees with it ("два миллиона долларов") */
-		if ((rn_fixes & RN_FIX_PAUCAL_NOUN) && cyr && (s[i] == '$' || s[i] == 0x20AC || s[i] == 0xA3) &&
-		    (!i || !word_char(s[i - 1]))) {
+		/* R36: "$2 млн" → "2 млн $", "$105 000" → "105 000 $", "₽890 млрд" → "890 млрд ₽": the
+		 * sign goes after the number and its magnitude word, so the currency agrees with
+		 * them ("два миллиона долларов", "сто пять тысяч долларов") */
+		if ((rn_fixes & RN_FIX_PAUCAL_NOUN) && cyr &&
+		    (s[i] == '$' || s[i] == 0x20AC || s[i] == 0xA3 || s[i] == 0x20BD) &&
+		    (!i || !word_char(s[i - 1])) && i + 1 < n && rn_is_ascii_digit(s[i + 1])) {
 			size_t d = i + 1, e;
 			while (d < n && rn_is_ascii_digit(s[d]))
 				d++;
-			if (d > i + 1 && d + 1 < n && s[d] == ' ') {
+			/* groups of three after a space or a no-break space: "105 000" */
+			while (d + 3 < n + 0 && (s[d] == ' ' || s[d] == 0xA0 || s[d] == 0x202F) &&
+			       rn_is_ascii_digit(s[d + 1]) && rn_is_ascii_digit(s[d + 2]) &&
+			       rn_is_ascii_digit(s[d + 3]) && (d + 4 >= n || !rn_is_ascii_digit(s[d + 4])))
+				d += 4;
+			if (d + 1 < n && (s[d] == ',' || s[d] == '.') && rn_is_ascii_digit(s[d + 1])) {
+				d++;
+				while (d < n && rn_is_ascii_digit(s[d]))
+					d++;
+			}
+			size_t w = d;
+			if (d + 1 < n && s[d] == ' ') {
 				e = d + 1;
 				static const char32_t *const MAG[] = {U"тыс", U"млн", U"млрд", U"трлн"};
 				size_t m = 0, k;
@@ -275,15 +346,16 @@ int rn_run_tech(const rn_str *in, rn_str *out)
 					if (!MAG[m][k] && (e + k == n || !word_char(s[e + k])))
 						break;
 				}
-				if (m < 4) {
-					size_t w = e + k;
-					if (rn_str_put(out, s + done, i - done) < 0 ||
-					    rn_str_put(out, s + i + 1, w - i - 1) < 0 || rn_str_putc(out, ' ') < 0 ||
-					    rn_str_putc(out, s[i]) < 0)
-						return -1;
-					done = i = w;
-					continue;
-				}
+				if (m < 4)
+					w = e + k;
+			}
+			if (w + 0 < n + 1 && (w == n || !word_char(s[w])) && w > i + 1) {
+				if (rn_str_put(out, s + done, i - done) < 0 ||
+				    rn_str_put(out, s + i + 1, w - i - 1) < 0 || rn_str_putc(out, ' ') < 0 ||
+				    rn_str_putc(out, s[i]) < 0)
+					return -1;
+				done = i = w;
+				continue;
 			}
 		}
 		if (!word_char(s[i]) && s[i] != '/') {
@@ -292,6 +364,14 @@ int rn_run_tech(const rn_str *in, rn_str *out)
 		}
 		/* R29: "10 / 2" */
 		if (s[i] == '/') {
+			const char32_t *den;
+			size_t as, be;
+			if ((rn_fixes & RN_FIX_TECH_NUM) && cyr && (be = unit_ratio(s, n, i, &den, &as)) != 0) {
+				if (rn_str_put(out, s + done, i - done) < 0 || rn_puts(out, den) < 0)
+					return -1;
+				done = i = be;
+				continue;
+			}
 			if ((rn_fixes & RN_FIX_DIV_SLASH) && i >= 2 && i + 2 < n && s[i - 1] == ' ' &&
 			    s[i + 1] == ' ' && rn_is_ascii_digit(s[i - 2]) && rn_is_ascii_digit(s[i + 2])) {
 				if (rn_str_put(out, s + done, i - done) < 0 ||

@@ -598,17 +598,71 @@ static int r_abbreviated(const rn_match *m, rn_str *o, void *ctx)
 	return 0;
 }
 
+/* "до 19.12", "с 10.08 на 17.08": a two-digit month after a date preposition is a date, not a
+ * decimal fraction (R10, oracle RUNorm); returns the case, -1 when it is no date */
+static int dm_prep_case(const rn_match *m, const rn_re *p)
+{
+	size_t mn;
+	(void)grp(m, p, "month", &mn);
+	if (mn != 2)
+		return -1;
+	size_t b = m->start[0], a;
+	while (b && rn_py_isspace(m->s[b - 1]))
+		b--;
+	a = b;
+	while (a && rn_py_isalpha(m->s[a - 1]))
+		a--;
+	if (a == b || b - a > 6 || (a && (rn_py_isalnum(m->s[a - 1]) || m->s[a - 1] == '_')))
+		return -1;
+	rn_str t = {0};
+	lower(m->s + a, b - a, &t);
+	int c = eq(t.s, t.n, U"до") || eq(t.s, t.n, U"от") || eq(t.s, t.n, U"с") ||
+	                eq(t.s, t.n, U"со") || eq(t.s, t.n, U"после")
+	            ? N2W_GENT
+	        : eq(t.s, t.n, U"на") || eq(t.s, t.n, U"по") || eq(t.s, t.n, U"за") ? N2W_ACCS
+	        : eq(t.s, t.n, U"к") || eq(t.s, t.n, U"ко")                         ? N2W_DATV
+	        : eq(t.s, t.n, U"перед")                                            ? N2W_ABLT
+	                                                                            : -1;
+	rn_str_free(&t);
+	if (c < 0)
+		return -1;
+	/* what follows must not be a unit or a percent: "до 3.05 кг" */
+	size_t e = m->end[0];
+	while (e < m->n && rn_py_isspace(m->s[e]))
+		e++;
+	if (e < m->n && (m->s[e] == '%' || rn_py_isalpha(m->s[e]))) {
+		size_t f = e;
+		while (f < m->n && rn_py_isalpha(m->s[f]))
+			f++;
+		rn_str w = {0};
+		lower(m->s + e, f - e, &w);
+		int ok = eq(w.s, w.n, U"в") || eq(w.s, w.n, U"на") || eq(w.s, w.n, U"из") ||
+		         eq(w.s, w.n, U"по") || eq(w.s, w.n, U"до") || eq(w.s, w.n, U"и") ||
+		         eq(w.s, w.n, U"с") || eq(w.s, w.n, U"к") || eq(w.s, w.n, U"включительно") ||
+		         eq(w.s, w.n, U"числа") || eq(w.s, w.n, U"не") || eq(w.s, w.n, U"будет") ||
+		         eq(w.s, w.n, U"или");
+		rn_str_free(&w);
+		if (!ok)
+			return -1;
+	}
+	return c;
+}
+
 static int r_day_month(const rn_match *m, rn_str *o, void *ctx)
 {
 	(void)ctx;
 	const rn_re *p = P(DAY_MONTH_DATE_PATTERN);
 	size_t st = m->start[0];
 	rn_match r;
-	if (!slice_search(P(DAY_MONTH_DATE_CONTEXT_PATTERN), m->s, left(st, 64), st) &&
-	    !slice_match(P(L469), m->s, m->end[0], right(m, 16), &r))
+	enum n2w_case dc = N2W_GENT;
+	int prep = (rn_fixes & RN_FIX_DATE_PREP_CASE) ? dm_prep_case(m, p) : -1;
+	if (prep >= 0)
+		dc = (enum n2w_case)prep;
+	else if (!slice_search(P(DAY_MONTH_DATE_CONTEXT_PATTERN), m->s, left(st, 64), st) &&
+	         !slice_match(P(L469), m->s, m->end[0], right(m, 16), &r))
 		return whole(m, o);
 	rn_str w = {0};
-	if (day_ordinal(&w, gint(m, p, "day"), N2W_GENT) < 0) {
+	if (day_ordinal(&w, gint(m, p, "day"), dc) < 0) {
 		rn_str_free(&w);
 		return whole(m, o);
 	}

@@ -1756,6 +1756,30 @@ fail:
 	return -1;
 }
 
+/* "по 50 г", "с 5 г до 7 г": a bare "г" after a number below 1000 is grams, not a year (oracle
+ * RUNorm); the match is left alone and the units pass reads it */
+static int grams_guard(const rn_match *m, rn_str *o, void *ctx)
+{
+	rn_repl_fn fn = (rn_repl_fn)ctx;
+	size_t a = m->start[0], b = m->end[0];
+	if ((rn_fixes & RN_FIX_DATE_PREP_CASE) && b - a >= 3 && m->s[b - 1] == 0x433 &&
+	    rn_is_space(m->s[b - 2])) {
+		int big = 0;
+		size_t run = 0;
+		for (size_t i = a; i < b; i++) {
+			if (rn_py_isdecimal(m->s[i]))
+				big |= ++run > 3;
+			else
+				run = 0;
+		}
+		if (!big) {
+			put(o, m->s + a, b - a);
+			return 0;
+		}
+	}
+	return fn(m, o, NULL);
+}
+
 int rn_run_years(const rn_str *in, rn_str *out)
 {
 	if (!has_decimal(in))
@@ -1785,7 +1809,7 @@ int rn_run_years(const rn_str *in, rn_str *out)
 	if (rn_fixes & RN_FIX_YEAR_GLUED && unglue(&cur) < 0)
 		err = 1;
 	for (size_t i = 0; i < sizeof SUBS / sizeof *SUBS && !err; i++)
-		if (rn_resub(rn_pat(SUBS[i].pat), &cur, SUBS[i].fn, NULL) < 0)
+		if (rn_resub(rn_pat(SUBS[i].pat), &cur, grams_guard, (void *)SUBS[i].fn) < 0)
 			err = 1;
 	if (!err && rn_fixes & RN_FIX_YEAR_BARE_AGREE && bare_agree(&cur) < 0)
 		err = 1;
