@@ -686,6 +686,22 @@ audiocpp_init (gchar **msg)
       ERR ("%s: %s", tmp, g_strerror (errno));
     g_free (tmp);
   }
+#ifdef AUDIOCPP_KOKORO
+  /* the Russian Kokoro is phonemized by libaudiocpp as well: same data
+   * directory (master rules read U+0301) and the same guard library; the
+   * library takes them from the environment */
+  if (cfg_kokoro_data != NULL && *cfg_kokoro_data != '\0')
+    {
+      gchar *d = g_build_filename (cfg_kokoro_data, "espeak-ng-data", NULL);
+      if (g_file_test (d, G_FILE_TEST_IS_DIR))
+        {
+          g_setenv ("AUDIOCPP_ESPEAK_DATA", d, TRUE);
+          if (espeak_guard_lib != NULL)
+            g_setenv ("AUDIOCPP_ESPEAK_LIBRARY", espeak_guard_lib, TRUE);
+        }
+      g_free (d);
+    }
+#endif
   if (audiocpp_registry_create (NULL, &registry) != AUDIOCPP_OK)
     {
       *msg = g_strdup_printf ("audio.cpp: %s", audiocpp_last_error ());
@@ -783,21 +799,9 @@ audiocpp_load (gpointer model, GError **error)
       if (!g_file_test (shared_data, G_FILE_TEST_IS_DIR))
         g_clear_pointer (&shared_data, g_free);
     }
-  /* the Russian Kokoro is phonemized by libaudiocpp as well: same data
-   * directory (master rules read U+0301) and the same guard library; the
-   * library takes them from the environment */
-  if (strcmp (m->family, "kokoro_tts") == 0 && !m->kokoro
-      && cfg_kokoro_data != NULL && *cfg_kokoro_data != '\0')
-    {
-      gchar *d = g_build_filename (cfg_kokoro_data, "espeak-ng-data", NULL);
-      if (g_file_test (d, G_FILE_TEST_IS_DIR))
-        {
-          g_setenv ("AUDIOCPP_ESPEAK_DATA", d, TRUE);
-          if (espeak_guard_lib != NULL)
-            g_setenv ("AUDIOCPP_ESPEAK_LIBRARY", espeak_guard_lib, TRUE);
-        }
-      g_free (d);
-    }
+  /* (the Russian Kokoro takes its espeak data and guard library from the
+   * environment, set once in audiocpp_init: setenv is not safe while the
+   * worker thread reads the environment) */
   if (shared_data != NULL)
     {
       if (so == NULL)
@@ -1177,7 +1181,8 @@ synthesize (Model *m, TtsVoice *tv, const gchar *text, double speed, gboolean re
         {
           if (first == 0)
             first = g_get_monotonic_time ();
-          if (!send (m, (float *) held->data, held->len, held_rate, really))
+          if (!send (m, (float *) held->data, held->len, held_rate, really)
+              && !(really && tts_stopped ()))
             ok = FALSE;
         }
       g_array_free (held, TRUE);
