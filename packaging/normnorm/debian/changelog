@@ -1,3 +1,10 @@
+speech-dispatcher-text-normalizer-normnorm (0.2.1-1) noble; urgency=medium
+
+  * NormNorm 0.2.1 (6cb2b9b): hyphenated compounds missing from the
+    dictionary are read part by part; "нечто" keeps [чт], "чтоб" is [шт].
+
+ -- Grigory Tuboltsev <gtubolcev@gmail.com>  Mon, 21 Dec 2026 12:00:00 +0100
+
 speech-dispatcher-text-normalizer-normnorm (0.2.0-1) noble; urgency=medium
 
   * Initial package: NormNorm 0.2.0 (401b1bc) with a line filter for the

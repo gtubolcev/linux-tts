@@ -5,7 +5,7 @@
 # NormNorm has no crates.io dependencies, so nothing is vendored.
 # NO_UPLOAD=1: unsigned, no upload. SIGN_KEY, PPA as in upload-ubuntu-ppa.sh.
 set -euo pipefail
-VER=0.2.0
+VER=0.2.1
 REPO=${REPO:-https://github.com/usunrise88/NormNorm}
 . /etc/os-release
 DIST=${1:-$VERSION_CODENAME}
