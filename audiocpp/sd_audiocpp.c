@@ -157,6 +157,7 @@ static gchar *cfg_models_dir = NULL;
 static gchar *cfg_backend = NULL;
 static int cfg_device = 0;
 static int cfg_threads = 0;
+static double cfg_prebuffer = 0.7;         /* seconds of streamed audio held back at the start */
 #if defined AUDIOCPP_KOKORO || defined AUDIOCPP_TERATTS
 static gchar *cfg_dictionary = NULL;       /* the stress dictionaries */
 #endif
@@ -202,6 +203,8 @@ audiocpp_config (const gchar *key, const gchar *value)
     cfg_device = MAX (atoi (value), 0);
   else if (g_ascii_strcasecmp (key, "AudiocppThreads") == 0)
     cfg_threads = atoi (value);
+  else if (g_ascii_strcasecmp (key, "AudiocppPrebuffer") == 0)
+    cfg_prebuffer = CLAMP (g_ascii_strtod (value, NULL), 0.0, 5.0);
 #ifdef AUDIOCPP_KOKORO
   else if (g_ascii_strcasecmp (key, "AudiocppKokoroData") == 0)
     g_free (cfg_kokoro_data), cfg_kokoro_data = g_strdup (value);
@@ -1068,6 +1071,7 @@ synthesize (Model *m, TtsVoice *tv, const gchar *text, double speed, gboolean re
   gboolean ok = TRUE;
   gint64 t0 = g_get_monotonic_time (), first = 0;
   audiocpp_status stream_st;
+  gboolean ok_send = TRUE;
 
   if (rq == NULL)
     {
@@ -1106,6 +1110,13 @@ synthesize (Model *m, TtsVoice *tv, const gchar *text, double speed, gboolean re
       ok = FALSE;
       goto done;
     }
+  /* a streaming model delivers small pieces about as fast as they play;
+   * the sound server starts with the first one and any delay is an
+   * underrun (crackle all through the phrase, user 2026-12-21, CPU and GPU).
+   * The first cfg_prebuffer seconds are collected and sent together. */
+  GArray *held = g_array_new (FALSE, FALSE, sizeof (float));
+  int held_rate = 0;
+
   for (;;)
     {
       audiocpp_event *ev = NULL;
@@ -1125,19 +1136,49 @@ synthesize (Model *m, TtsVoice *tv, const gchar *text, double speed, gboolean re
         break;
       if (result_audio (audiocpp_event_as_result (ev), &s, &n, &rate))
         {
-          if (first == 0)
-            first = g_get_monotonic_time ();
           total += n;
-          if (!send (m, s, n, rate, really))
+          if (held != NULL)
             {
-              audiocpp_event_free (ev);
-              break;
+              g_array_append_vals (held, s, n);
+              held_rate = rate;
+              if (held->len >= cfg_prebuffer * rate)
+                {
+                  if (first == 0)
+                    first = g_get_monotonic_time ();
+                  ok_send = send (m, (float *) held->data, held->len, rate, really);
+                  g_array_free (held, TRUE);
+                  held = NULL;
+                  if (!ok_send)
+                    {
+                      audiocpp_event_free (ev);
+                      break;
+                    }
+                }
+            }
+          else
+            {
+              if (!send (m, s, n, rate, really))
+                {
+                  audiocpp_event_free (ev);
+                  break;
+                }
             }
         }
       final = audiocpp_event_is_final (ev);
       audiocpp_event_free (ev);
       if (final)
         break;
+    }
+  /* a message shorter than the held-back time */
+  if (held != NULL)
+    {
+      if (held->len > 0 && !(really && tts_stopped ()))
+        {
+          if (first == 0)
+            first = g_get_monotonic_time ();
+          send (m, (float *) held->data, held->len, held_rate, really);
+        }
+      g_array_free (held, TRUE);
     }
   if (ok && total > 0 && !(really && tts_stopped ()))
     {
