@@ -1926,23 +1926,14 @@ stop_all (int how)
         finish_locked (current);
       pthread_mutex_unlock (&module_stdout_mutex);
     }
-  if (how == STOP)
+  for (GList *l = queue.head; l != NULL; l = l->next)
     {
-      /* a queued message the server was never told began would get 701 and
-       * 703 later, when the worker pops it, and the server could credit the
-       * 703 to a newer message: drop it silently */
-      Msg *m;
-
-      while ((m = g_queue_pop_head (&queue)) != NULL)
-        msg_free (m);
-      g_cond_broadcast (&q_cond);
-    }
-  else
-    for (GList *l = queue.head; l != NULL; l = l->next)
-      {
-        Msg *m = l->data;
+      Msg *m = l->data;
+      if (how == STOP)
+        g_atomic_int_set (&m->state, STOP);
+      else
         g_atomic_int_compare_and_exchange (&m->state, RUN, how);
-      }
+    }
   g_mutex_unlock (&q_lock);
 }
 
