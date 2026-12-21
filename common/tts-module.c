@@ -668,6 +668,8 @@ needs_load_locked (gpointer m)
 /* ------------------------------------------------------------ test loads */
 
 #define PROBE_TIMEOUT 300
+/* seconds a failed test load is remembered while the model files stay the same */
+#define PROBE_FAIL_MEMORY 3600
 
 
 /* the child: init and load, then _exit (no destructors: an engine that
@@ -852,6 +854,7 @@ probe_cache_put (const gchar *path, const gchar *stamp, const gchar *result)
   g_key_file_load_from_file (kf, file, G_KEY_FILE_KEEP_COMMENTS, NULL);
   g_key_file_set_string (kf, path, "stamp", stamp);
   g_key_file_set_string (kf, path, "result", result);
+  g_key_file_set_int64 (kf, path, "time", g_get_real_time () / G_TIME_SPAN_SECOND);
   if (g_mkdir_with_parents (dir, 0700) == 0)
     g_key_file_save_to_file (kf, file, NULL);
   g_key_file_free (kf);
@@ -882,6 +885,7 @@ probe_model (gpointer m, GError **error)
   int timeout = cfg_probe_timeout >= 0 ? cfg_probe_timeout : PROBE_TIMEOUT;
   const gchar *path, *voice = NULL;
   gchar *stamp, *file, *cached = NULL, *cached_stamp = NULL, *result = NULL;
+  gint64 cached_time = 0;
   gchar **envp, *argv[3];
   GKeyFile *kf;
   GPid pid;
@@ -900,15 +904,20 @@ probe_model (gpointer m, GError **error)
     {
       cached_stamp = g_key_file_get_string (kf, path, "stamp", NULL);
       cached = g_key_file_get_string (kf, path, "result", NULL);
+      cached_time = g_key_file_get_int64 (kf, path, "time", NULL);
     }
   g_key_file_free (kf);
   g_free (file);
-  if (cached != NULL && g_strcmp0 (cached_stamp, stamp) == 0)
+  /* a failure is remembered for an hour only: the cause is often passing
+   * (no memory, the GPU busy or lost at boot) and the files did not change */
+  if (cached != NULL && g_strcmp0 (cached_stamp, stamp) == 0
+      && (strcmp (cached, "ok") == 0
+          || g_get_real_time () / G_TIME_SPAN_SECOND - cached_time < PROBE_FAIL_MEMORY))
     {
       ok = strcmp (cached, "ok") == 0;
       if (!ok)
         g_set_error (error, G_FILE_ERROR, G_FILE_ERROR_FAILED, "%s (%s; remembered "
-                     "until its files change)", cached, path);
+                     "for an hour or until its files change)", cached, path);
       goto out;
     }
 
@@ -1539,7 +1548,7 @@ tts_audio_s16 (const gint16 *samples, gsize n, int sample_rate)
       double done = piece_model_speed > 0 ? piece_model_speed : tts_model_speed (&current->s);
       double factor = total_speed (current->s.rate) / done;
       gsize m;
-      if (factor > 1.01 && (scaled = speed_up (samples, n, sample_rate, factor, &m)) != NULL)
+      if ((factor > 1.01 || factor < 0.99) && (scaled = speed_up (samples, n, sample_rate, factor, &m)) != NULL)
         samples = scaled, n = m;
     }
 #endif
@@ -1576,7 +1585,8 @@ tts_audio_float (const float *f, gsize n, int sample_rate)
     return !tts_stopped ();
   s = g_new (gint16, n);
   for (gsize i = 0; i < n; i++)
-    s[i] = (gint16) (CLAMP (f[i], -1.0f, 1.0f) * 32767.0f);
+    /* NaN (a lost GPU, fp16) is silence, not a full-scale click */
+    s[i] = f[i] != f[i] ? 0 : (gint16) (CLAMP (f[i], -1.0f, 1.0f) * 32767.0f);
   ok = tts_audio_s16 (s, n, sample_rate);
   g_free (s);
   return ok;
@@ -1916,14 +1926,23 @@ stop_all (int how)
         finish_locked (current);
       pthread_mutex_unlock (&module_stdout_mutex);
     }
-  for (GList *l = queue.head; l != NULL; l = l->next)
+  if (how == STOP)
     {
-      Msg *m = l->data;
-      if (how == STOP)
-        g_atomic_int_set (&m->state, STOP);
-      else
-        g_atomic_int_compare_and_exchange (&m->state, RUN, how);
+      /* a queued message the server was never told began would get 701 and
+       * 703 later, when the worker pops it, and the server could credit the
+       * 703 to a newer message: drop it silently */
+      Msg *m;
+
+      while ((m = g_queue_pop_head (&queue)) != NULL)
+        msg_free (m);
+      g_cond_broadcast (&q_cond);
     }
+  else
+    for (GList *l = queue.head; l != NULL; l = l->next)
+      {
+        Msg *m = l->data;
+        g_atomic_int_compare_and_exchange (&m->state, RUN, how);
+      }
   g_mutex_unlock (&q_lock);
 }
 
@@ -2331,6 +2350,7 @@ exit_now (gboolean reply)
   TTS_DBG ("quitting while the engine is busy");
   if (probe_pid > 0)
     kill (probe_pid, SIGKILL);
+  write_state ("idle\n");
   if (reply)
     module_send ("210 OK QUIT\n");
   fflush (stdout);
@@ -2383,6 +2403,7 @@ close_module (gboolean reply)
   stress = NULL;
   tts_copy_free (copy);
   copy = NULL;
+  write_state ("idle\n");
 }
 
 int
@@ -2396,6 +2417,8 @@ module_close (void)
 int
 module_loop (void)
 {
+  gint64 last_check = g_get_monotonic_time ();
+
   preload ();
 
   for (;;)
@@ -2403,12 +2426,17 @@ module_loop (void)
       struct pollfd fd = { STDIN_FILENO, POLLIN, 0 };
       /* wakes up to see the configuration change: three stat() calls */
       int ret = poll (&fd, 1, CONFIG_CHECK_MS);
+      gint64 now = g_get_monotonic_time ();
 
-      if (ret == 0)
+      /* also when the server keeps sending commands: a screen reader can
+       * do that for as long as it likes, and the dialog's request waits */
+      if (ret == 0 || now - last_check >= CONFIG_CHECK_MS * 1000)
         {
+          last_check = now;
           config_check ();
           load_request_check ();
-          continue;
+          if (ret == 0)
+            continue;
         }
 
       if (ret < 0)
