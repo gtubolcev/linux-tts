@@ -223,7 +223,7 @@ static void cmd_speak(int fd, SPDMessageType msgtype)
 		if (new_allocated > text_allocated) {
 			new_text = realloc(text, new_allocated);
 			if (!new_text) {
-				free(line);
+				free(line - offset);
 				free(text);
 				bad_internal();
 				return;
