@@ -41,7 +41,8 @@ upstream version (+ds) sorts above every Ubuntu revision of the same upstream re
 apt keeps ours until we rebuild on the newer one. `scripts/check-distro-versions.py` compares
 both with Ubuntu's archive (also -proposed) per series and says when to rebuild; run it
 daily (`packaging/systemd/` has a `systemd --user` timer). The lasting fix is upstream:
-reload-leaks is in speechd master (an SRU request is enough), RHVoiceVoice is not
+reload-leaks and reload-race are merged in speechd master (PRs 1144, 1145, 1146, 1151) but in no
+release yet (last: 0.12.1); drop the patches when a release has them, RHVoiceVoice is not
 upstream yet.
 
 ## onnxruntime 1.32 is frozen
