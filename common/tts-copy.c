@@ -31,6 +31,7 @@ struct TtsCopy
   gint rate, channels;
   guint64 data_bytes;
   gboolean failed;      /* this message: logged once, no more tries */
+  gboolean text_saved;  /* the text of this message is in an outputN.txt */
 };
 
 void
@@ -101,11 +102,14 @@ scan_next (const gchar *dir)
     return 1;
   while ((name = g_dir_read_name (d)) != NULL)
     {
-      const gchar *num = name + strlen ("output");
+      const gchar *num;
       gchar *end;
       guint64 n;
 
-      if (!g_str_has_prefix (name, "output") || !g_ascii_isdigit (*num))
+      if (!g_str_has_prefix (name, "output"))
+        continue;
+      num = name + strlen ("output");
+      if (!g_ascii_isdigit (*num))
         continue;
       n = g_ascii_strtoull (num, &end, 10);
       if ((g_strcmp0 (end, ".wav") == 0 || g_strcmp0 (end, ".txt") == 0) && n > max
@@ -174,6 +178,8 @@ write_text (TtsCopy *t)
       g_printerr ("tts-copy: %s\n", error->message);
       g_error_free (error);
     }
+  else
+    t->text_saved = TRUE;
   g_free (path);
   g_free (name);
 }
@@ -304,8 +310,35 @@ tts_copy_end (TtsCopy *t)
   if (t == NULL)
     return;
   close_wav (t);
+  /* no audio came (the engine failed, or STOP before the first piece): the
+   * text is what one wants to look at then */
+  if (t->text->len > 0 && !t->text_saved && !t->failed && g_mkdir_with_parents (t->dir, 0700) == 0)
+    {
+      if (t->next == 0)
+        t->next = scan_next (t->dir);
+      for (guint tries = 0; tries < 1000 && t->next < G_MAXUINT; tries++, t->next++)
+        {
+          gchar *name = g_strdup_printf ("output%u.txt", t->next);
+          gchar *path = g_build_filename (t->dir, name, NULL);
+          int fd = g_open (path, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0600);
+
+          g_free (name);
+          g_free (path);
+          if (fd < 0)
+            {
+              if (errno == EEXIST)
+                continue;
+              break;
+            }
+          close (fd);
+          t->number = t->next++;
+          write_text (t);
+          break;
+        }
+    }
   g_string_truncate (t->text, 0);
   t->failed = FALSE;
+  t->text_saved = FALSE;
 }
 
 void
