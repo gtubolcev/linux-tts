@@ -26,6 +26,7 @@
  *     choice): rn_run_noscheme, right after the URL stage (which needs the scheme to find
  *     the address), drops its reading: "https://github.com/x" → "гитхаб точка ком слэш икс".
  */
+#include <stdio.h>
 #include <string.h>
 
 #include "rn-num.h"
@@ -308,6 +309,64 @@ static size_t unit_ratio(const uint32_t *s, size_t n, size_t i, const char32_t *
 	return 0;
 }
 
+
+/* R43: a Russian phone number written "8 (800) 555-35-35", "8-913-123-45-67", "7 495 123 45 67"
+ * (no "+", so the international stage skips it). Returns the end or 0. Needs three separators or
+ * brackets, so a plain run of digits stays a number. */
+static size_t phone_ru(const uint32_t *s, size_t n, size_t i)
+{
+	size_t p = i + 1, seps = 0;
+	int d;
+	if (s[i] != '8' && s[i] != '7')
+		return 0;
+	if (i && (word_char(s[i - 1]) || s[i - 1] == '+' || s[i - 1] == '-' || s[i - 1] == '('))
+		return 0;
+	static const int G[4] = {3, 3, 2, 2};
+	for (int g = 0; g < 4; g++) {
+		if (p < n && (s[p] == ' ' || s[p] == '-' || s[p] == '(')) {
+			seps++;
+			p++;
+			if (p < n && s[p] == '(' && s[p - 1] != '(') {
+				p++;
+			}
+		}
+		for (d = 0; d < G[g]; d++, p++)
+			if (p >= n || !rn_is_ascii_digit(s[p]))
+				return 0;
+		if (g == 0 && p < n && s[p] == ')') {
+			seps++;
+			p++;
+		}
+	}
+	if (seps < 3 || (p < n && (word_char(s[p]) || (s[p] == '-' && p + 1 < n && rn_is_ascii_digit(s[p + 1])))))
+		return 0;
+	return p;
+}
+
+/* the digit groups of phone_ru as words, "восемь, восемьсот, пятьсот пятьдесят пять, ..." */
+static int put_phone_ru(rn_str *out, const uint32_t *s, size_t a, size_t b)
+{
+	uint32_t grp[16];
+	size_t k = 0, g = 0;
+	if (rn_puts(out, s[a] == '8' ? RN_U("восемь") : RN_U("семь")) < 0)
+		return -1;
+	for (size_t i = a + 1; i <= b; i++) {
+		if (i < b && rn_is_ascii_digit(s[i])) {
+			if (k < 16)
+				grp[k++] = s[i];
+			continue;
+		}
+		if (k) {
+			/* the groups are 3, 3, 2, 2 digits; a group ends at a separator or when full */
+			if (rn_puts(out, RN_U(", ")) < 0 || put_part(out, grp, k) < 0)
+				return -1;
+			k = 0;
+			g++;
+		}
+	}
+	return 0;
+}
+
 int rn_run_tech(const rn_str *in, rn_str *out)
 {
 	const uint32_t *s = in->s;
@@ -356,6 +415,36 @@ int rn_run_tech(const rn_str *in, rn_str *out)
 					return -1;
 				done = i = w;
 				continue;
+			}
+		}
+		/* R43: Russian phone numbers without "+"; R44: season "2024/25" → "2024–2025" */
+		if ((rn_fixes & RN_FIX_TECH_NUM) && cyr && rn_is_ascii_digit(s[i]) && (!i || !word_char(s[i - 1]))) {
+			size_t pe = phone_ru(s, n, i);
+			if (pe) {
+				if (rn_str_put(out, s + done, i - done) < 0 || put_phone_ru(out, s, i, pe) < 0)
+					return -1;
+				done = i = pe;
+				continue;
+			}
+			if (i + 7 <= n && (s[i] == '1' || s[i] == '2') && rn_is_ascii_digit(s[i + 1]) &&
+			    rn_is_ascii_digit(s[i + 2]) && rn_is_ascii_digit(s[i + 3]) && s[i + 4] == '/' &&
+			    rn_is_ascii_digit(s[i + 5]) && rn_is_ascii_digit(s[i + 6]) &&
+			    (i + 7 == n || !(word_char(s[i + 7]) || s[i + 7] == '/' || s[i + 7] == '.')) &&
+			    (!i || !rn_is_ascii_digit(s[i - 1]))) {
+				int y = (int)(s[i] - '0') * 1000 + (int)(s[i + 1] - '0') * 100 + (int)(s[i + 2] - '0') * 10 +
+				        (int)(s[i + 3] - '0');
+				int y2 = (int)(s[i + 5] - '0') * 10 + (int)(s[i + 6] - '0');
+				if (y >= 1900 && y2 == (y + 1) % 100) {
+					char yy[8];
+					snprintf(yy, sizeof yy, "%d", y + 1);
+					if (rn_str_put(out, s + done, i + 4 - done) < 0 || rn_str_putc(out, 0x2013) < 0)
+						return -1;
+					for (int q = 0; yy[q]; q++)
+						if (rn_str_putc(out, (uint32_t)yy[q]) < 0)
+							return -1;
+					done = i += 7;
+					continue;
+				}
 			}
 		}
 		/* R42: "ауд. 304", "упр. 113", "2019 г.в." (words the abbreviation table lacks) */
