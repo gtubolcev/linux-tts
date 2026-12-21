@@ -1141,7 +1141,7 @@ synthesize (Model *m, TtsVoice *tv, const gchar *text, double speed, gboolean re
             {
               g_array_append_vals (held, s, n);
               held_rate = rate;
-              if (held->len >= cfg_prebuffer * rate)
+              if (held->len > 0 && held->len >= cfg_prebuffer * rate)
                 {
                   if (first == 0)
                     first = g_get_monotonic_time ();
@@ -1172,11 +1172,13 @@ synthesize (Model *m, TtsVoice *tv, const gchar *text, double speed, gboolean re
   /* a message shorter than the held-back time */
   if (held != NULL)
     {
-      if (held->len > 0 && !(really && tts_stopped ()))
+      /* not after a failed stream: a cut-off fragment would play before the error */
+      if (ok && held->len > 0 && !(really && tts_stopped ()))
         {
           if (first == 0)
             first = g_get_monotonic_time ();
-          send (m, (float *) held->data, held->len, held_rate, really);
+          if (!send (m, (float *) held->data, held->len, held_rate, really))
+            ok = FALSE;
         }
       g_array_free (held, TRUE);
     }
