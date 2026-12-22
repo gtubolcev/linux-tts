@@ -13,14 +13,14 @@ Settings: [xfce4-speech-settings](https://github.com/gtubolcev/xfce4-speech-sett
 | Module | Engine | Languages |
 |---|---|---|
 | `audiocpp/` — `sd_audiocpp` | [audio.cpp](https://github.com/0xShug0/audio.cpp) (ggml; CPU or Vulkan): Piper, Pocket TTS (en, fr, de, it, es, pt; ru as Shtorm), Supertonic 3, Kokoro (ru), TeraTTS, tiny-voca-ru (ru) | many |
-| `sherpa/` — `sd_sherpa-onnx` | [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) (ONNX Runtime): Piper, Supertonic 3, Pocket TTS, MMS | 40+ |
-| `kokoro/` — `sd_kokoro` | Russian [Kokoro](https://huggingface.co/zaakirio/kokoro-ru), ONNX, with a C port of its G2P | ru |
-| `teratts/` — `sd_teratts` | [TeraTTS](https://huggingface.co/TeraTTS) (OpenRAIL-M), ONNX | ru, en |
-| `vosk/` — `sd_vosk` | [Vosk TTS](https://github.com/alphacep/vosk-tts), a C port (not shown in the settings menus) | ru |
+| `sherpa/` — `sd_sherpa-onnx` (legacy, ONNX) | [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) (ONNX Runtime): Piper, Supertonic 3, Pocket TTS, MMS | 40+ |
+| `kokoro/` — `sd_kokoro` (legacy, ONNX) | Russian [Kokoro](https://huggingface.co/zaakirio/kokoro-ru), ONNX, with a C port of its G2P | ru |
+| `teratts/` — `sd_teratts` (legacy, ONNX) | [TeraTTS](https://huggingface.co/TeraTTS) (OpenRAIL-M), ONNX | ru, en |
+| `vosk/` — `sd_vosk` (legacy, ONNX) | [Vosk TTS](https://github.com/alphacep/vosk-tts), a C port (not shown in the settings menus) | ru |
 | `silero/` — `sd_silero` | [Silero](https://github.com/snakers4/silero-models) v5_6_ru; the model is CC BY-NC-SA and is installed by the user, not packaged | ru |
 
-`sd_audiocpp` is the main module; the ONNX modules stay as a fallback for machines
-without a usable ggml back end. The PPA also carries RHVoice and espeak-ng
+`sd_audiocpp` is the main module. The ONNX modules are legacy: they stay as a fallback for
+machines without a usable ggml back end and get no new engines. The PPA also carries RHVoice and espeak-ng
 (`linux-tts-espeak`) with our fixes, and a speech-dispatcher with the reload fixes
 (they are merged upstream, in no release yet). `extra/` holds modules that are not
 packaged (`zonos3`).
