@@ -390,11 +390,16 @@ if get_option('audiocpp').require(audiocpp_ok,
     acpp_deps += [json_glib]
     acpp_cargs += ['-DAUDIOCPP_TERATTS']
   endif
+  # RUNPATH: libaudiocpp, then the private espeak-ng the module is linked with
+  acpp_runpath = acpp_rpath
+  if espeak.found()
+    acpp_runpath = ':'.join([acpp_rpath, espeak.get_variable(pkgconfig: 'libdir', default_value: '/usr/lib')])
+  endif
   executable('sd_audiocpp', acpp_src, module_src,
     include_directories: [speechd_inc, shim_inc, common_inc, include_directories('kokoro', 'teratts')],
     c_args: acpp_cargs,
     dependencies: module_deps + acpp_deps,
-    install_rpath: acpp_rpath,
+    install_rpath: acpp_runpath,
     install: true, install_dir: module_dir)
   install_data('audiocpp/audiocpp.conf', install_dir: conf_dir)
   # the same module on the graphics card: a link and its own settings
