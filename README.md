@@ -6,6 +6,9 @@ run locally, on the CPU or the graphics card; your text is never sent anywhere.
 The project plugs into [speech-dispatcher](https://github.com/brailcom/speechd), so Orca,
 Firefox, `spd-say` and other programs that speak through it can use it.
 
+At present the project is tested with Russian. More languages, and tests for them, will
+follow soon.
+
 The modules are built on a common frame. Each voice has a profile: which text stages it
 needs and in what form it takes stress marks. The stages are shared by all of them:
 
