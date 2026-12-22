@@ -1,0 +1,17 @@
+# Maintainer: Grigory Tuboltsev <gtubolcev@gmail.com>
+# Silero Stress v1.5 as GGUF, run by libaudiocpp-tts (TextStressHomographs silero).
+pkgname=silero-stress-model
+_ver=1.5
+pkgver=1.5
+pkgrel=1
+pkgdesc='Silero Stress model for Russian stress and yo (GGUF, linux-tts)'
+arch=(any)
+url='https://github.com/gtubolcev/linux-tts'
+license=(MIT)
+optdepends=('libaudiocpp-tts: runs the model')
+source=("silero-stress-model_$_ver.orig.tar.xz")
+sha256sums=(SKIP)
+
+package() {
+  install -Dm644 "$srcdir/silero-stress-model-$_ver/silero-stress.gguf"     "$pkgdir/usr/share/linux-tts/silero-stress/silero-stress.gguf"
+}

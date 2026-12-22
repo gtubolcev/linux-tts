@@ -1,0 +1,40 @@
+# Maintainer: Grigory Tuboltsev <gtubolcev@gmail.com>
+# zyphra-textnorm as a private C library for the modules (languages other than Russian);
+# crates are vendored in the orig tarball, the debian tarball brings the C smoke test.
+pkgname=libzyphra-textnorm-tts
+_ver=0.3.2
+pkgver=0.3.2
+pkgrel=1
+pkgdesc='zyphra-textnorm: text normalization for TTS in 43 languages (private library, linux-tts)'
+arch=(x86_64)
+url='https://github.com/Zyphra/zyphra-textnorm'
+license=(MIT)
+depends=(gcc-libs)
+makedepends=(rust)
+options=(!lto !debug)
+source=("zyphra-textnorm_$_ver.orig.tar.xz" "zyphra-textnorm_$_ver-1.debian.tar.xz")
+sha256sums=(SKIP SKIP)
+
+build() {
+  cd "$srcdir/zyphra-textnorm-$_ver"
+  export CARGO_HOME="$srcdir/cargo-home" CARGO_TARGET_DIR="$PWD/target"
+  mkdir -p "$CARGO_HOME"
+  # upstream's profile (fat LTO, one codegen unit) needs more than 10 GB of RAM for this crate
+  # (the build was OOM-killed); thin units keep it well below, at a small cost in speed
+  export CARGO_PROFILE_RELEASE_LTO=off CARGO_PROFILE_RELEASE_CODEGEN_UNITS=8
+  printf '[source.crates-io]\nreplace-with = "vendored"\n[source.vendored]\ndirectory = "%s/vendor"\n[net]\noffline = true\n' "$PWD" > "$CARGO_HOME/config.toml"
+  cargo rustc --release --frozen --lib --features capi --crate-type cdylib -- \
+    -C link-arg=-Wl,-soname,libzyphra_textnorm.so.0 -C link-arg=-Wl,-z,relro,-z,now
+}
+
+check() {
+  cd "$srcdir/zyphra-textnorm-$_ver"
+  ln -sf libzyphra_textnorm.so target/release/libzyphra_textnorm.so.0
+  cc -o target/ctest "$srcdir/debian/ctest.c" -Iinclude -Ltarget/release -lzyphra_textnorm
+  LD_LIBRARY_PATH=target/release target/ctest
+}
+
+package() {
+  cd "$srcdir/zyphra-textnorm-$_ver"
+  install -Dm644 target/release/libzyphra_textnorm.so "$pkgdir/usr/lib/linux-tts/libzyphra_textnorm.so.0"
+}

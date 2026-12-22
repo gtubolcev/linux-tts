@@ -1,0 +1,17 @@
+# Maintainer: Grigory Tuboltsev <gtubolcev@gmail.com>
+# Source tarball: packaging/ru-stress-dict/make-source.sh (the one of the PPA source package).
+pkgname=ru-stress-dict
+_ver=1.0+20261123
+pkgver=1.0.20261123
+pkgrel=1
+pkgdesc='Russian word stress and yo dictionary for speech synthesis (linux-tts)'
+arch=(any)
+url='https://github.com/gtubolcev/linux-tts'
+license=(CC-BY-SA-4.0)
+source=("ru-stress-dict_$_ver.orig.tar.xz")
+sha256sums=(SKIP)
+
+package() {
+  cd "$srcdir/ru-stress-dict-$_ver"
+  install -Dm644 ru-stress.tsv "$pkgdir/usr/share/linux-tts/ru-stress/ru-stress.tsv"
+}

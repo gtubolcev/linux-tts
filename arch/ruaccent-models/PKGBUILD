@@ -1,0 +1,24 @@
+# Maintainer: Grigory Tuboltsev <gtubolcev@gmail.com>
+# RUAccent tiny2.1 / turbo3.1 for the stress of homographs (TextStressHomographs tiny|turbo).
+pkgbase=ruaccent-models
+pkgname=(ruaccent-model-tiny ruaccent-model-turbo)
+_ver=1.0+gitb78ae5e
+pkgver=1.0.gitb78ae5e
+pkgrel=1
+arch=(any)
+url='https://huggingface.co/ruaccent/accentuator'
+license=(MIT)
+source=("ruaccent-models_$_ver.orig.tar.xz")
+sha256sums=(SKIP)
+
+package_ruaccent-model-tiny() {
+  pkgdesc='RUAccent small model for the stress of Russian homographs (linux-tts)'
+  install -d "$pkgdir/usr/share/linux-tts/ruaccent"
+  cp -r "$srcdir/ruaccent-models-$_ver/tiny" "$pkgdir/usr/share/linux-tts/ruaccent/"
+}
+
+package_ruaccent-model-turbo() {
+  pkgdesc='RUAccent large model for the stress of Russian homographs (linux-tts)'
+  install -d "$pkgdir/usr/share/linux-tts/ruaccent"
+  cp -r "$srcdir/ruaccent-models-$_ver/turbo" "$pkgdir/usr/share/linux-tts/ruaccent/"
+}

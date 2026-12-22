@@ -1,0 +1,69 @@
+# Maintainer: Grigory Tuboltsev <gtubolcev@gmail.com>
+# ru-normalizr (Python, with its libraries in a private directory) and the data of the C
+# normalizer rn. Sources: the PPA orig tarball (with deps/) and its debian tarball, which
+# brings the patches and the data generators (debian/textnorm).
+pkgbase=speech-dispatcher-ru-normalizr
+pkgname=(speech-dispatcher-ru-normalizr speech-dispatcher-ru-normalizr-data)
+_ver=1.3.0+git20261012.5f3a016+deps
+pkgver=1.3.0.git20261012.5f3a016
+pkgrel=1
+arch=(any)
+url='https://github.com/NickZaitsev/ru-normalizr'
+license=(MIT 'CC-BY-SA-3.0')
+makedepends=(python)
+# num2words and roman are not in the Arch repositories (AUR only): their wheels go into the
+# private directory, as Debian uses python3-num2words (>= 0.5.13, << 0.6) and python3-roman.
+source=("speech-dispatcher-ru-normalizr_$_ver.orig.tar.xz" "speech-dispatcher-ru-normalizr_$_ver-1.debian.tar.xz"
+        "https://files.pythonhosted.org/packages/py3/n/num2words/num2words-0.5.13-py3-none-any.whl"
+        "https://files.pythonhosted.org/packages/py3/r/roman/roman-5.3.post0-py3-none-any.whl")
+noextract=(num2words-0.5.13-py3-none-any.whl roman-5.3.post0-py3-none-any.whl)
+sha256sums=(SKIP SKIP
+            39e662c663f0a7e15415431ea68eb3dc711b49e3b776d93403e1da0a219ca4ee
+            82c856b92527835bc90e5ed6f2f171484122b6dfc3a54f3c35c5eb71afec8eda)
+
+_PY=usr/lib/speech-dispatcher-modules/python
+_DATA=usr/share/speech-dispatcher-modules/textnorm
+
+prepare() {
+  cd "$srcdir/speech-dispatcher-ru-normalizr-$_ver"
+  for p in $(cat "$srcdir/debian/patches/series"); do patch -p1 < "$srcdir/debian/patches/$p"; done
+}
+
+build() {
+  cd "$srcdir/speech-dispatcher-ru-normalizr-$_ver"
+  rm -rf "$srcdir/py" "$srcdir/e2i"; mkdir -p "$srcdir/py" "$srcdir/e2i" "$srcdir/data"
+  for w in deps/*.whl "$srcdir"/num2words-*.whl "$srcdir"/roman-*.whl; do python -I -m zipfile -e $w "$srcdir/py"; done
+  tar xzf deps/eng_to_ipa-*.tar.gz -C "$srcdir/e2i"
+  cp -r "$srcdir"/e2i/eng_to_ipa-*/eng_to_ipa "$srcdir/py/"
+  cp -r src/ru_normalizr "$srcdir/py/"
+  rm -rf "$srcdir/py/bin"
+  python -I -B "$srcdir/debian/textnorm/mkdict.py" "$srcdir/py/pymorphy3_dicts_ru/data" "$srcdir/data/cmorphy3-ru.bin"
+  python -I -B -c 'import runpy, sys; sys.path.insert(0, sys.argv[1]); sys.argv = sys.argv[2:]; runpy.run_path(sys.argv[0], run_name="__main__")' \
+    "$srcdir/py" "$srcdir/debian/textnorm/gen-ipa.py" "$srcdir/data/en-ipa.tsv"
+  find "$srcdir/py" -name __pycache__ -prune -exec rm -rf {} +
+}
+
+check() {
+  cd "$srcdir/py"
+  python -I -B -c 'import sys; sys.path.insert(0, "."); \
+    from ru_normalizr import Normalizer, NormalizeOptions; \
+    r = Normalizer(NormalizeOptions.tts()).normalize("В 2026 году было 5 кг"); \
+    print(r); assert "тысяч" in r and "килограмм" in r, r'
+  test $(stat -c %s "$srcdir/data/cmorphy3-ru.bin") -gt 10000000
+  test $(wc -l < "$srcdir/data/en-ipa.tsv") -gt 100000
+}
+
+package_speech-dispatcher-ru-normalizr() {
+  pkgdesc='Russian text normalizer ru-normalizr for the speech-dispatcher modules (private Python directory)'
+  depends=(python)
+  install -d "$pkgdir/$_PY"
+  cp -r "$srcdir/py/." "$pkgdir/$_PY/"
+  find "$pkgdir/$_PY" -type d -exec chmod 755 {} +
+  find "$pkgdir/$_PY" -type f -exec chmod 644 {} +
+}
+
+package_speech-dispatcher-ru-normalizr-data() {
+  pkgdesc='Data of the C Russian text normalizer rn (pymorphy3 dictionary, English IPA)'
+  install -d "$pkgdir/$_DATA"
+  install -m644 "$srcdir"/data/cmorphy3-ru.bin "$srcdir"/data/en-ipa.tsv "$pkgdir/$_DATA/"
+}

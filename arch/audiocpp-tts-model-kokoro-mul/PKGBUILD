@@ -1,0 +1,20 @@
+# Maintainer: Grigory Tuboltsev <gtubolcev@gmail.com>
+# Model data for sd_audiocpp (libaudiocpp-tts), from the PPA source tarball of the same name.
+pkgname=audiocpp-tts-model-kokoro-mul
+_ver=0~20261125.f3ff357
+pkgver=0.20261125.f3ff357
+pkgrel=1
+pkgdesc='audio.cpp voice model kokoro-mul (GGUF) for the linux-tts speech modules'
+arch=(any)
+url='https://github.com/gtubolcev/linux-tts'
+license=(Apache-2.0)
+options=(!strip)
+source=("audiocpp-tts-model-kokoro-mul_$_ver.orig.tar.xz")
+sha256sums=(SKIP)
+
+package() {
+  cd "$srcdir/audiocpp-tts-model-kokoro-mul-$_ver"
+  install -d "$pkgdir/usr/share/audiocpp-tts/kokoro-mul"
+  install -m644 audiocpp.ini kokoro-82m-q8_0.gguf "$pkgdir/usr/share/audiocpp-tts/kokoro-mul/"
+
+}

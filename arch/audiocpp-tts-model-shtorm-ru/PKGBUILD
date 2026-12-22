@@ -1,0 +1,20 @@
+# Maintainer: Grigory Tuboltsev <gtubolcev@gmail.com>
+# Model data for sd_audiocpp (libaudiocpp-tts), from the PPA source tarball of the same name.
+pkgname=audiocpp-tts-model-shtorm-ru
+_ver=0~20261125.33f6c32
+pkgver=0.20261125.33f6c32
+pkgrel=1
+pkgdesc='audio.cpp voice model shtorm-ru (GGUF) for the linux-tts speech modules'
+arch=(any)
+url='https://github.com/gtubolcev/linux-tts'
+license=(CC-BY-4.0)
+options=(!strip)
+source=("audiocpp-tts-model-shtorm-ru_$_ver.orig.tar.xz")
+sha256sums=(SKIP)
+
+package() {
+  cd "$srcdir/audiocpp-tts-model-shtorm-ru-$_ver"
+  install -d "$pkgdir/usr/share/audiocpp-tts/shtorm-ru"
+  install -m644 audiocpp.ini shtorm-ru-fast-q8_0.gguf "$pkgdir/usr/share/audiocpp-tts/shtorm-ru/"
+  cp -r voices "$pkgdir/usr/share/audiocpp-tts/shtorm-ru/"
+}
