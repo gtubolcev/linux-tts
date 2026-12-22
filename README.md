@@ -1,5 +1,7 @@
 # linux-tts
 
+**English** | [Русский](README.ru.md)
+
 **General-purpose speech synthesis for Linux, with an emphasis on low resource use.** Voices
 run locally, on the CPU or the graphics card; your text is never sent anywhere.
 
