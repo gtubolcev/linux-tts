@@ -1325,6 +1325,31 @@ tts_segments_free (GArray *segments)
   g_array_free (segments, TRUE);
 }
 
+/* A single line break inside a sentence (wrapped text of a page or a mail):
+ * after a comma, or before a lower case letter.  An empty line, and a new line
+ * that starts otherwise (headings, list items), still ends the piece. */
+static gboolean
+wrapped_line (const gchar *text, const gchar *nl)
+{
+  const gchar *next = nl + 1, *prev = nl;
+
+  for (; *next != '\0' && g_unichar_isspace (g_utf8_get_char (next));
+       next = g_utf8_next_char (next))
+    if (*next == '\n')
+      return FALSE;
+  while (prev > text)
+    {
+      prev = g_utf8_prev_char (prev);
+      if (*prev == '\n')
+        return FALSE;
+      if (!g_unichar_isspace (g_utf8_get_char (prev)))
+        return *next != '\0'
+               && (*prev == ','
+                   || g_unichar_islower (g_utf8_get_char (next)));
+    }
+  return FALSE;
+}
+
 GPtrArray *
 tts_split_sentences (const gchar *text, int first)
 {
@@ -1345,7 +1370,7 @@ tts_split_sentences (const gchar *text, int first)
 
       if (c == '\n')
         {
-          end_here = TRUE;
+          end_here = !wrapped_line (text, p);
           c = ' ';
         }
       g_string_append_unichar (cur, c);
