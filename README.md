@@ -3,8 +3,7 @@
 Local neural text-to-speech for Linux desktops, through
 [speech-dispatcher](https://github.com/brailcom/speechd): Orca, Firefox, `spd-say` and
 everything else that speaks through it. The voices run on your computer, on the CPU or on
-the graphics card (Vulkan), and each module keeps its model loaded, so speech starts at
-once instead of after a process start per sentence.
+the graphics card.
 
 Settings: [xfce4-speech-settings](https://github.com/gtubolcev/xfce4-speech-settings)
 (GTK3, also outside Xfce): synthesizer, voice, speed, pitch, voice downloads.
