@@ -987,7 +987,11 @@ make_request (Model *m, TtsVoice *tv, const gchar *text, double speed, GError **
 
   if (mt == NULL)
     goto fail;
-  if (api_failed (audiocpp_request_set_text (rq, mt, m->text_language), "text", error))
+  /* Kokoro takes a voice only with its own language: the model's
+   * text-language would give every voice the same one */
+  if (api_failed (audiocpp_request_set_text (rq, mt,
+                                             m->kokoro ? tv->language : m->text_language),
+                  "text", error))
     goto fail;
   /* the prepared text has its tags: no preprocessing, no cut inside a tag
    * (the module's pieces are short already) */
