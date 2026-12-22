@@ -1,0 +1,33 @@
+# Maintainer: Grigory Tuboltsev <gtubolcev@gmail.com>
+# The linux-tts speech-dispatcher modules without the ONNX stack: sd_audiocpp (audio.cpp voices),
+# the text normalizer rn and the stress/respell stages. Builds from the checkout this file is in
+# (arch/speech-dispatcher-modules inside the repository).
+pkgname=speech-dispatcher-modules
+pkgver=0.1.2
+pkgrel=1
+pkgdesc='Speech Dispatcher modules for local voices (audio.cpp), text normalization and stress marks'
+arch=(x86_64)
+url='https://github.com/gtubolcev/linux-tts'
+license=(GPL-3.0-or-later)
+depends=(speech-dispatcher glib2 json-glib pcre2 libsonic python libaudiocpp-tts linux-tts-espeak)
+makedepends=(meson pkgconf)
+options=(!debug)
+
+_src() { echo "$startdir/../.."; }
+
+build() {
+  export PKG_CONFIG_PATH=/usr/lib/linux-tts/pkgconfig:/usr/lib/linux-tts/espeak-ng/lib/pkgconfig
+  meson setup build "$(_src)" --prefix=/usr --libdir=lib --sysconfdir=/etc \
+    -Dvosk=disabled -Dkokoro=disabled -Dteratts=disabled -Dsherpa=disabled \
+    -Dsilero=disabled -Dkokoro_vulkan=disabled -Dsherpa_vulkan=disabled \
+    -Daudiocpp=enabled -Dtextnorm=enabled
+  meson compile -C build
+}
+
+check() {
+  meson test -C build --print-errorlogs
+}
+
+package() {
+  DESTDIR="$pkgdir" meson install -C build --no-rebuild
+}

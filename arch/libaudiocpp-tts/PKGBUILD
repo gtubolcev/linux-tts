@@ -1,0 +1,44 @@
+# Maintainer: Grigory Tuboltsev <gtubolcev@gmail.com>
+# audio.cpp (ggml, Vulkan + all x86-64 CPU variants) as a private library for sd_audiocpp,
+# with the linux-tts patches (packaging/audiocpp-tts/debian/patches). Never replaces a system library.
+pkgname=libaudiocpp-tts
+_ver=0.9.8+git20261217.7c0253d
+pkgver=0.9.8.git20261217.7c0253d
+pkgrel=1
+pkgdesc='audio.cpp speech synthesis library (ggml), private to the linux-tts modules'
+arch=(x86_64)
+url='https://github.com/0xShug0/audio.cpp'
+license=(Apache-2.0)
+depends=(vulkan-icd-loader gcc-libs)
+makedepends=(cmake vulkan-headers shaderc spirv-headers)
+options=(!debug !strip !lto)
+source=("audiocpp-tts_$_ver+ds.orig.tar.xz" "patches.tar")
+sha256sums=(SKIP SKIP)
+
+_LIBDIR=usr/lib/linux-tts/audiocpp
+_MODELS='piper_tts;kokoro_tts;supertonic;pocket_tts;pocket_tts_small;kitten_tts;kitten_tts2;tiny_voca;tiny_voca_ru;silero_stress'
+
+prepare() {
+  cd "$srcdir"/audiocpp-tts-*/
+  for p in $(cat "$srcdir/patches/series"); do patch -p1 < "$srcdir/patches/$p"; done
+}
+
+build() {
+  cd "$srcdir"/audiocpp-tts-*/
+  cmake -B obj -DCMAKE_BUILD_TYPE=Release \
+    -DAUDIOCPP_VERSION=${pkgver%%.git*} -DAUDIOCPP_BUILD_C_API=ON \
+    -DAUDIOCPP_MODEL_SET=custom -DAUDIOCPP_MODELS="$_MODELS" \
+    -DENGINE_ENABLE_VULKAN=ON -DENGINE_ENABLE_CPU_ALL_VARIANTS=ON \
+    -DAUDIOCPP_BUILD_NATIVE_MODEL_MANAGER=OFF -DAUDIOCPP_BUILD_SERVER_FRONTENDS=OFF
+  # two jobs: the Vulkan shader sources need the memory
+  cmake --build obj --target audiocpp -j2
+}
+
+package() {
+  cd "$srcdir"/audiocpp-tts-*/
+  install -d "$pkgdir/$_LIBDIR" "$pkgdir/usr/include/linux-tts" "$pkgdir/usr/lib/linux-tts/pkgconfig"
+  cp -P obj/bin/libaudiocpp.so* obj/bin/libggml*.so* "$pkgdir/$_LIBDIR/"
+  install -m 644 include/audiocpp.h "$pkgdir/usr/include/linux-tts/"
+  sed -e "s,@LIBDIR@,/$_LIBDIR," -e "s,@VERSION@,${pkgver%%.git*}," \
+    "$srcdir/patches/audiocpp.pc.in" > "$pkgdir/usr/lib/linux-tts/pkgconfig/audiocpp.pc"
+}

@@ -1,0 +1,35 @@
+# Maintainer: Grigory Tuboltsev <gtubolcev@gmail.com>
+# espeak-ng master (the Russian phonemes and U+0301 stress marks the stock 1.52 lacks), private:
+# everything under /usr/lib/linux-tts/espeak-ng, so it never touches the system espeak-ng.
+# The source tarball is the one of packaging/linux-tts-espeak/make-source.sh.
+pkgname=linux-tts-espeak
+_ver=1.53.0~git20261215.fe4ad0a
+pkgver=1.53.0.git20261215.fe4ad0a
+pkgrel=1
+pkgdesc='espeak-ng master for the linux-tts speech modules (private)'
+arch=(x86_64 aarch64)
+url='https://github.com/espeak-ng/espeak-ng'
+license=(GPL-3.0-or-later)
+depends=(glibc)
+makedepends=(cmake)
+options=(!debug !strip)
+source=("linux-tts-espeak_$_ver.orig.tar.xz")
+sha256sums=(SKIP)
+
+_P=/usr/lib/linux-tts/espeak-ng
+
+build() {
+  cd "$srcdir/$(ls "$srcdir" | head -1)"
+  cmake -B build -DCMAKE_BUILD_TYPE=Release \
+    -DCMAKE_INSTALL_PREFIX=$_P -DCMAKE_INSTALL_LIBDIR=lib \
+    -DBUILD_SHARED_LIBS=ON -DENABLE_TESTS=OFF \
+    -DUSE_ASYNC=OFF -DUSE_MBROLA=OFF -DUSE_LIBPCAUDIO=OFF \
+    -DUSE_LIBSONIC=OFF -DUSE_SPEECHPLAYER=OFF \
+    -DCMAKE_INSTALL_RPATH='$ORIGIN/../lib'
+  cmake --build build
+}
+
+package() {
+  cd "$srcdir/$(ls "$srcdir" | head -1)"
+  DESTDIR="$pkgdir" cmake --install build
+}
