@@ -2292,7 +2292,7 @@ module_speak (char *data, size_t bytes, SPDMessageType msgtype)
   m = g_new0 (Msg, 1);
   /* clients may send bytes that are not UTF-8 (KEY, broken text): the
    * stages below assume valid UTF-8 */
-  m->data = g_utf8_make_valid (data, bytes);
+  m->data = g_utf8_make_valid (data, strnlen (data, bytes));
   m->bytes = strlen (m->data);
   m->type = msgtype;
   m->s.voice_name = g_strdup (set_voice_name);
