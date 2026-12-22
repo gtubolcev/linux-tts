@@ -22,6 +22,9 @@ int rn_is_open(void);
 /* the normalized text (malloc'd, NUL-terminated UTF-8), or NULL: not open, text not valid
  * UTF-8, out of memory, or a regex limit hit */
 char *rn_normalize(const char *text, size_t len);
+/* only the latinization stage, for the output of another normalizer: every Latin word and
+ * letter left in the text in Cyrillic, the rest untouched. Same conditions as rn_normalize(). */
+char *rn_latinize(const char *text, size_t len);
 /* frees everything, for leak checkers at exit; rn_open() may not be called again */
 void rn_close(void);
 

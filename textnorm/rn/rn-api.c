@@ -113,7 +113,7 @@ static int valid_utf8(const unsigned char *s, size_t n)
 	return 1;
 }
 
-char *rn_normalize(const char *text, size_t len)
+static char *run(int (*stages)(const rn_str *, rn_str *), const char *text, size_t len)
 {
 	char *res = NULL, *u8;
 	rn_str in = {0}, out = {0};
@@ -126,7 +126,7 @@ char *rn_normalize(const char *text, size_t len)
 	z[len] = 0;
 	pthread_mutex_lock(&lock);
 	if (state == 1 && rn_str_utf8(&in, z) == 0 && (in.s || rn_str_put(&in, NULL, 0) == 0) &&
-	    rn_run_pipeline(&in, &out) == 0) {
+	    stages(&in, &out) == 0) {
 		size_t cap = 0;
 		u8 = rn_to_utf8(out.s, out.n, NULL, &cap);
 		res = u8;
@@ -136,6 +136,16 @@ char *rn_normalize(const char *text, size_t len)
 	rn_str_free(&in);
 	rn_str_free(&out);
 	return res;
+}
+
+char *rn_normalize(const char *text, size_t len)
+{
+	return run(rn_run_pipeline, text, len);
+}
+
+char *rn_latinize(const char *text, size_t len)
+{
+	return run(rn_run_latinization, text, len);
 }
 
 void rn_close(void)

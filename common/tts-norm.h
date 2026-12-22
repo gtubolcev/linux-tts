@@ -18,6 +18,10 @@
  *    unloads its model, and the helper exits when no module has used it
  *    for a while.
  *
+ * Latin words in Russian text are read by rn itself; after any other Russian
+ * normalizer (or when it failed) rn's latinization stage alone reads what is
+ * left in Latin letters.
+ *
  * Every failure falls back to the text as it was: no helper installed, a
  * helper that crashes, hangs, answers garbage or takes longer than the
  * timeout.  A helper that failed is not started again for a minute, so a
@@ -52,6 +56,8 @@ typedef struct
   gchar *prolog;        /* TextNormalizationProlog: the swipl program (swipl) */
   gchar *command;       /* TextNormalizationCommand: any program that answers
                          * a line with a line (shell quoting; "" for none) */
+  gboolean latin;       /* TextNormalizationLatin yes|no (yes): read the Latin words
+                         * another Russian normalizer left, with rn's latinization */
   gchar *data;          /* TextNormalizationData: the rn data directory */
   gchar *python;        /* TextNormalizationPython (python3) */
   gchar *helper;        /* TextNormalizationHelper (the installed script) */

@@ -94,6 +94,7 @@ tts_norm_config_init (TtsNormConfig *c)
 {
   c->enabled = TRUE;
   c->engine = TTS_NORM_ENGINE_C;
+  c->latin = TRUE;
   c->prolog = g_strdup ("swipl");
   c->command = g_strdup ("");
   c->data = g_strdup (TTS_NORM_DATA);
@@ -152,6 +153,8 @@ tts_norm_config_parse (TtsNormConfig *c, const gchar *key, const gchar *value)
     c->enabled = parse_bool (value);
   else if (g_ascii_strcasecmp (key, "TextNormalizationEngine") == 0)
     c->engine = parse_engine (value);
+  else if (g_ascii_strcasecmp (key, "TextNormalizationLatin") == 0)
+    c->latin = parse_bool (value);
   else if (g_ascii_strcasecmp (key, "TextNormalizationProlog") == 0 && *value != '\0')
     g_free (c->prolog), c->prolog = g_strdup (value);
   else if (g_ascii_strcasecmp (key, "TextNormalizationCommand") == 0)
@@ -850,7 +853,7 @@ ask (TtsNorm *n, const gchar *text, const gchar *lang, gboolean *gone_out)
 }
 
 static gchar *
-norm_plain (TtsNorm *n, const gchar *text, Backend b, const gchar *zt_lang)
+norm_engine (TtsNorm *n, const gchar *text, Backend b, const gchar *zt_lang)
 {
   gchar *out = NULL;
 
@@ -922,6 +925,64 @@ norm_plain (TtsNorm *n, const gchar *text, Backend b, const gchar *zt_lang)
         fail_once (n, "the normalizer helper exited");
     }
   return out != NULL ? out : g_strdup (text);
+}
+
+/* The common Latin stage: after a Russian normalizer other than rn (which has
+ * latinization of its own), Latin words left in the text are read by rn's.
+ * Takes text, returns it or its replacement. */
+static gchar *
+latin_stage (TtsNorm *n, gchar *text)
+{
+#ifdef HAVE_RN
+  static GMutex lock;
+  static gboolean failed;
+  const gchar *p = text;
+  gboolean open;
+  char *out;
+
+  if (!n->cfg.latin || n->c_state > 0 || strlen (text) > MAX_TEXT)
+    return text;
+  while (*p != '\0' && !g_ascii_isalpha (*p))
+    p++;
+  if (*p == '\0')
+    return text;
+  g_mutex_lock (&lock);
+  open = rn_is_open ();
+  if (!open && !failed)
+    {
+      gchar *morph = g_build_filename (n->cfg.data, "cmorphy3-ru.bin", NULL);
+      gchar *ipa = g_build_filename (n->cfg.data, "en-ipa.tsv", NULL);
+      char err[512];
+
+      open = rn_open (morph, ipa, RN_FIXES_ALL, RN_N2W_FIXES_ALL, err, sizeof err) == 0;
+      if (!open)
+        {
+          g_printerr ("tts-norm: Latin words stay as they are: %s\n", err);
+          failed = TRUE;
+        }
+      g_free (morph);
+      g_free (ipa);
+    }
+  g_mutex_unlock (&lock);
+  if (!open)
+    return text;
+  out = rn_latinize (text, strlen (text));
+  if (out != NULL && *out != '\0')
+    {
+      g_free (text);
+      text = g_strdup (out);
+    }
+  free (out);
+#endif
+  return text;
+}
+
+static gchar *
+norm_plain (TtsNorm *n, const gchar *text, Backend b, const gchar *zt_lang)
+{
+  gchar *out = norm_engine (n, text, b, zt_lang);
+
+  return b == BACKEND_RU ? latin_stage (n, out) : out;
 }
 
 gchar *

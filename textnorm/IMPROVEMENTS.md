@@ -69,3 +69,6 @@ same number. All of them are on in the normal mode; flags 0 give the original ou
 
 ## User stress marks (common/user-stress.c, outside rn)
 - "В 2024 г. за́мок построили" → "…году за́мок построили" (was "з+амок", the mark before the consonant); "21 кни́га" → "двадцать одна кни́га" (was "двадцать одно кн+ига"); "XIV ве́к" → "четырнадцатый ве́к" (was "век+ек"); "к 5 дома́м" → "к пяти дома́м". The stress stage then writes the marks in the voice's form ("+", U+0301, or none for espeak).
+
+## Common Latin stage (common/tts-norm.c, TextNormalizationLatin)
+- After a Russian normalizer other than rn (ru_tn_prolog, normnorm, command), or when it failed, rn's latinization reads the Latin words left in the text: "Я установил Linux и запустил Firefox" → "Я установил линукс и запустил файрфокс" (was: Latin passed to the engine). Numbers and punctuation stay as that normalizer left them.

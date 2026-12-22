@@ -115,4 +115,20 @@ got, err = run(["5 кг"], "--engine", "python", "--data", DATA, "--helper", "/n
 if got[0][1] != "5 кг" or "rn" in err.split(":")[0:2]:
     print("FAIL: engine python: %r %r" % (got, err))
     fail = 1
+# the common Latin stage: after another normalizer (here "cat", which changes
+# nothing) rn's latinization reads the Latin words and leaves the rest
+LATIN = ["Я установил Linux и запустил Firefox, это 5 кг.", "Без латиницы: 5 кг, зам+ок."]
+got, err = run(LATIN, "--engine", "command", "--command", "cat", "--data", DATA)
+out = [o for _, o in got]
+if any(c.isascii() and c.isalpha() for c in out[0]) or "5 кг" not in out[0] or out[1] != LATIN[1]:
+    print("FAIL: latin stage: %r %r" % (out, err[-500:]))
+    fail = 1
+got, err = run(LATIN, "--engine", "command", "--command", "cat", "--data", DATA, "--latin", "no")
+if [o for _, o in got] != LATIN:
+    print("FAIL: --latin no: %r" % (got,))
+    fail = 1
+got, err = run(LATIN, "--engine", "command", "--command", "cat", "--data", "/nonexistent")
+if [o for _, o in got] != LATIN:
+    print("FAIL: latin stage without data: %r" % (got,))
+    fail = 1
 sys.exit(fail)
