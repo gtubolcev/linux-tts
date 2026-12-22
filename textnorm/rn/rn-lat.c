@@ -375,7 +375,7 @@ static int surname_letters(const uint32_t *w, size_t n, rn_str *ru)
 		const char *from;
 		const char32_t *to;
 	} MAP[] = {
-		{"shch", U"щ"}, {"skiy", U"ский"}, {"sky", U"ский"}, {"tch", U"ч"}, {"iev", U"ьев"},
+		{"shch", U"щ"}, {"skiy", U"ский"}, {"sky", U"ский"}, {"tch", U"ч"}, {"iev", U"ьев"}, {"vyov", U"вьёв"},
 		{"zh", U"ж"}, {"kh", U"х"}, {"ts", U"ц"}, {"ch", U"ч"}, {"sh", U"ш"}, {"ya", U"я"},
 		{"yu", U"ю"}, {"yo", U"ё"}, {"ye", U"е"}, {"ai", U"ай"}, {"ei", U"ей"}, {"oi", U"ой"},
 		{"ay", U"ай"}, {"ey", U"ей"}, {"oy", U"ой"}, {"a", U"а"}, {"b", U"б"}, {"c", U"к"},
