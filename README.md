@@ -1,12 +1,37 @@
 # linux-tts
 
-Local neural text-to-speech for Linux desktops, through
-[speech-dispatcher](https://github.com/brailcom/speechd): Orca, Firefox, `spd-say` and
-everything else that speaks through it. The voices run on your computer, on the CPU or on
-the graphics card.
+**General-purpose speech synthesis for Linux, with an emphasis on low resource use.** Voices
+run locally, on the CPU or the graphics card; your text is never sent anywhere.
 
-Settings: [xfce4-speech-settings](https://github.com/gtubolcev/xfce4-speech-settings)
-(GTK3, also outside Xfce): synthesizer, voice, speed, pitch, voice downloads.
+The project plugs into [speech-dispatcher](https://github.com/brailcom/speechd), so Orca,
+Firefox, `spd-say` and other programs that speak through it can use it.
+
+The modules are built on a common frame. Each voice has a profile: which text stages it
+needs and in what form it takes stress marks. The stages are shared by all of them:
+
+- **Normalization** (numbers, dates, abbreviations). For Russian the default is our own C
+  port of [ru-normalizr](https://github.com/NickZaitsev/ru-normalizr) with improvements; the
+  original ru-normalizr, ru-tn-prolog, normnorm or a command of your own can be chosen
+  instead. Other languages go to [zyphra-textnorm](https://github.com/Zyphra/zyphra-textnorm).
+- **Stress and ё** from dictionaries.
+- **Homographs** are resolved by Silero Stress, with RUAccent and rules as fallbacks.
+- **Latin words** in Russian text are written in Russian letters (planned).
+
+The main voices run on [audio.cpp](https://github.com/0xShug0/audio.cpp) (GGML; CPU or
+Vulkan). The ONNX modules are kept as a fallback.
+
+Some engines and voices come as packages; others are fetched by the downloader in the
+settings app. Engines and voices under non-free licences are not part of the packages: you
+install them yourself.
+
+Alongside this:
+
+- [xfce4-speech-settings](https://github.com/gtubolcev/xfce4-speech-settings), a graphical
+  app (GTK3, also outside Xfce) to choose a voice, set up text processing and download
+  voices;
+- a browser extension that reads web pages aloud, in the spirit of Read Aloud (in
+  development);
+- a command-line interface and a text-terminal interface (planned).
 
 ## Modules
 
