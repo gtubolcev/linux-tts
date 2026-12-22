@@ -1785,6 +1785,13 @@ profile_text (const TtsTextProfile *prof, const gchar *text, const gchar *lang,
       g_free (s);
       s = r;
     }
+  else if (prof->hard_e && lang != NULL && g_str_has_prefix (lang, "ru"))
+    {
+      gchar *r = ru_hard_e (s);
+
+      g_free (s);
+      s = r;
+    }
   if (lang != NULL && g_str_has_prefix (lang, "ru"))
     {
       gchar *low_voice = voice != NULL ? g_ascii_strdown (voice, -1) : NULL;

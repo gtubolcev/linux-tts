@@ -917,6 +917,7 @@ silero_text_profile (const TtsVoice *voice, TtsTextProfile *p)
    * homograph model, ё) gets the text as it is */
   p->normalize = !cfg_own_frontend;
   p->stress = !cfg_own_frontend;
+  p->hard_e = TRUE;      /* reads "синтез" soft */
   p->mark = RU_STRESS_PLUS;
 }
 

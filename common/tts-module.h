@@ -86,6 +86,9 @@ typedef struct
   gboolean respell;      /* Russian words written the way they are said
                           * (ого -> ово ...) for espeak-ng, whose word
                           * exceptions do not see through a stress mark */
+  gboolean hard_e;       /* without respell: only the loanwords with a hard
+                          * consonant before е written with э (ru_hard_e),
+                          * for a voice heard to read them soft */
 } TtsTextProfile;
 
 typedef struct

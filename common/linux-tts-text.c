@@ -10,6 +10,7 @@
 #include <glib.h>
 
 #include "linux-tts-text.h"
+#include "ru-respell.h"
 #include "tts-config.h"
 #include "tts-norm.h"
 #include "tts-stress.h"
@@ -99,6 +100,19 @@ linux_tts_text_string_free (char *s)
 }
 
 /* one piece of plain text through the stages: a new string */
+/* the last stage for Russian: hard consonants before е spelled with э */
+static gchar *
+hard_e (gchar *s, const gchar *lang)
+{
+  gchar *r;
+
+  if (lang == NULL || !g_str_has_prefix (lang, "ru"))
+    return s;
+  r = ru_hard_e (s);
+  g_free (s);
+  return r;
+}
+
 static gchar *
 prepare_plain (LinuxTtsText *t, const gchar *text, const gchar *lang, RuStressMark mark)
 {
@@ -111,11 +125,11 @@ prepare_plain (LinuxTtsText *t, const gchar *text, const gchar *lang, RuStressMa
     {
       stressed = tts_stress_marks (normed, lang, mark);
       g_free (normed);
-      return stressed;
+      return hard_e (stressed, lang);
     }
   stressed = tts_stress_apply_mark (t->stress, normed, lang, mark);
   g_free (normed);
-  return stressed;
+  return hard_e (stressed, lang);
 }
 
 static gboolean

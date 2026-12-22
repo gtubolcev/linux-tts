@@ -222,7 +222,7 @@ hard_e_word (gunichar *w, glong n, const gchar *bare)
 
                     for (glong j = 0; j < n && pos < k; j++)
                       {
-                        if (w[j] == ACUTE)
+                        if (w[j] == ACUTE || w[j] == '+')
                           continue;
                         if (g_utf8_get_char (g_utf8_offset_to_pointer (sp, pos)) == 0x044D)
                           w[j] = 0x044D;
@@ -236,6 +236,49 @@ hard_e_word (gunichar *w, glong n, const gchar *bare)
       g_free (stem);
     }
   return FALSE;
+}
+
+gchar *
+ru_hard_e (const gchar *text)
+{
+  glong n;
+  gunichar *t = g_utf8_to_ucs4_fast (text, -1, &n);
+
+  for (glong i = 0; i < n;)
+    {
+      glong j = i, len = 0;
+      gunichar *low, *bare;
+
+      while (j < n && (is_ru_letter (t[j]) || t[j] == ACUTE || t[j] == '+'))
+        j++;
+      if (j == i)
+        {
+          i++;
+          continue;
+        }
+      low = g_new (gunichar, j - i);
+      bare = g_new (gunichar, j - i);
+      for (glong k = 0; k < j - i; k++)
+        {
+          low[k] = g_unichar_tolower (t[i + k]);
+          if (low[k] != ACUTE && low[k] != '+')
+            bare[len++] = low[k];
+        }
+      gchar *word = g_ucs4_to_utf8 (bare, len, NULL, NULL, NULL);
+
+      if (hard_e_word (low, j - i, word))
+        for (glong k = 0; k < j - i; k++)
+          if (low[k] != g_unichar_tolower (t[i + k]))
+            t[i + k] = g_unichar_isupper (t[i + k]) ? g_unichar_toupper (low[k]) : low[k];
+      g_free (word);
+      g_free (bare);
+      g_free (low);
+      i = j;
+    }
+  gchar *r = g_ucs4_to_utf8 (t, n, NULL, NULL, NULL);
+
+  g_free (t);
+  return r;
 }
 
 /* _respell_word(); appends the result to out */

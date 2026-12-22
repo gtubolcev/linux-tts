@@ -37,6 +37,18 @@ main (void)
   check (t, "<speak>a &bogus; b</speak>", 1, "<speak>a &amp;bogus; b</speak>");
   check (t, "\xff\xfe", 0, "(null)");
   check (t, "", 0, "(null)");
+  /* hard consonants before е: э, the case as it was, other words as written */
+  {
+    char *got = linux_tts_text_prepare (t, "Модель и Синтез, лес.", -1, "ru", 0, "+");
+
+    if (got == NULL || strstr (got, "одэль") == NULL || strstr (got, "интэз") == NULL
+        || strstr (got, "лес") == NULL)
+      {
+        printf ("FAIL hard e: %s\n", got != NULL ? got : "(null)");
+        fails++;
+      }
+    linux_tts_text_string_free (got);
+  }
   linux_tts_text_free (t);
   linux_tts_text_free (NULL);
   g_unlink (conf);
