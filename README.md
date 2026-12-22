@@ -17,7 +17,7 @@ Settings: [xfce4-speech-settings](https://github.com/gtubolcev/xfce4-speech-sett
 | `kokoro/` — `sd_kokoro` (legacy, ONNX) | Russian [Kokoro](https://huggingface.co/zaakirio/kokoro-ru), ONNX, with a C port of its G2P | ru |
 | `teratts/` — `sd_teratts` (legacy, ONNX) | [TeraTTS](https://huggingface.co/TeraTTS) (OpenRAIL-M), ONNX | ru, en |
 | `vosk/` — `sd_vosk` (legacy, ONNX) | [Vosk TTS](https://github.com/alphacep/vosk-tts), a C port (not shown in the settings menus) | ru |
-| `silero/` — `sd_silero` | [Silero](https://github.com/snakers4/silero-models) v5_6_ru; the model is CC BY-NC-SA and is installed by the user, not packaged | ru |
+| `silero/` — `sd_silero` (legacy, ONNX) | [Silero](https://github.com/snakers4/silero-models) v5_6_ru; the model is CC BY-NC-SA and is installed by the user, not packaged | ru |
 
 `sd_audiocpp` is the main module. The ONNX modules are legacy: they stay as a fallback for
 machines without a usable ggml back end and get no new engines. The PPA also carries RHVoice and espeak-ng
