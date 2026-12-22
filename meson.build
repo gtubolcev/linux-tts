@@ -237,8 +237,9 @@ espeak = dependency('espeak-ng', required: false)
 # bin, lib, share/espeak-ng-data), or a distribution's espeak-ng
 espeak_prefix = espeak.found() ? espeak.get_variable(pkgconfig: 'prefix', default_value: '/usr') : '/usr'
 espeak_prog = find_program('espeak-ng', dirs: [espeak_prefix / 'bin'], required: false)
-if get_option('kokoro').require(onnx_ok and espeak.found() and espeak_prog.found(),
+kokoro_ok = get_option('kokoro').require(onnx_ok and espeak.found() and espeak_prog.found(),
     error_message: 'sd_kokoro needs json-glib, onnxruntime and espeak-ng').allowed()
+if kokoro_ok
   vulkan_ep_args = ['-DVULKAN_EP_LIBRARY="@0@"'.format(get_option('prefix') / get_option('libdir')
                     / 'linux-tts' / 'libonnxruntime_ep_vulkan.so')]
   executable('sd_kokoro', 'kokoro/espeak-g2p.c', 'kokoro/en-g2p.c', 'kokoro/en-tagger.c', 'kokoro/ru-g2p.c', 'kokoro/kokoro.c', 'kokoro/sd_kokoro.c', module_src,
@@ -265,6 +266,10 @@ if get_option('kokoro').require(onnx_ok and espeak.found() and espeak_prog.found
       command: [find_program('sh'), files('kokoro/vulkan-conf.sh'), '@INPUT@', '@OUTPUT@'],
       install: true, install_dir: conf_dir)
   endif
+endif
+# the data of the Kokoro phonemes (espeak-ng with the Russian dictionary, misaki), also for
+# the Kokoro voices of sd_audiocpp when sd_kokoro itself (ONNX) is not built
+if kokoro_ok or (audiocpp_ok and espeak.found() and espeak_prog.found())
   # ru-kokoro_dict (voice ru-kokoro) from the espeak-ng master rules, which
   # honour the stress mark U+0301; it serves the voices ru-kokoro and ru (Piper)
   # of this directory; the rest of espeak-ng-data is linked to the data of the
