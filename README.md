@@ -3,25 +3,32 @@
 Local neural text-to-speech for Linux desktops, through
 [speech-dispatcher](https://github.com/brailcom/speechd): Orca, Firefox, `spd-say` and
 everything else that speaks through it. The voices run on your computer, on the CPU or on
-the graphics card (Vulkan), and each module keeps its model loaded, so speech starts at
-once instead of after a process start per sentence.
+the graphics card.
 
 Settings: [xfce4-speech-settings](https://github.com/gtubolcev/xfce4-speech-settings)
 (GTK3, also outside Xfce): synthesizer, voice, speed, pitch, voice downloads.
 
 ## Modules
 
-| Module | Engine | Languages |
-|---|---|---|
-| `audiocpp/` — `sd_audiocpp` | [audio.cpp](https://github.com/0xShug0/audio.cpp) (ggml; CPU or Vulkan): Piper, Pocket TTS (en, fr, de, it, es, pt; ru as Shtorm), Supertonic 3, Kokoro (ru), TeraTTS, tiny-voca-ru (ru) | many |
-| `sherpa/` — `sd_sherpa-onnx` | [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) (ONNX Runtime): Piper, Supertonic 3, Pocket TTS, MMS | 40+ |
-| `kokoro/` — `sd_kokoro` | Russian [Kokoro](https://huggingface.co/zaakirio/kokoro-ru), ONNX, with a C port of its G2P | ru |
-| `teratts/` — `sd_teratts` | [TeraTTS](https://huggingface.co/TeraTTS) (OpenRAIL-M), ONNX | ru, en |
-| `vosk/` — `sd_vosk` | [Vosk TTS](https://github.com/alphacep/vosk-tts), a C port (not shown in the settings menus) | ru |
-| `silero/` — `sd_silero` | [Silero](https://github.com/snakers4/silero-models) v5_6_ru; the model is CC BY-NC-SA and is installed by the user, not packaged | ru |
+The main module is `sd_audiocpp` (`audiocpp/`), on
+[audio.cpp](https://github.com/0xShug0/audio.cpp) (ggml; CPU or Vulkan). Its voices:
 
-`sd_audiocpp` is the main module; the ONNX modules stay as a fallback for machines
-without a usable ggml back end. The PPA also carries RHVoice and espeak-ng
+| Voices | Languages | Licence of the model |
+|---|---|---|
+| [Supertonic 3](https://huggingface.co/Supertone/supertonic-3) | ru in our catalogue | OpenRAIL-M |
+| [Piper](https://github.com/OHF-Voice/piper1-gpl) | ru, en, de, fr, es, it, pl, kk packaged; more in the settings app | per voice |
+| [Pocket TTS](https://huggingface.co/kyutai/pocket-tts) | en, fr, de, it, es, pt | CC BY 4.0 |
+| [Shtorm](https://huggingface.co/ArtShtorm/Shtorm-PocketTTS-RU) (Pocket TTS), 206 voices | ru | CC BY 4.0 |
+| [tiny-voca-ru](https://huggingface.co/egnch/tiny-voca-ru) | ru | Apache-2.0 |
+| [Kokoro-82M](https://huggingface.co/hexgrad/Kokoro-82M) | en, es, fr, hi, it, pt | Apache-2.0 |
+| [Kokoro-ru](https://huggingface.co/zaakirio/kokoro-ru) | ru | OpenRAIL |
+| [TeraTTS v2](https://huggingface.co/TeraSpace/TeraTTSv2) | ru, en | OpenRAIL-M |
+
+Legacy ONNX modules, a fallback for machines without a usable ggml back end; they get no
+new engines: `sd_sherpa-onnx`, `sd_kokoro`, `sd_teratts`, `sd_silero` (the Silero model is
+CC BY-NC-SA and is installed by the user, not packaged).
+
+The PPA also carries RHVoice and espeak-ng
 (`linux-tts-espeak`) with our fixes, and a speech-dispatcher with the reload fixes
 (they are merged upstream, in no release yet). `extra/` holds modules that are not
 packaged (`zonos3`).
