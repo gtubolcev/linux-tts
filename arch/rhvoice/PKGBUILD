@@ -1,0 +1,53 @@
+# Maintainer: Grigory Tuboltsev <gtubolcev@gmail.com>
+# RHVoice 1.14.0 with the linux-tts patches of the PPA source package (voice per language, user voices,
+# text stages, stress marker in the config): the orig tarball and the debian tarball are the PPA's.
+# No voices inside: RHVoice voices are not free (CC BY-NC-ND); install them yourself (AUR rhvoice-voice-*).
+pkgbase=rhvoice
+pkgname=(rhvoice speech-dispatcher-rhvoice)
+_ver=1.14.0+ds
+pkgver=1.14.0.ds+voice4
+pkgrel=1
+arch=(x86_64)
+url='https://github.com/RHVoice/RHVoice'
+license=(LGPL-2.1-or-later)
+makedepends=(scons glibmm portaudio libpulse libao libsonic tclap utf8cpp boost speech-dispatcher pkgconf)
+# rapidxml (header-only, MIT/Boost) is AUR-only on Arch: its headers are taken from Debian's librapidxml-dev
+source=("rhvoice_$_ver.orig.tar.xz" "rhvoice_$_ver-3+voice4.debian.tar.xz"
+        "https://deb.debian.org/debian/pool/main/r/rapidxml/librapidxml-dev_1.13-3_all.deb")
+noextract=(librapidxml-dev_1.13-3_all.deb)
+sha256sums=(SKIP SKIP 1aa37227798f5c738cf14b47c102bd49c87de45e70607bc3b1930e631efdb622)
+options=(!debug)
+
+prepare() {
+  cd "$srcdir/rhvoice-$_ver"
+  mkdir -p "$srcdir/rx" && bsdtar -xOf "$srcdir/librapidxml-dev_1.13-3_all.deb" 'data.tar*' | bsdtar -xf - -C "$srcdir/rx"
+  for p in $(grep -v '^#' "$srcdir/debian/patches/series"); do patch -p1 < "$srcdir/debian/patches/$p"; done
+}
+
+build() {
+  cd "$srcdir/rhvoice-$_ver"
+  scons prefix=/usr sysconfdir=/etc libdir=/usr/lib \
+    CPPFLAGS="$CPPFLAGS -I$srcdir/rx/usr/include -I$srcdir/rx/usr/include/rapidxml -I/usr/include/utf8cpp" CC="$CC" CFLAGS="$CFLAGS" CXX="$CXX" CXXFLAGS="$CXXFLAGS" \
+    LINKFLAGS="$LDFLAGS" enable_sonic=True
+  scons DESTDIR="$srcdir/inst" install
+  rm -rf "$srcdir/inst/usr/share/RHVoice/languages" "$srcdir/inst/usr/share/RHVoice/voices"
+}
+
+package_rhvoice() {
+  pkgdesc='RHVoice speech synthesizer: libraries, service and test tools (linux-tts patched build, no voices)'
+  depends=(glibmm portaudio libpulse libao libsonic)
+  optdepends=('speech-dispatcher-rhvoice: speech-dispatcher module')
+  cd "$srcdir/inst"
+  install -d "$pkgdir/usr"
+  cp -a usr/bin usr/lib usr/include usr/share "$pkgdir/usr/" 2>/dev/null || true
+  rm -rf "$pkgdir/usr/lib/speech-dispatcher" "$pkgdir/usr/lib/speech-dispatcher-modules"
+  [ -d etc ] && cp -a etc "$pkgdir/"
+}
+
+package_speech-dispatcher-rhvoice() {
+  pkgdesc='RHVoice module for speech-dispatcher (linux-tts patched build)'
+  depends=(rhvoice speech-dispatcher)
+  cd "$srcdir/inst"
+  install -Dm755 usr/lib/speech-dispatcher/speech-dispatcher-modules/sd_rhvoice "$pkgdir/usr/lib/speech-dispatcher-modules/sd_rhvoice"
+  install -Dm644 "$srcdir/debian/config-speech-dispatcher/rhvoice.conf" "$pkgdir/etc/speech-dispatcher/modules/rhvoice.conf"
+}
