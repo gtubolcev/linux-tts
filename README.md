@@ -10,15 +10,8 @@ Settings: [xfce4-speech-settings](https://github.com/gtubolcev/xfce4-speech-sett
 
 ## Modules
 
-| Module | Engine | Languages |
-|---|---|---|
-| `audiocpp/` — `sd_audiocpp` | [audio.cpp](https://github.com/0xShug0/audio.cpp) (ggml; CPU or Vulkan); voices below | many |
-| `sherpa/` — `sd_sherpa-onnx` (legacy, ONNX) | [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) (ONNX Runtime): Piper, Supertonic 3, Pocket TTS, MMS | 40+ |
-| `kokoro/` — `sd_kokoro` (legacy, ONNX) | Russian [Kokoro](https://huggingface.co/zaakirio/kokoro-ru), ONNX, with a C port of its G2P | ru |
-| `teratts/` — `sd_teratts` (legacy, ONNX) | [TeraTTS](https://huggingface.co/TeraTTS) (OpenRAIL-M), ONNX | ru, en |
-| `silero/` — `sd_silero` (legacy, ONNX) | [Silero](https://github.com/snakers4/silero-models) v5_6_ru; the model is CC BY-NC-SA and is installed by the user, not packaged | ru |
-
-Voices of `sd_audiocpp`:
+The main module is `sd_audiocpp` (`audiocpp/`), on
+[audio.cpp](https://github.com/0xShug0/audio.cpp) (ggml; CPU or Vulkan). Its voices:
 
 | Voices | Languages | Licence of the model |
 |---|---|---|
@@ -31,8 +24,11 @@ Voices of `sd_audiocpp`:
 | [Kokoro-ru](https://huggingface.co/zaakirio/kokoro-ru) | ru | OpenRAIL |
 | [TeraTTS v2](https://huggingface.co/TeraSpace/TeraTTSv2) | ru, en | OpenRAIL-M |
 
-`sd_audiocpp` is the main module. The ONNX modules are legacy: they stay as a fallback for
-machines without a usable ggml back end and get no new engines. The PPA also carries RHVoice and espeak-ng
+Legacy ONNX modules, a fallback for machines without a usable ggml back end; they get no
+new engines: `sd_sherpa-onnx`, `sd_kokoro`, `sd_teratts`, `sd_silero` (the Silero model is
+CC BY-NC-SA and is installed by the user, not packaged).
+
+The PPA also carries RHVoice and espeak-ng
 (`linux-tts-espeak`) with our fixes, and a speech-dispatcher with the reload fixes
 (they are merged upstream, in no release yet). `extra/` holds modules that are not
 packaged (`zonos3`).
