@@ -5,8 +5,8 @@
 **General-purpose speech synthesis for Linux, with an emphasis on low resource use.** Voices
 run locally, on the CPU or the graphics card; your text is never sent anywhere.
 
-The project plugs into [speech-dispatcher](https://github.com/brailcom/speechd), so Orca,
-Firefox, `spd-say` and other programs that speak through it can use it.
+The project plugs into [speech-dispatcher](https://github.com/brailcom/speechd), so it works
+with Orca, Firefox, `spd-say` and other programs that speak through speech-dispatcher.
 
 At present the project is tested with Russian. Adding and testing English, German and other
 languages will follow soon.
