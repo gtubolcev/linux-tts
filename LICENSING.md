@@ -65,13 +65,13 @@ this repository from upstream data; *consulted* = upstream read for behaviour on
 |---|---|---|---|---|---|
 | everything not listed below | own | GPL-3.0-or-later | Grigory Tuboltsev | own | — |
 | `speechd-module/` | speech-dispatcher 0.12.1 `src/modules` | BSD-2-Clause | 2020-2025 Samuel Thibault | copied | notice in debian/copyright |
-| `vosk/vosk.c` | alphacep/vosk-tts (vosk_tts Python package) | Apache-2.0 | Alpha Cephei Inc. | port | notice, "changed" statement |
+| `onnx-modules/vosk/vosk.c` | alphacep/vosk-tts (vosk_tts Python package) | Apache-2.0 | Alpha Cephei Inc. | port | notice, "changed" statement |
 | `kokoro/ru-g2p.c` | ru_g2p.py of zaakirio/kokoro-ru | Apache-2.0 | zaakirio | port (RUAccent replaced by the Vosk dictionary) | notice |
 | `kokoro/en-g2p.c`, `kokoro/misaki/*.tsv` | hexgrad/misaki fba1236 (en.py, us/gb gold/silver) | Apache-2.0 | hexgrad and misaki contributors | port / converted data | notice; dictionary provenance open (misaki issues 107, 113) |
 | `kokoro/en-tagger*`, `kokoro/misaki/en-tagger*` | spaCy 3.8, en_core_web_sm 3.8.0, spacy-lookups-data 1.0.5 | Expat | ExplosionAI GmbH | port + converted weights | notice; weights trained on OntoNotes 5 (LDC) |
 | `kokoro/espeak-g2p.c` | phonemizer (behaviour of its espeak backend) | GPL-3.0-or-later | Mathieu Bernard, CoML | port | — |
 | `kokoro/espeak-ru/*`, `sherpa/espeak-ru/ru_rules_stress` | espeak-ng master fe4ad0a (ru_rules, ru_list, ru_emoji) | GPL-3.0-or-later | espeak-ng contributors | copied / modified | notice |
-| `teratts/teratts.c` | teratts.py of TeraSpace/TeraTTSv2 | not stated upstream (to check) | TeraSpace | port of the text preparation | — |
+| `onnx-modules/teratts/teratts.c` | teratts.py of TeraSpace/TeraTTSv2 | not stated upstream (to check) | TeraSpace | port of the text preparation | — |
 | `common/num-words.c` | follows num2words (lang_RU) | GPL-3.0-or-later (own code); upstream LGPL-2.1-or-later | — | consulted / port (to decide) | num2words notice if port |
 | `textnorm/rn/` (`rn-*.c/.h`) | NickZaitsev/ru_normalizr 5f3a016 (1.3.0) | MIT | NickZaitsev and contributors | port | MIT notice |
 | `textnorm/rn/rn-latdic.h`, `rn-tables-data.h`, `rn-units-data.h`, `rn-patterns.h` | ru_normalizr 5f3a016 data | MIT | NickZaitsev | generated | MIT notice |
@@ -84,7 +84,7 @@ this repository from upstream data; *consulted* = upstream read for behaviour on
 | `ru-stress.tsv` (built, not in git) | Wiktionary via kaikki.org | CC-BY-SA-4.0 | Wiktionary contributors | generated | attribution, licence, SA |
 | `firefox/*.patch` | Firefox `dom/media/webspeech/synth/speechd` | MPL-2.0 | Mozilla Foundation and contributors | modified | stays MPL-2.0 |
 | `silero/`, `extra/zonos3/` | own (models not included) | GPL-3.0-or-later | Grigory Tuboltsev | own | models only via downloader |
-| `scripts/`, `tests/` texts (`texts-ru.txt`, `ref-ru.tsv`, `vosk/texts.txt`) | own test sentences (to confirm) | GPL-3.0-or-later | — | own | — |
+| `scripts/`, `tests/` texts (`texts-ru.txt`, `ref-ru.tsv`, `onnx-modules/vosk/texts.txt`) | own test sentences (to confirm) | GPL-3.0-or-later | — | own | — |
 | `packaging/*/debian/` | own | per package (MIT, Apache-2.0, GPL-3+) | Grigory Tuboltsev | own | — |
 | `packaging/speech-dispatcher/*.patch`, `packaging/rhvoice/patches/*` | own patches to GPL-2+ / LGPL code | upstream licence of the patched file | Grigory Tuboltsev | own | — |
 

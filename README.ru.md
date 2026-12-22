@@ -24,7 +24,7 @@ speech-dispatcher.
 - **Латиница** в русском тексте записывается русскими буквами (запланировано).
 
 Основные голоса работают на [audio.cpp](https://github.com/0xShug0/audio.cpp) (GGML,
-процессор или Vulkan). Модули на ONNX оставлены как запасные.
+процессор или Vulkan).
 
 Часть движков и голосов ставится пакетами, остальные скачивает загрузчик из приложения
 настроек. Движки и голоса с несвободными лицензиями в пакеты не входят: вы устанавливаете
@@ -55,7 +55,7 @@ speech-dispatcher.
 | [TeraTTS v2](https://huggingface.co/TeraSpace/TeraTTSv2) | ru, en | OpenRAIL-M |
 
 Устаревшие модули на ONNX — запасной вариант для машин без подходящего бэкенда ggml; новые
-движки в них не добавляются: `sd_sherpa-onnx`, `sd_kokoro`, `sd_teratts`, `sd_silero`
+движки в них не добавляются, и они переносятся на audio.cpp: `sd_sherpa-onnx`, `sd_silero`
 (модель Silero под CC BY-NC-SA, её устанавливает пользователь, в пакеты она не входит).
 
 В PPA также есть RHVoice и espeak-ng (`linux-tts-espeak`) с нашими исправлениями и
@@ -90,7 +90,7 @@ speech-dispatcher с исправлениями перезагрузки нас�
    в CamelCase читаются плохо.
 2. **Ударения и ё** (`TextStress`, включено по умолчанию). Русские словари ударений,
    омографы разбирает Silero Stress, запасные варианты — RUAccent и правила. Вид отметки
-   зависит от голоса (U+0301, «+» или только ё); Vosk, Kokoro и TeraTTS ставят ударения
+   зависит от голоса (U+0301, «+» или только ё); Kokoro и TeraTTS ставят ударения
    сами.
 3. **Переписывание по произношению и фонемы** — для движков, которым это нужно.
 
@@ -117,7 +117,7 @@ PPA, описано в [packaging/README.md](packaging/README.md).
 ## Лицензия
 
 GPL-3.0-or-later, см. [LICENSE](LICENSE) (до 2026-11-20 код был под MIT).
-`vosk/vosk.c` — порт Python-пакета `vosk_tts`, а `kokoro/ru-g2p.c` — порт `ru_g2p.py` из
+`onnx-modules/vosk/vosk.c` — порт Python-пакета `vosk_tts`, а `kokoro/ru-g2p.c` — порт `ru_g2p.py` из
 kokoro-ru, оба под Apache-2.0. У моделей свои лицензии (OpenRAIL-M, Apache-2.0, CC-BY-4.0,
 CC-BY-NC-4.0 …), см. пакеты моделей. Модели Silero и silero-tts-onnx распространяются под
 CC BY-NC-SA 4.0 и в наши пакеты не входят.

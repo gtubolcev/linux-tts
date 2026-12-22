@@ -9,34 +9,24 @@ inputs (the front end), and the runtimes that run the neural network.
                            |
                     speech-dispatcher
                            |
-  +---------------+---------+-------------+------------+-----------+
-  |               |         |             |            |           |
-sd_sherpa-onnx  sd_kokoro  sd_teratts   sd_vosk     sd_silero   sd_rhvoice,
-(+ -vulkan-rs:    |         |             |            |         espeak-ng
- one binary,      |         |             |            |           |
- 2 names)         |         |             |            |           |
-  |               v         v             v            v           v
-  |   phonemizer: our C code: text -> phonemes      silero-     no neural
-  |   espeak-ng   (espeak-ng, dictionaries)          server     network:
-  |   (Piper),        |         |             |     (Python)    rule-based
-  |   sherpa front    |         |             |        |        synthesis,
-  |   end (others)    |         |             |        |        nothing to
-  v                   |         |             |        |        accelerate
-sherpa-onnx           |         |             |        |
-(model families)      |         |             |        |
-  |                   |         |             |        |
-  +---------+---------+---------+-------------+        |
-            |                                          |
-            v                                          v
-   +-------- ONNX Runtime (C) ----------+         ONNX Runtime 1.32
-   | CPU execution provider             |        (Python, CPU,
-   |                                    |    python3-onnxruntime-tts)
-   | 1.32, private: libonnxruntime-tts  |
-   | + Vulkan plugin EP (onnx-vulkan-rs,|
-   |   needs ONNX Runtime >= 1.24):     |
-   |   the *-vulkan-rs synthesizers     |
-   +------------------------------------+
+  +----------------+----------------+----------------+
+  |                |                |                |
+sd_audiocpp    sd_sherpa-onnx    sd_silero      sd_rhvoice,
+(+ -vulkan-rs) (+ -vulkan-rs)       |            espeak-ng
+  |                |                |                |
+  v                v                v                v
+audio.cpp       sherpa-onnx     silero-server   no neural network:
+(ggml: CPU,        |            (Python)        rule-based synthesis,
+ Vulkan)           v                |            nothing to accelerate
+             ONNX Runtime           v
+             (private copy,     ONNX Runtime
+              CPU, Vulkan       (Python, CPU)
+              plugin EP)
 ```
+
+sherpa-onnx and Silero are being moved to audio.cpp. `sd_vosk`, `sd_kokoro` and
+`sd_teratts` are retired (`onnx-modules/`). ONNX Runtime also runs the homograph
+models of the stress stage.
 
 Not packaged: `extra/zonos3` (ZONOS3-Mini on ggml/Vulkan, until its model
 stops inventing words). Pied's `piper-generic` (the `piper` command) is
@@ -45,10 +35,7 @@ replaced by the Piper voices of `sherpa-onnx`.
 | Module | Models | Front end | Runtime | Graphics card |
 |---|---|---|---|---|
 | `sd_sherpa-onnx` (synthesizers `sherpa-onnx`, `sherpa-onnx-vulkan-rs`) | Supertonic 3, Piper voices (`vits-piper-*`: piper-voice-* packages, the downloader), MMS, Pocket TTS | sherpa-onnx; for Piper espeak-ng in `sd_sherpa.c`, as piper-phonemize | ONNX Runtime | Piper, MMS, Supertonic: `-vulkan-rs`; Pocket: no |
-| `sd_kokoro` (ONNX, kept as a fallback; Kokoro-ru runs on `sd_audiocpp`) | Kokoro (Russian) | `kokoro/ru-g2p.c`, espeak-ng | ONNX Runtime | `kokoro-vulkan-rs` (ONNX Runtime Vulkan EP) |
 | `sd_audiocpp` (synthesizers `audiocpp`, `audiocpp-vulkan-rs`) | GGUF models of audio.cpp (`libaudiocpp-tts`): Piper (the Russian voices Irina, Denis, Ruslan), Supertonic, Pocket TTS, Kitten TTS, TeraTTS; Kokoro-ru; Silero Stress (stress, not a voice) | inside the library: espeak-ng (the private `linux-tts-espeak`) for Piper, the Kokoro-ru mapping (patch `kokoro-ru`) for Kokoro-ru; the module only prepares the text (stress, respell, lower case) | audio.cpp (ggml) | Vulkan: `-vulkan-rs` |
-| `sd_teratts` | TeraTTS | `teratts/`, stress dictionary | ONNX Runtime | not yet, as above |
-| `sd_vosk` | Vosk TTS | `vosk/vosk.c` | ONNX Runtime | not yet, as above |
 | `sd_zonos3` (`extra/`, not packaged) | ZONOS3-Mini | zonos3.cpp | ggml | Vulkan (`Zonos3Gpu`) |
 | (none yet) | kokoro.cpp | kokoro.cpp | ggml | Vulkan; a candidate, not tested |
 | `sd_silero` | Silero v5 (user-installed, non-commercial) | silero-tts-onnx | ONNX Runtime (Python) | no |
@@ -57,7 +44,7 @@ replaced by the Piper voices of `sherpa-onnx`.
 ## The module frame
 
 All modules are built on `common/tts-module.c`; an engine file
-(`sherpa/sd_sherpa.c`, `audiocpp/sd_audiocpp.c`, `vosk/sd_vosk.c`, ...) only
+(`sherpa/sd_sherpa.c`, `audiocpp/sd_audiocpp.c`, `silero/sd_silero.c`, ...) only
 fills a `TtsEngine`: its configuration keys, its voices, how to load a model,
 how to speak one piece of text, and (`text_profile`) which text stages its
 voice wants (`TtsTextProfile`: `stress`, the stress `mark`, `lowercase`,
@@ -147,7 +134,6 @@ What turns the text into the model's input, per voice family:
 | Pocket TTS | the model | the model | the model's tokenizer |
 | Kokoro | espeak-ng | stress dictionaries (`common/ru-stress.c`, below) | IPA from espeak-ng, as kokoro-ru's `ru_g2p.py` (`kokoro/ru-g2p.c`) |
 | TeraTTS | numbers spelt out in `teratts/teratts.c` | stress dictionaries (`common/ru-stress.c`, below); "+" before a vowel wins | characters with stress marks |
-| Vosk | `vosk/vosk.c` (as vosk_tts) | the model's dictionary, g2p for missing words | the model's phonemes, plus BERT tokens |
 | RHVoice, espeak-ng | built in | built in | built in |
 
 ### The Russian text path (audio.cpp voices)
@@ -233,9 +219,7 @@ device (CPU, graphics card). They are used differently:
 - the choice of the execution provider ("cpu", "cuda", ...; our patch adds
   "vulkan").
 
-The arithmetic itself is done by ONNX Runtime. Our own modules (`sd_kokoro`,
-`sd_teratts`, `sd_vosk`) do sherpa's part themselves, in C, for models sherpa
-does not know or does worse (the Russian stress dictionaries).
+The arithmetic itself is done by ONNX Runtime.
 
 ## The Vulkan path
 

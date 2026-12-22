@@ -263,6 +263,7 @@ vosk_text_profile (const TtsVoice *voice, TtsTextProfile *p)
 {
   p->stress = TRUE;
   p->mark = RU_STRESS_PLUS;
+  p->hard_e = TRUE;
 }
 
 

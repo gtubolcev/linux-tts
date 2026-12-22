@@ -7,13 +7,13 @@ Files: *
 Copyright: 2026 Grigory Tuboltsev
 License: GPL-3+
 
-Files: vosk/vosk.c
+Files: onnx-modules/vosk/vosk.c
 Copyright: 2026 Grigory Tuboltsev
 License: GPL-3+
 Comment: A C port of the Python vosk_tts package of Alpha Cephei
  (Apache-2.0).
 
-Files: kokoro/*
+Files: kokoro/* onnx-modules/kokoro/*
 Copyright: 2026 Grigory Tuboltsev
 License: GPL-3+
 Comment: ru-g2p.c is a port of ru_g2p.py of zaakirio/kokoro-ru (Apache-2.0),
@@ -47,7 +47,7 @@ License: GPL-3+
 Comment: ru_rules, ru_list and ru_emoji of espeak-ng master (fe4ad0a),
  which honour the stress mark U+0301; compiled into ru_dict at build time.
 
-Files: teratts/teratts.c
+Files: onnx-modules/teratts/teratts.c
 Copyright: 2026 Grigory Tuboltsev
 License: GPL-3+
 Comment: Follows teratts.py of TeraSpace/TeraTTSv2 (the text preparation

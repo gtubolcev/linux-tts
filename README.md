@@ -23,7 +23,7 @@ needs and in what form it takes stress marks. The stages are shared by all of th
 - **Latin words** in Russian text are written in Russian letters (planned).
 
 The main voices run on [audio.cpp](https://github.com/0xShug0/audio.cpp) (GGML; CPU or
-Vulkan). The ONNX modules are kept as a fallback.
+Vulkan).
 
 Some engines and voices come as packages; others are fetched by the downloader in the
 settings app. Engines and voices under non-free licences are not part of the packages: you
@@ -55,7 +55,7 @@ The main module is `sd_audiocpp` (`audiocpp/`), on
 | [TeraTTS v2](https://huggingface.co/TeraSpace/TeraTTSv2) | ru, en | OpenRAIL-M |
 
 Legacy ONNX modules, a fallback for machines without a usable ggml back end; they get no
-new engines: `sd_sherpa-onnx`, `sd_kokoro`, `sd_teratts`, `sd_silero` (the Silero model is
+new engines and are being moved to audio.cpp: `sd_sherpa-onnx`, `sd_silero` (the Silero model is
 CC BY-NC-SA and is installed by the user, not packaged).
 
 The PPA also carries RHVoice and espeak-ng
@@ -89,7 +89,7 @@ Before a voice reads the text, the modules run the same stages:
    names are read badly.
 2. **Stress and ё** (`TextStress`, on by default). Russian stress dictionaries, homographs
    resolved by Silero Stress with RUAccent and rules as fallback. The mark depends on the
-   voice (U+0301, "+", or only ё); Vosk, Kokoro and TeraTTS find the stress themselves.
+   voice (U+0301, "+", or only ё); Kokoro and TeraTTS find the stress themselves.
 3. **Respelling and phonemes** for engines that need them.
 
 The stages are also a private library, `liblinux-tts-text.so.0` (package
@@ -115,7 +115,7 @@ separately.
 ## License
 
 GPL-3.0-or-later, see [LICENSE](LICENSE) (until 2026-11-20 the code was MIT).
-`vosk/vosk.c` ports the Python `vosk_tts` package and `kokoro/ru-g2p.c` ports `ru_g2p.py`
+`onnx-modules/vosk/vosk.c` ports the Python `vosk_tts` package and `kokoro/ru-g2p.c` ports `ru_g2p.py`
 of kokoro-ru, both Apache-2.0. The models have licenses of their own (OpenRAIL-M,
 Apache-2.0, CC-BY-4.0, CC-BY-NC-4.0 …), see the model packages. The Silero models and
 silero-tts-onnx are CC BY-NC-SA 4.0 and are not packaged here.
