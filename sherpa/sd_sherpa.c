@@ -102,7 +102,9 @@ static float cfg_silence_scale = 1.0f;
 #error "VULKAN_EP_LIBRARY comes from meson"
 #endif
 static gboolean cfg_vulkan = FALSE;      /* Provider "vulkan" */
-static guint cfg_families = ~0u;          /* Families, a bit per Family */
+/* Families, a bit per Family; MMS ("vits") reads badly and is off unless
+ * the configuration names it */
+static guint cfg_families = ~(1u << FAMILY_VITS);
 
 static GPtrArray *models = NULL;
 static GPtrArray *voices = NULL;          /* Voice, sorted */
