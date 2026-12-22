@@ -79,3 +79,4 @@ same number. All of them are on in the normal mode; flags 0 give the original ou
 - "предстательной железы" → "желез+ы" (was "ж+елезы"); "щитовидные железы" → "ж+елезы" (rule in ru-homograph-rules.c).
 - "серотонинергическую" and 10 more -ергический adjectives are read with hard «нэ».
 - R46: addresses: known words are read, unknown ones spelled by English letter names; "https://" is not read (R33); Samsung → "самсунг" (was "сэмсэн").
+- R47: English words the table lacks are read as espeak-ng says them ("wireguard" → "в+айэргард", "nginx" → "+энджин экс"); xiaomi, huawei, grafana, systemd, redis in the word table.

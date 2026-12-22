@@ -25,6 +25,10 @@ char *rn_normalize(const char *text, size_t len);
 /* only the latinization stage, for the output of another normalizer: every Latin word and
  * letter left in the text in Cyrillic, the rest untouched. Same conditions as rn_normalize(). */
 char *rn_latinize(const char *text, size_t len);
+/* R47: how to pronounce an English word the IPA table lacks (espeak-ng style IPA into ipa,
+ * 0 or -1). Without it, or when it fails, the letters are transliterated by rules. */
+typedef int (*rn_g2p_fn)(const char *word, char *ipa, size_t len);
+void rn_set_g2p(rn_g2p_fn fn);
 /* frees everything, for leak checkers at exit; rn_open() may not be called again */
 void rn_close(void);
 

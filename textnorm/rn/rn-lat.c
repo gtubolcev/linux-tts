@@ -9,6 +9,8 @@
 
 #include "rn-dic.h"
 #include "rn-lat.h"
+#include "rn-num.h"
+#include "rn.h"
 #include "rn-pass.h"
 #include "rn-pat.h"
 #include "rn-pystr.h"
@@ -347,6 +349,82 @@ static int letter_repl(const rn_match *m, rn_str *out, void *ctx)
 	return name ? rn_str_utf8(out, name) : rn_str_put(out, l, n);
 }
 
+static rn_g2p_fn g2p;
+
+void rn_set_g2p(rn_g2p_fn fn)
+{
+	g2p = fn;
+}
+
+/* R47 (the user's choice, 2026-12-22): a word the table lacks is read as espeak-ng says it.
+ * 1 and appended to out, 0 not ours, -1 out of memory. */
+static int guess_reading(const rn_str *w, rn_str *out)
+{
+	/* Russian surnames in Latin letters: espeak reads them as English ones */
+	static const char *const RUSSIAN[] = {"ov", "ova", "ev", "eva", "enko", "chuk", "sky", "skiy", "skaya"};
+	/* espeak symbols that _ipa_to_russian does not have; θ is "т" ("тандерберд") */
+	static const char32_t *const ESPEAK[][2] = {
+		{U"ɐ", U"a"}, {U"ᵻ", U"ɪ"}, {U"ɹ", U"r"}, {U"ɡ", U"g"}, {U"ɫ", U"l"}, {U"o", U"ɔ"},
+		{U"x", U"h"}, {U"θ", U"t"}, {U"\u200d", U""}, {U"\u02d0", U""}, {U"\u0329", U""}, {U"\u0303", U""},
+	};
+	char a[41], ipa[256];
+	if (!g2p || !(rn_fixes & RN_FIX_LAT_G2P) || w->n < 3 || w->n >= sizeof a)
+		return 0;
+	for (size_t i = 0; i < w->n; i++) {
+		if (w->s[i] < 'a' || w->s[i] > 'z')
+			return 0;
+		a[i] = (char)w->s[i];
+	}
+	a[w->n] = 0;
+	for (size_t i = 0; i < sizeof RUSSIAN / sizeof *RUSSIAN; i++) {
+		size_t k = strlen(RUSSIAN[i]);
+		if (w->n > k && !strcmp(a + w->n - k, RUSSIAN[i]))
+			return 0;
+	}
+	if (g2p(a, ipa, sizeof ipa) < 0 || !*ipa)
+		return 0;
+	rn_str t = {0};
+	int r = rn_str_utf8(&t, ipa) < 0 ? -1 : 0;
+	for (size_t i = 0; r == 0 && i < sizeof ESPEAK / sizeof *ESPEAK; i++)
+		if (rn_py_rereplace(&t, (const uint32_t *)ESPEAK[i][0], (const uint32_t *)ESPEAK[i][1]) < 0)
+			r = -1;
+	/* ipa_to_russian() drops the stress unless asked: keep it here */
+	int vowels = 0;
+	rn_str u = {0};
+	for (size_t i = 0; r == 0 && i < t.n; i++)
+		if (rn_str_putc(&u, t.s[i] == STRESS ? '\'' : t.s[i]) < 0)
+			r = -1;
+	if (r == 0 && ipa_to_russian(&u) < 0)
+		r = -1;
+	for (size_t i = 0; r == 0 && i < u.n; i++)
+		for (const uint32_t *v = RN_U("аеёиоуыэюя"); *v; v++)
+			vowels += u.s[i] == *v;
+	/* "'" stands before the syllable: the mark goes before its vowel, in words of two or more */
+	int pending = 0;
+	for (size_t i = 0; r == 0 && i < u.n; i++) {
+		uint32_t c = u.s[i];
+		int vowel = 0;
+		for (const uint32_t *v = RN_U("аеёиоуыэюя"); *v; v++)
+			vowel |= c == *v;
+		if (c == '\'') {
+			pending = 1;
+			continue;
+		}
+		if (pending && vowel) {
+			if (vowels > 1 && rn_str_putc(out, '+') < 0)
+				r = -1;
+			pending = 0;
+		}
+		/* only Russian letters and spaces may come out */
+		if (r == 0 && (c == ' ' || (c >= 0x430 && c <= 0x44F) || c == 0x451) &&
+		    rn_str_putc(out, c) < 0)
+			r = -1;
+	}
+	rn_str_free(&u);
+	rn_str_free(&t);
+	return r < 0 ? -1 : 1;
+}
+
 /* the reading of one lowered token ("’" already "'") */
 static int word_reading(const rn_str *w, rn_str *out)
 {
@@ -361,6 +439,12 @@ static int word_reading(const rn_str *w, rn_str *out)
 		if (k == 0 && fused.n != w->n)
 			k = convert(fused.s, fused.n, &t);
 		if (k == 0) {
+			int g = guess_reading(w, out);
+			if (g) {
+				rn_str_free(&fused);
+				rn_str_free(&t);
+				return g < 0 ? -1 : 0;
+			}
 			if (!fused.s && rn_str_put(&fused, RN_U(""), 0) < 0)
 				k = -1;
 			else if (dic_fallback(&fused) < 0 || rn_str_put(out, fused.s, fused.n) < 0)

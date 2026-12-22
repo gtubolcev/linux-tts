@@ -410,6 +410,56 @@ spawn_helper (TtsNorm *n)
 
 
 
+#ifdef HAVE_RN
+/* R47: espeak-ng's pronunciation of an English word, from the distribution's program (a
+ * process of its own: the engines may hold espeak's global state).  Cached; no program, no
+ * guessing. */
+#define G2P_CACHE 4096
+
+static int
+espeak_ipa (const char *word, char *ipa, size_t len)
+{
+  static GMutex lock;
+  static GHashTable *cache;
+  static gboolean missing;
+  const gchar *hit;
+  int r = -1;
+
+  g_mutex_lock (&lock);
+  if (cache == NULL)
+    cache = g_hash_table_new_full (g_str_hash, g_str_equal, g_free, g_free);
+  hit = g_hash_table_lookup (cache, word);
+  if (hit == NULL && !missing)
+    {
+      const gchar *argv[] = { "espeak-ng", "-q", "--ipa", "-v", "en-us", "--", word, NULL };
+      /* a module's own espeak data is of another version */
+      gchar **env = g_environ_unsetenv (g_get_environ (), "ESPEAK_DATA_PATH");
+      gchar *out = NULL;
+      gint status = 0;
+
+      if (!g_spawn_sync (NULL, (gchar **) argv, env, G_SPAWN_SEARCH_PATH | G_SPAWN_STDERR_TO_DEV_NULL,
+                         NULL, NULL, &out, NULL, &status, NULL))
+        missing = TRUE;
+      else if (g_spawn_check_wait_status (status, NULL))
+        {
+          if (g_hash_table_size (cache) >= G2P_CACHE)
+            g_hash_table_remove_all (cache);
+          g_hash_table_insert (cache, g_strdup (word), g_strdup (g_strstrip (out)));
+          hit = g_hash_table_lookup (cache, word);
+        }
+      g_free (out);
+      g_strfreev (env);
+    }
+  if (hit != NULL && strlen (hit) < len)
+    {
+      strcpy (ipa, hit);
+      r = 0;
+    }
+  g_mutex_unlock (&lock);
+  return r;
+}
+#endif
+
 /* the c engine: loads rn once per process (all TtsNorm share it); FALSE
  * leaves the python engine */
 static gboolean
@@ -437,7 +487,8 @@ c_start (TtsNorm *n)
           g_printerr ("tts-norm: no rn data in %s; using ru_normalizr (python)\n", n->cfg.data);
           opened = -1;
         }
-      else if (rn_open (morph, ipa, RN_FIXES_ALL, RN_N2W_FIXES_ALL, err, sizeof err) < 0)
+      else if (rn_set_g2p (espeak_ipa),
+               rn_open (morph, ipa, RN_FIXES_ALL, RN_N2W_FIXES_ALL, err, sizeof err) < 0)
         {
           g_printerr ("tts-norm: rn: %s; using ru_normalizr (python)\n", err);
           opened = -1;
@@ -954,6 +1005,7 @@ latin_stage (TtsNorm *n, gchar *text)
       gchar *ipa = g_build_filename (n->cfg.data, "en-ipa.tsv", NULL);
       char err[512];
 
+      rn_set_g2p (espeak_ipa);
       open = rn_open (morph, ipa, RN_FIXES_ALL, RN_N2W_FIXES_ALL, err, sizeof err) == 0;
       if (!open)
         {
