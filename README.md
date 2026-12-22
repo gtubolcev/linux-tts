@@ -8,8 +8,8 @@ run locally, on the CPU or the graphics card; your text is never sent anywhere.
 The project plugs into [speech-dispatcher](https://github.com/brailcom/speechd), so it works
 with Orca, Firefox, `spd-say` and other programs that speak through speech-dispatcher.
 
-At present the project is tested with Russian. Adding and testing English, German and other
-languages will follow soon.
+At present the project is tested with Russian, and partly with English. Adding and testing
+English, German and other languages will follow soon.
 
 The modules are built on a common frame. Each voice has a profile: which text stages it
 needs and in what form it takes stress marks. The stages are shared by all of them:
