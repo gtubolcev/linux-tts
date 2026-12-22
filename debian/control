@@ -72,7 +72,7 @@ Architecture: any
 Depends: speech-dispatcher-kokoro-data (= ${binary:Version}), linux-tts-espeak, libaudiocpp-tts (= ${audiocpp:Version}), speech-dispatcher (>= 0.12~), ${misc:Depends}, ${shlibs:Depends}
 # python3: the model installer audiocpp-models.py (the settings app runs it)
 Recommends: speech-dispatcher-text-normalizer, python3
-# python3-numpy, python3-onnx: the installer converts Kokoro and TeraTTS with them
+# python3-numpy, python3-onnx: the installer converts Kokoro, TeraTTS (both) and Silero (numpy) with them
 Suggests: python3-numpy, python3-onnx
 Description: Speech Dispatcher module for audio.cpp voices (ggml)
  Speaks with the speech models of audio.cpp on ggml: Piper, Kokoro,
