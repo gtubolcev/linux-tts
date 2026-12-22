@@ -12,11 +12,24 @@ Settings: [xfce4-speech-settings](https://github.com/gtubolcev/xfce4-speech-sett
 
 | Module | Engine | Languages |
 |---|---|---|
-| `audiocpp/` — `sd_audiocpp` | **Supertonic 3**, Piper, Pocket TTS (en, fr, de, it, es, pt; ru as Shtorm), Kokoro (ru), TeraTTS, tiny-voca-ru (ru), on [audio.cpp](https://github.com/0xShug0/audio.cpp) (ggml; CPU or Vulkan) | many |
+| `audiocpp/` — `sd_audiocpp` | [audio.cpp](https://github.com/0xShug0/audio.cpp) (ggml; CPU or Vulkan); voices below | many |
 | `sherpa/` — `sd_sherpa-onnx` (legacy, ONNX) | [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) (ONNX Runtime): Piper, Supertonic 3, Pocket TTS, MMS | 40+ |
 | `kokoro/` — `sd_kokoro` (legacy, ONNX) | Russian [Kokoro](https://huggingface.co/zaakirio/kokoro-ru), ONNX, with a C port of its G2P | ru |
 | `teratts/` — `sd_teratts` (legacy, ONNX) | [TeraTTS](https://huggingface.co/TeraTTS) (OpenRAIL-M), ONNX | ru, en |
 | `silero/` — `sd_silero` (legacy, ONNX) | [Silero](https://github.com/snakers4/silero-models) v5_6_ru; the model is CC BY-NC-SA and is installed by the user, not packaged | ru |
+
+Voices of `sd_audiocpp`:
+
+| Voices | Languages | Licence of the model |
+|---|---|---|
+| [Supertonic 3](https://huggingface.co/Supertone/supertonic-3) | ru in our catalogue | OpenRAIL-M |
+| [Piper](https://github.com/OHF-Voice/piper1-gpl) | ru, en, de, fr, es, it, pl, kk packaged; more in the settings app | per voice |
+| [Pocket TTS](https://huggingface.co/kyutai/pocket-tts) | en, fr, de, it, es, pt | CC BY 4.0 |
+| [Shtorm](https://huggingface.co/ArtShtorm/Shtorm-PocketTTS-RU) (Pocket TTS), 206 voices | ru | CC BY 4.0 |
+| [tiny-voca-ru](https://huggingface.co/egnch/tiny-voca-ru) | ru | Apache-2.0 |
+| [Kokoro-82M](https://huggingface.co/hexgrad/Kokoro-82M) | en, es, fr, hi, it, pt | Apache-2.0 |
+| [Kokoro-ru](https://huggingface.co/zaakirio/kokoro-ru) | ru | OpenRAIL |
+| [TeraTTS v2](https://huggingface.co/TeraSpace/TeraTTSv2) | ru, en | OpenRAIL-M |
 
 `sd_audiocpp` is the main module. The ONNX modules are legacy: they stay as a fallback for
 machines without a usable ggml back end and get no new engines. The PPA also carries RHVoice and espeak-ng
