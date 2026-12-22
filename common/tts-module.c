@@ -420,11 +420,11 @@ norm_signature (const TtsNormConfig *c)
 static gchar *
 stress_signature (const TtsStressConfig *c)
 {
-  return g_strdup_printf ("%d\x1f%s\x1f%d\x1f%d\x1f%s\x1f%s\x1f%d\x1f%d", c->enabled,
+  return g_strdup_printf ("%d\x1f%s\x1f%d\x1f%d\x1f%s\x1f%s\x1f%d\x1f%d\x1f%s", c->enabled,
                           c->dictionary ? c->dictionary : "", c->mark, c->mark_set,
                           c->homographs ? c->homographs : "",
                           c->homographs_dir ? c->homographs_dir : "", c->homographs_threads,
-                          c->homographs_idle);
+                          c->homographs_idle, c->silero_model ? c->silero_model : "");
 }
 
 static gchar *
@@ -937,7 +937,8 @@ probe_model (gpointer m, GError **error)
   argv[2] = NULL;
   envp = g_environ_setenv (g_get_environ (), "LINUX_TTS_PROBE", voice, TRUE);
   /* stdin and stdout /dev/null: the child must not talk to the server */
-  if (!g_spawn_async (NULL, argv, envp, G_SPAWN_DO_NOT_REAP_CHILD | G_SPAWN_STDOUT_TO_DEV_NULL,
+  if (!g_spawn_async (NULL, argv, envp, G_SPAWN_DO_NOT_REAP_CHILD | G_SPAWN_STDOUT_TO_DEV_NULL
+                    | G_SPAWN_STDIN_FROM_DEV_NULL,
                       probe_setup, NULL, &pid, &e))
     {
       TTS_ERR ("no test load of %s: %s", voice, e->message);
@@ -2289,7 +2290,9 @@ module_speak (char *data, size_t bytes, SPDMessageType msgtype)
   if (closed || voices == NULL || voices->len == 0)
     return 0;
   m = g_new0 (Msg, 1);
-  m->data = g_strndup (data, bytes);
+  /* clients may send bytes that are not UTF-8 (KEY, broken text): the
+   * stages below assume valid UTF-8 */
+  m->data = g_utf8_make_valid (data, bytes);
   m->bytes = strlen (m->data);
   m->type = msgtype;
   m->s.voice_name = g_strdup (set_voice_name);
