@@ -282,6 +282,20 @@ static int dic_fallback(rn_str *w)
 	return r;
 }
 
+int rn_lat_known(const uint32_t *w, size_t n)
+{
+	char a[40];
+	if (!ipa_line || !n || n >= sizeof a)
+		return 0;
+	for (size_t i = 0; i < n; i++) {
+		if (w[i] >= 0x80)
+			return 0;
+		a[i] = (char)w[i];
+	}
+	a[n] = 0;
+	return ipa_get(a) != NULL;
+}
+
 /* ---- apply_latinization ---- */
 
 static int neighbour_letter(uint32_t c)

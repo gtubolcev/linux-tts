@@ -3,6 +3,8 @@
 #include <string.h>
 
 #include "rn-pass.h"
+#include "rn-num.h"
+#include "rn-lat.h"
 #include "rn-pat.h"
 #include "rn-util.h"
 
@@ -136,6 +138,56 @@ static int alnum_chunk(struct join *j, const uint32_t *s, size_t n)
 	return r;
 }
 
+/* R46 (the user's rule, 2026-12-22): a word of an address is read if it is known (our table or
+ * the dictionary), else spelled by English letter names: "qwz" → "кью дабл ю зэд".  "ru" and
+ * short words are handled apart; ".com" is "дот ком". */
+static const char32_t *const LETTERS[26] = {
+	U"эй", U"би", U"си", U"ди", U"и", U"эф", U"джи", U"эйч", U"ай", U"джей", U"кей", U"эл", U"эм",
+	U"эн", U"оу", U"пи", U"кью", U"ар", U"эс", U"ти", U"ю", U"ви", U"дабл ю", U"экс", U"уай", U"зэд",
+};
+
+static int url_word(struct join *j, const uint32_t *s, size_t n)
+{
+	uint32_t low[40];
+	if (n >= 40)
+		return join_put(j, s, n);
+	for (size_t i = 0; i < n; i++)
+		low[i] = s[i] | 0x20;
+	if (rn_eq_ascii_ci(s, n, "ru"))
+		return join_put(j, RN_U("ру"), 2);
+	if (rn_eq_ascii_ci(s, n, "www"))
+		return join_put(j, RN_U("вэ вэ вэ"), 8);
+	if (rn_eq_ascii_ci(s, n, "docs"))
+		return join_put(j, RN_U("докс"), 4);
+	/* left in Latin letters: the latinization stage reads it */
+	if (rn_tech_word(low, n) || (n > 2 && rn_lat_known(low, n)))
+		return join_put(j, s, n);
+	/* two known words written together: "smartphones" → "smart phones" */
+	for (size_t k = 4; k + 4 <= n; k++)
+		if (rn_lat_known(low, k) && rn_lat_known(low + k, n - k))
+			return join_put(j, s, k) < 0 ? -1 : join_put(j, s + k, n - k);
+	for (size_t i = 0; i < n; i++) {
+		const uint32_t *l = (const uint32_t *)LETTERS[low[i] - 'a'];
+		if (join_put(j, l, rn_u32len(l)) < 0)
+			return -1;
+	}
+	return 0;
+}
+
+static int url_chunk(struct join *j, const uint32_t *s, size_t n)
+{
+	for (size_t i = 0; i < n;) {
+		size_t k = i;
+		int dig = rn_is_ascii_digit(s[i]);
+		while (k < n && rn_is_ascii_digit(s[k]) == dig)
+			k++;
+		if ((dig ? read_digit_run(j, s + i, k - i) : url_word(j, s + i, k - i)) < 0)
+			return -1;
+		i = k;
+	}
+	return 0;
+}
+
 /* _normalize_url, appended to out */
 static int normalize_url(const uint32_t *url, size_t n, rn_str *out)
 {
@@ -149,7 +201,9 @@ static int normalize_url(const uint32_t *url, size_t n, rn_str *out)
 			size_t k = i;
 			while (k < n && (rn_is_ascii_alpha(url[k]) || rn_is_ascii_digit(url[k])))
 				k++;
-			if (rn_eq_ascii_ci(url + i, k - i, "ru") && i > 0 && url[i - 1] == '.')
+			if (rn_fixes & RN_FIX_URL_READ)
+				r = url_chunk(&j, url + i, k - i);
+			else if (rn_eq_ascii_ci(url + i, k - i, "ru") && i > 0 && url[i - 1] == '.')
 				r = rn_puts(&t, j.any ? RN_U(" ру") : RN_U("ру")), j.any = 1;
 			else if (rn_eq_ascii_ci(url + i, k - i, "docs"))
 				r = rn_puts(&t, j.any ? RN_U(" докс") : RN_U("докс")), j.any = 1;
@@ -167,6 +221,12 @@ static int normalize_url(const uint32_t *url, size_t n, rn_str *out)
 				w = (const uint32_t *)SEPARATOR_WORDS[s].w;
 				wn = rn_u32len(w);
 			}
+		if ((rn_fixes & RN_FIX_URL_READ) && c == '.' && i + 4 <= n &&
+		    rn_eq_ascii_ci(url + i + 1, 3, "com") &&
+		    (i + 4 == n || !(rn_is_ascii_alpha(url[i + 4]) || rn_is_ascii_digit(url[i + 4])))) {
+			w = RN_U("дот");
+			wn = 3;
+		}
 		r = join_put(&j, w, wn);
 		i++;
 	}

@@ -64,10 +64,13 @@ static const struct {
 	{"nvidia", RN_U("энвидиа")},
 	{"org", RN_U("орг")},
 	{"python", RN_U("пайтон")},
+	{"samsung", RN_U("самсунг")},
 	{"telegram", RN_U("телеграм")},
 	{"thunderbird", RN_U("тандербёрд")},
 	{"ubuntu", RN_U("убунту")},
+	{"wikipedia", RN_U("википедия")},
 	{"www", RN_U("вэ вэ вэ")},
+	{"yandex", RN_U("яндекс")},
 	{"youtube", RN_U("ютуб")},
 };
 
@@ -310,6 +313,44 @@ static size_t unit_ratio(const uint32_t *s, size_t n, size_t i, const char32_t *
 }
 
 
+/* a genitive month name starting at s[i]; its length, 0 if none */
+static size_t month_at(const uint32_t *s, size_t n, size_t i)
+{
+	static const char32_t *const M[12] = {U"января", U"февраля", U"марта", U"апреля", U"мая", U"июня",
+					      U"июля", U"августа", U"сентября", U"октября", U"ноября", U"декабря"};
+	for (size_t m = 0; m < 12; m++) {
+		size_t l = 0;
+		while (M[m][l] && i + l < n && s[i + l] == (uint32_t)M[m][l])
+			l++;
+		if (!M[m][l])
+			return l;
+	}
+	return 0;
+}
+
+/* R45: is s[i..i+4) a year after "<month> (<day> <month> …) " and not yet followed by "г"? */
+static int old_style_year(const uint32_t *s, size_t n, size_t i)
+{
+	if (i < 8 || i + 4 > n || s[i - 1] != ' ' || s[i - 2] != ')' || (s[i] != '1' && s[i] != '2'))
+		return 0;
+	for (size_t k = 1; k < 4; k++)
+		if (!rn_is_ascii_digit(s[i + k]))
+			return 0;
+	if (i + 4 < n && (word_char(s[i + 4]) || (s[i + 4] == ' ' && i + 5 < n && s[i + 5] == 0x433)))
+		return 0;
+	size_t o = i - 2;
+	while (o && i - o < 60 && s[o] != '(')
+		o--;
+	if (s[o] != '(' || o < 4 || s[o - 1] != ' ' || !rn_is_ascii_digit(s[o + 1]))
+		return 0;
+	int inside = 0, before = 0;
+	for (size_t k = o + 1; k < i - 2; k++)
+		inside |= month_at(s, n, k) != 0;
+	for (size_t k = o >= 10 ? o - 10 : 0; k < o - 1; k++)
+		before |= k + month_at(s, n, k) == o - 1;
+	return inside && before;
+}
+
 /* R43: a Russian phone number written "8 (800) 555-35-35", "8-913-123-45-67", "7 495 123 45 67"
  * (no "+", so the international stage skips it). Returns the end or 0. Needs three separators or
  * brackets, so a plain run of digits stays a number. */
@@ -446,6 +487,13 @@ int rn_run_tech(const rn_str *in, rn_str *out)
 					continue;
 				}
 			}
+		}
+		/* R45: "21 декабря (8 января) 1401" → "… 1401 года" (old and new style) */
+		if ((rn_fixes & RN_FIX_TECH_NUM) && old_style_year(s, n, i)) {
+			if (rn_str_put(out, s + done, i + 4 - done) < 0 || rn_puts(out, RN_U(" года")) < 0)
+				return -1;
+			done = i += 4;
+			continue;
 		}
 		/* R42: "ауд. 304", "упр. 113", "2019 г.в." (words the abbreviation table lacks) */
 		if ((rn_fixes & RN_FIX_TECH_NUM) && cyr && (!i || !word_char(s[i - 1]))) {

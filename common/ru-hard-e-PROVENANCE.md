@@ -92,3 +92,6 @@ Part 7 final: 203–210 (де-факто, де-юре, дебюрократиз�
 Part 8 (211–240): accepted as dictionary (hard дэ); the user says soft д in all де- words, kept dictionary for now (rule DE_HARD in final-rules.txt).
 
 2026-12-16: review by eye stopped at ~270 of 917 (list A). Part 9 (241–270): accepted as dictionary. The user: only «дека» (дэка) sounds natural hard. Everything from 271 to the end of A stays as in the official dictionary, UNREVIEWED by ear; to be checked later. The user's own ear is not enough: a survey of people of different ages is needed (his speech is newer than the dictionaries'). Status of the final lists: A (917, 270 reviewed by one speaker), B (11), S (3 soft), over-ear (15), rules in final-rules.txt (модел, веб-, DE_HARD), V (112 variants, soft), D (288, unused).
+
+## Added 2026-12-22
+- 11 adjectives in -ергический (серотонинергический … нитрергический), hard «нэ»: the user heard «серотонинергическую» read with a soft н. Added by hand (energy family already had «э»), not from the dictionary sources above.

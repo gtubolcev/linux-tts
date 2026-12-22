@@ -143,9 +143,23 @@ char *rn_normalize(const char *text, size_t len)
 	return run(rn_run_pipeline, text, len);
 }
 
+/* URLs first (scheme dropped, dots and slashes named, as in the pipeline), then the Latin words */
+static int latin_stages(const rn_str *in, rn_str *out)
+{
+	rn_str a = {0}, b = {0};
+	int r = rn_run_urls(in, &a);
+	if (r >= 0)
+		r = rn_run_noscheme(&a, &b);
+	if (r >= 0)
+		r = rn_run_latinization(&b, out);
+	rn_str_free(&a);
+	rn_str_free(&b);
+	return r;
+}
+
 char *rn_latinize(const char *text, size_t len)
 {
-	return run(rn_run_latinization, text, len);
+	return run(latin_stages, text, len);
 }
 
 void rn_close(void)
