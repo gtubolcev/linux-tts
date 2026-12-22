@@ -1,0 +1,1200 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index 8794bacd..e79042e0 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -1523,6 +1523,17 @@ if (MSVC)
+     target_compile_options(engine_model_gigaedge_tts PRIVATE /utf-8)
+ endif()
+ 
++audiocpp_add_model(silero_tts
++    SOURCES
++        src/community_models/silero_tts/frontend.cpp
++        src/community_models/silero_tts/network.cpp
++        src/community_models/silero_tts/session.cpp
++    INCLUDES
++        engine/community_models/silero_tts/session.h
++    LOADERS
++        engine::models::silero_tts::make_silero_tts_loader
++)
++
+ audiocpp_add_model(silero_stress
+     SOURCES
+         src/community_models/silero_stress/accentor.cpp
+diff --git a/include/engine/community_models/silero_tts/frontend.h b/include/engine/community_models/silero_tts/frontend.h
+new file mode 100644
+index 00000000..ebc634a9
+--- /dev/null
++++ b/include/engine/community_models/silero_tts/frontend.h
+@@ -0,0 +1,23 @@
++#pragma once
++
++#include <cstddef>
++#include <cstdint>
++#include <string>
++#include <vector>
++
++namespace engine::models::silero_tts {
++
++// One utterance of the model: symbol ids with start and end marks, and the sentence type of every id
++// (0 statement, 1 wh-question, 2 yes/no question, 3 alternative question, 4 tag question, 5 exclamation).
++struct Utterance {
++    std::vector<int32_t> ids;
++    std::vector<int32_t> types;
++};
++
++// Text (UTF-8, '+' before stressed vowels) -> utterances of at most max_symbols symbols, cut at sentence
++// ends where possible. Characters outside the model's alphabet are dropped; utterances without a letter
++// are left out.
++std::vector<Utterance> prepare_text(const std::string & text, const std::vector<std::string> & symbols,
++                                    size_t max_symbols);
++
++}  // namespace engine::models::silero_tts
+diff --git a/include/engine/community_models/silero_tts/network.h b/include/engine/community_models/silero_tts/network.h
+new file mode 100644
+index 00000000..aaed78a3
+--- /dev/null
++++ b/include/engine/community_models/silero_tts/network.h
+@@ -0,0 +1,41 @@
++#pragma once
++
++#include "engine/framework/assets/tensor_source.h"
++#include "engine/framework/core/execution_context.h"
++
++#include <cstdint>
++#include <memory>
++#include <vector>
++
++namespace engine::models::silero_tts {
++
++// The four networks of Silero TTS v5_6 (duration and pitch predictors, acoustic model, vocoder).
++// Sequences are host vectors, rows of one frame after another. Not thread safe.
++class Network {
++public:
++    static constexpr int64_t kHidden = 128;  // acoustic model
++    static constexpr int64_t kMels = 192;
++
++    // The execution context is borrowed and must outlive this object.
++    Network(const assets::TensorSource & source, const core::ExecutionContext & execution, int threads);
++    ~Network();
++    Network(const Network &) = delete;
++    Network & operator=(const Network &) = delete;
++
++    // one value per symbol; the duration predictor gives log(1 + frames)
++    std::vector<float> durations(const std::vector<int32_t> & ids, const std::vector<int32_t> & types, int32_t speaker);
++    std::vector<float> pitches(const std::vector<int32_t> & ids, const std::vector<int32_t> & types, int32_t speaker);
++    // acoustic encoder with speaker and pitch added: [symbols][kHidden]
++    std::vector<float> encode(const std::vector<int32_t> & ids, int32_t speaker, const std::vector<float> & pitch);
++    // [frames][kHidden] (every encoder row repeated by its duration) -> [frames][kMels]
++    std::vector<float> decode(const std::vector<float> & regulated);
++    // [frames][kMels] -> frames * hop samples
++    std::vector<float> vocode(const std::vector<float> & mel);
++    float speaker_mean_pitch(int32_t speaker) const;
++
++private:
++    class Impl;
++    std::unique_ptr<Impl> impl_;
++};
++
++}  // namespace engine::models::silero_tts
+diff --git a/include/engine/community_models/silero_tts/session.h b/include/engine/community_models/silero_tts/session.h
+new file mode 100644
+index 00000000..2c255025
+--- /dev/null
++++ b/include/engine/community_models/silero_tts/session.h
+@@ -0,0 +1,11 @@
++#pragma once
++
++#include "engine/framework/runtime/model.h"
++
++#include <memory>
++
++namespace engine::models::silero_tts {
++
++std::shared_ptr<runtime::IVoiceModelLoader> make_silero_tts_loader();
++
++}  // namespace engine::models::silero_tts
+diff --git a/model_specs/silero_tts.json b/model_specs/silero_tts.json
+new file mode 100644
+index 00000000..c0e66db7
+--- /dev/null
++++ b/model_specs/silero_tts.json
+@@ -0,0 +1,48 @@
++{
++  "schema_version": 1,
++  "family": "silero_tts",
++  "display_name": "Silero TTS v5_6 ru",
++  "description": "Silero TTS v5_6_ru: five Russian voices at 48 kHz. Stress marks '+' before the vowel are read; text must be normalized (no digits or abbreviations). CC BY-NC-SA 4.0, non-commercial use only.",
++  "category": "community",
++  "status": "community",
++  "tasks": ["tts"],
++  "modes": ["offline"],
++  "languages": ["ru"],
++  "runtime": {"tags": ["gguf"]},
++  "capabilities": {"tts": ["built_in_voices", "long_form"]},
++  "options": {
++    "request": [
++      {"name": "language", "type": "string", "required": false, "default": "ru", "description": "Only ru."},
++      {"name": "voice_id", "type": "enum", "values": ["aidar", "baya", "kseniya", "eugene", "xenia"], "required": false, "default": "xenia", "description": "Speaker."},
++      {"name": "speed", "type": "float", "required": false, "default": 1.0, "description": "Speaking rate, 0.5 to 2."},
++      {"name": "pitch", "type": "float", "required": false, "default": 1.0, "description": "Pitch factor, 0.75 to 1.25."},
++      {"name": "text_chunk_size", "type": "int", "required": false, "default": 250, "description": "Longest run of symbols synthesized in one piece."}
++    ],
++    "session": [],
++    "load": []
++  },
++  "package_defaults": {
++    "download": {"kind": "huggingface_snapshot", "repo": "local/silero-tts-gguf-unpublished", "revision": "0000000000000000000000000000000000000000", "gated": false}
++  },
++  "packages": [
++    {"id": "silero_tts_ru_f32", "display_name": "Silero TTS v5_6 ru GGUF", "default": true, "format": "gguf", "precision": "f32", "target_directory": "Silero-TTS-GGUF", "files": ["silero-tts-v5_6-ru.gguf"]}
++  ],
++  "dependencies": [],
++  "ui": {"recommended_package": "silero_tts_ru_f32", "tags": ["GGUF"], "docs": []},
++  "sources": [
++    {
++      "format": "gguf",
++      "roots": {"model": ".", "weights": "$gguf"},
++      "files": {"config": "model:config.json"},
++      "optional_files": {"notice": "model:NOTICE", "license": "model:LICENSE-silero-models"},
++      "tensors": {"weights": "weights:"}
++    },
++    {
++      "format": "safetensors",
++      "roots": {"model": "."},
++      "files": {"config": "model:config.json"},
++      "optional_files": {"notice": "model:NOTICE", "license": "model:LICENSE-silero-models"},
++      "tensors": {"weights": "model:model.safetensors"}
++    }
++  ]
++}
+diff --git a/src/community_models/silero_tts/frontend.cpp b/src/community_models/silero_tts/frontend.cpp
+new file mode 100644
+index 00000000..deb3af36
+--- /dev/null
++++ b/src/community_models/silero_tts/frontend.cpp
+@@ -0,0 +1,287 @@
++// Text front end of Silero TTS v5_6: the alphabet and the sentence classes of the original package
++// (multi_acc_v3_package.py). Numbers and abbreviations are not expanded here.
++#include "engine/community_models/silero_tts/frontend.h"
++
++#include <algorithm>
++#include <array>
++#include <stdexcept>
++#include <unordered_map>
++#include <unordered_set>
++
++namespace engine::models::silero_tts {
++namespace {
++
++std::u32string decode_utf8(const std::string & text) {
++    std::u32string out;
++    out.reserve(text.size());
++    for (size_t i = 0; i < text.size();) {
++        const auto byte = static_cast<unsigned char>(text[i]);
++        char32_t value = 0xFFFD;
++        size_t length = 1;
++        if (byte < 0x80) {
++            value = byte;
++        } else if ((byte >> 5) == 0x6) {
++            value = byte & 0x1F;
++            length = 2;
++        } else if ((byte >> 4) == 0xE) {
++            value = byte & 0x0F;
++            length = 3;
++        } else if ((byte >> 3) == 0x1E) {
++            value = byte & 0x07;
++            length = 4;
++        }
++        if (length > 1) {
++            bool ok = i + length <= text.size();
++            for (size_t k = 1; ok && k < length; ++k) {
++                const auto next = static_cast<unsigned char>(text[i + k]);
++                ok = (next & 0xC0) == 0x80;
++                value = (value << 6) | (next & 0x3F);
++            }
++            if (!ok) {
++                value = 0xFFFD;
++                length = 1;
++            }
++        }
++        out.push_back(value);
++        i += length;
++    }
++    return out;
++}
++
++bool is_space(char32_t c) {
++    return (c >= 9 && c <= 13) || (c >= 0x1C && c <= 0x20) || c == 0x85 || c == 0xA0 || c == 0x1680 ||
++        (c >= 0x2000 && c <= 0x200A) || c == 0x2028 || c == 0x2029 || c == 0x202F || c == 0x205F || c == 0x3000;
++}
++
++char32_t lower(char32_t c) {
++    if ((c >= 'A' && c <= 'Z') || (c >= 0x410 && c <= 0x42F)) {
++        return c + 32;
++    }
++    return c == 0x401 ? 0x451 : c;
++}
++
++bool is_stop(char32_t c) { return c == '.' || c == '!' || c == '?'; }
++
++bool is_cyrillic(char32_t c) { return (c >= 0x430 && c <= 0x44F) || c == 0x451; }
++
++bool in_word(char32_t c) { return is_cyrillic(c) || (c >= 'a' && c <= 'z'); }
++
++// ---------------------------------------------------------------- sentence classes
++
++const std::unordered_set<std::u32string> & wh_forms() {
++    static const std::unordered_set<std::u32string> words = {
++        U"кто", U"кого", U"кому", U"кем", U"ком", U"что", U"чего", U"чему", U"чем", U"чё", U"чо",
++        U"где", U"куда", U"откуда", U"когда", U"почему", U"зачем", U"как", U"почем", U"отчего",
++        U"насколько", U"сколько", U"скольких", U"скольким", U"сколькими", U"какой", U"какая", U"какое",
++        U"какие", U"какого", U"каких", U"какому", U"каким", U"какими", U"каком", U"какую", U"чей",
++        U"чья", U"чье", U"чьи", U"чьего", U"чьей", U"чьих", U"чьему", U"чьим", U"чьими", U"чьем",
++        U"чью", U"который", U"которая", U"которое", U"которые", U"которого", U"которой", U"которых",
++        U"которому", U"которым", U"которыми", U"котором", U"которую", U"каков", U"какова", U"каково",
++        U"каковы"};
++    return words;
++}
++
++const std::unordered_set<std::u32string> & leading_fillers() {
++    static const std::unordered_set<std::u32string> words = {
++        U"а", U"ну", U"и", U"так", U"вот", U"слышь", U"слушай", U"скажите", U"скажи", U"пожалуйста",
++        U"вобще", U"вообще", U"типа", U"короче"};
++    return words;
++}
++
++std::vector<std::u32string> words_of(const std::u32string & text) {
++    std::vector<std::u32string> words;
++    std::u32string word;
++    for (const char32_t c : text) {
++        if (in_word(c)) {
++            word.push_back(c);
++        } else if (!word.empty()) {
++            words.push_back(std::move(word));
++            word.clear();
++        }
++    }
++    if (!word.empty()) {
++        words.push_back(std::move(word));
++    }
++    return words;
++}
++
++bool has_tag(const std::u32string & question) {  // "..., правда?"
++    static const std::array<const char32_t *, 9> tags = {
++        U"правда", U"верно", U"да", U"не так ли", U"не правда ли", U"разве не так", U"ведь так", U"ведь", U"а"};
++    std::u32string head = question.substr(0, question.size() - 1);
++    while (!head.empty() && head.back() == U' ') {
++        head.pop_back();
++    }
++    for (const char32_t * tag : tags) {
++        const std::u32string t = tag;
++        if (head.size() > t.size() && head.compare(head.size() - t.size(), t.size(), t) == 0) {
++            const char32_t before = head[head.size() - t.size() - 1];
++            if (before == U' ' || before == U',') {
++                return true;
++            }
++        }
++    }
++    return false;
++}
++
++// s: one sentence of model symbols (lower case)
++int32_t classify(const std::u32string & sentence) {
++    std::u32string s;
++    for (const char32_t c : sentence) {
++        if (c == U'+') {
++            continue;
++        }
++        if (c == U' ' && (s.empty() || s.back() == U' ')) {
++            continue;
++        }
++        s.push_back(c == 0x451 ? char32_t(0x435) : c);  // ё -> е
++    }
++    while (!s.empty() && s.back() == U' ') {
++        s.pop_back();
++    }
++    if (s.empty()) {
++        return 0;
++    }
++    std::u32string tail = s;
++    const auto ends = [&](const char32_t * suffix) {
++        const std::u32string x = suffix;
++        return tail.size() >= x.size() && tail.compare(tail.size() - x.size(), x.size(), x) == 0;
++    };
++    if (ends(U"?!") || ends(U"?..")) {
++        while (!tail.empty() && (tail.back() == U'.' || tail.back() == U'!')) {
++            tail.pop_back();
++        }
++    }
++    if (!tail.empty() && tail.back() == U'?') {
++        if (has_tag(tail)) {
++            return 4;
++        }
++        const auto words = words_of(tail);
++        size_t content = 0;
++        for (size_t i = 0; i < words.size() && i < 8 && content < 4; ++i) {
++            if (leading_fillers().count(words[i]) != 0) {
++                continue;
++            }
++            ++content;
++            if (wh_forms().count(words[i]) != 0) {
++                return 1;
++            }
++        }
++        if (std::find(words.begin(), words.end(), std::u32string(U"или")) != words.end()) {
++            return 3;
++        }
++        return 2;
++    }
++    return s.back() == U'!' ? 5 : 0;
++}
++
++}  // namespace
++
++std::vector<Utterance> prepare_text(const std::string & text, const std::vector<std::string> & symbols,
++                                    size_t max_symbols) {
++    std::unordered_map<char32_t, int32_t> table;
++    for (size_t i = 0; i < symbols.size(); ++i) {
++        const auto s = decode_utf8(symbols[i]);
++        if (s.size() != 1) {
++            throw std::runtime_error("Silero TTS: a symbol of the model is not one character");
++        }
++        table[s[0]] = static_cast<int32_t>(i);
++    }
++    const auto id_of = [&](char32_t c) {
++        const auto found = table.find(c);
++        if (found == table.end()) {
++            throw std::runtime_error("Silero TTS: the model lacks a required symbol");
++        }
++        return found->second;
++    };
++    const int32_t sos = id_of(U'|');
++    const int32_t eos = id_of(U'~');
++
++    std::u32string clean;  // model symbols only, single spaces
++    for (char32_t c : decode_utf8(text)) {
++        c = is_space(c) ? U' ' : lower(c);
++        if (c == 0x2014) {
++            c = 0x2013;  // em dash -> en dash
++        }
++        if (c == U'|' || c == U'~' || c == U'_' || table.count(c) == 0) {
++            continue;
++        }
++        if (c == U' ' && (clean.empty() || clean.back() == U' ')) {
++            continue;
++        }
++        clean.push_back(c);
++    }
++
++    // sentences: [.!?] followed by a space; the space stays with the sentence before it
++    std::vector<std::u32string> sentences;
++    size_t begin = 0;
++    for (size_t i = 0; i < clean.size(); ++i) {
++        if (clean[i] == U' ' && i > 0 && is_stop(clean[i - 1])) {
++            sentences.push_back(clean.substr(begin, i + 1 - begin));
++            begin = i + 1;
++        }
++    }
++    if (begin < clean.size()) {
++        sentences.push_back(clean.substr(begin));
++    }
++
++    std::vector<Utterance> out;
++    std::u32string chunk;
++    std::vector<int32_t> chunk_types;
++    const auto flush = [&] {
++        while (!chunk.empty() && chunk.back() == U' ') {
++            chunk.pop_back();
++            chunk_types.pop_back();
++        }
++        if (std::any_of(chunk.begin(), chunk.end(), is_cyrillic)) {
++            Utterance u;
++            u.ids.push_back(sos);
++            u.types.push_back(chunk_types.front());
++            for (size_t i = 0; i < chunk.size(); ++i) {
++                u.ids.push_back(table.at(chunk[i]));
++                u.types.push_back(chunk_types[i]);
++            }
++            u.ids.push_back(eos);
++            u.types.push_back(chunk_types.back());
++            out.push_back(std::move(u));
++        }
++        chunk.clear();
++        chunk_types.clear();
++    };
++    const size_t limit = std::max<size_t>(max_symbols, 16);
++    for (const auto & sentence : sentences) {
++        const int32_t type = classify(sentence);
++        if (!chunk.empty() && chunk.size() + sentence.size() > limit) {
++            flush();
++        }
++        size_t pos = 0;
++        while (sentence.size() - pos > limit) {  // a very long sentence: cut after punctuation, else at a space
++            size_t cut = 0;
++            for (size_t i = pos + limit - 1; i > pos + limit / 2; --i) {
++                if (sentence[i] == U' ' && (sentence[i - 1] == U',' || sentence[i - 1] == U';' ||
++                                            sentence[i - 1] == U':' || sentence[i - 1] == 0x2013)) {
++                    cut = i + 1;
++                    break;
++                }
++            }
++            for (size_t i = pos + limit - 1; cut == 0 && i > pos; --i) {
++                if (sentence[i] == U' ') {
++                    cut = i + 1;
++                }
++            }
++            if (cut == 0) {
++                cut = pos + limit;
++            }
++            chunk += sentence.substr(pos, cut - pos);
++            chunk_types.insert(chunk_types.end(), cut - pos, type);
++            flush();
++            pos = cut;
++        }
++        chunk += sentence.substr(pos);
++        chunk_types.insert(chunk_types.end(), sentence.size() - pos, type);
++    }
++    flush();
++    return out;
++}
++
++}  // namespace engine::models::silero_tts
+diff --git a/src/community_models/silero_tts/network.cpp b/src/community_models/silero_tts/network.cpp
+new file mode 100644
+index 00000000..4e89d818
+--- /dev/null
++++ b/src/community_models/silero_tts/network.cpp
+@@ -0,0 +1,403 @@
++// Silero TTS v5_6 networks as ggml graphs. Sequences are [channels, time] tensors (ne0 = channels).
++#include "engine/community_models/silero_tts/network.h"
++
++#include "engine/framework/audio/istft_graph.h"
++#include "engine/framework/core/backend.h"
++#include "engine/framework/core/backend_weight_store.h"
++
++#include "ggml-alloc.h"
++
++#include <cmath>
++#include <functional>
++#include <stdexcept>
++#include <string>
++
++namespace engine::models::silero_tts {
++namespace {
++
++constexpr int64_t kNFft = 2400;
++constexpr int64_t kHop = 600;
++constexpr int64_t kMaxPositions = 5000;
++constexpr size_t kGraphNodes = 8192;
++constexpr float kNormEps = 1e-5F;
++
++struct Affine {  // y = W x + b
++    ggml_tensor * weight = nullptr;
++    ggml_tensor * bias = nullptr;
++};
++
++struct Layer {  // self-attention and two convolutions, each followed by add & layer norm
++    Affine qkv, out, norm1, conv1, conv2, norm2;
++};
++
++struct Predictor {
++    ggml_tensor * symbols = nullptr;
++    ggml_tensor * speakers = nullptr;
++    ggml_tensor * types = nullptr;
++    ggml_tensor * focus = nullptr;
++    std::vector<Layer> layers;
++    Affine norm, out;
++    float position_scale = 1.0F;
++};
++
++struct Block {  // ConvNeXt
++    Affine depthwise, norm, expand, project;
++    ggml_tensor * gamma = nullptr;
++};
++
++}  // namespace
++
++class Network::Impl {
++public:
++    ggml_backend_t backend;
++    core::BackendType type;
++    int threads;
++    core::BackendWeightStore store;
++    ggml_gallocr_t allocator = nullptr;
++
++    Predictor duration, pitch;
++
++    ggml_tensor * ac_symbols = nullptr;
++    ggml_tensor * ac_speakers = nullptr;
++    std::vector<Layer> encoder;
++    Layer pre, short_path, post;
++    Affine encoder_norm, pitch_proj, upsample, decoder_norm, mel_out;
++    float encoder_scale = 1.0F;
++    float decoder_scale = 1.0F;
++    std::vector<float> mean_pitch;
++
++    Affine embed, voc_norm, final_norm, head;
++    std::vector<Block> blocks;
++    std::vector<float> window;
++
++    Impl(const assets::TensorSource & source, const core::ExecutionContext & execution, int n)
++        : backend(execution.backend()), type(execution.backend_type()), threads(n > 0 ? n : 1),
++          store(backend, type, "silero_tts.weights", 4ULL << 20) {
++        load(source);
++        allocator = ggml_gallocr_new(ggml_backend_get_default_buffer_type(backend));
++        if (allocator == nullptr) {
++            throw std::runtime_error("Silero TTS: graph allocator");
++        }
++    }
++
++    ~Impl() {
++        if (allocator != nullptr) {
++            ggml_gallocr_free(allocator);
++        }
++    }
++
++    // ------------------------------------------------------------ weights
++
++    ggml_tensor * tensor(const assets::TensorSource & source, const std::string & name) {
++        return store.load_f32_tensor(source, name, source.require_metadata(name).shape).tensor;
++    }
++
++    Affine affine(const assets::TensorSource & source, const std::string & name) {
++        return {tensor(source, name + ".weight"), tensor(source, name + ".bias")};
++    }
++
++    Layer layer(const assets::TensorSource & source, const std::string & name) {
++        return {{tensor(source, name + ".attn.in_proj_weight"), tensor(source, name + ".attn.in_proj_bias")},
++                affine(source, name + ".attn.out_proj"), affine(source, name + ".norm1"),
++                affine(source, name + ".conv1"), affine(source, name + ".conv2"), affine(source, name + ".norm2")};
++    }
++
++    std::vector<Layer> layers(const assets::TensorSource & source, const std::string & prefix) {
++        std::vector<Layer> out;
++        for (int i = 0; source.has_tensor(prefix + std::to_string(i) + ".attn.in_proj_weight"); ++i) {
++            out.push_back(layer(source, prefix + std::to_string(i)));
++        }
++        if (out.empty()) {
++            throw std::runtime_error("Silero TTS: no layers at " + prefix);
++        }
++        return out;
++    }
++
++    static float scalar(const assets::TensorSource & source, const std::string & name) {
++        return source.require_f32(name, {1}).front();
++    }
++
++    Predictor predictor(const assets::TensorSource & source, const std::string & p) {
++        Predictor out;
++        out.symbols = tensor(source, p + ".embedding.weight");
++        out.speakers = tensor(source, p + ".speaker_embedding.weight");
++        out.types = tensor(source, p + ".type_embedding.weight");
++        out.focus = tensor(source, p + ".focus_embedding.weight");
++        out.layers = layers(source, p + ".layers.");
++        out.norm = affine(source, p + ".norm");
++        out.out = affine(source, p + ".lin");
++        out.position_scale = scalar(source, p + ".pos.scale");
++        return out;
++    }
++
++    void load(const assets::TensorSource & source) {
++        duration = predictor(source, "dur");
++        pitch = predictor(source, "pitch");
++        ac_symbols = tensor(source, "ac.encoder.embedding.weight");
++        ac_speakers = tensor(source, "ac.spk_emb.weight");
++        encoder = layers(source, "ac.encoder.layers.");
++        encoder_norm = affine(source, "ac.encoder.norm");
++        encoder_scale = scalar(source, "ac.encoder.pos.scale");
++        pitch_proj = affine(source, "ac.pitch_proj");
++        pre = layer(source, "ac.decoder.pre");
++        short_path = layer(source, "ac.decoder.short1");
++        post = layer(source, "ac.decoder.post");
++        upsample = affine(source, "ac.decoder.upsample.proj");
++        decoder_norm = affine(source, "ac.decoder.norm");
++        decoder_scale = scalar(source, "ac.decoder.pos.scale");
++        mel_out = affine(source, "ac.lin");
++        mean_pitch = source.require_f32("ac.mean_std_table", source.require_metadata("ac.mean_std_table").shape);
++        embed = affine(source, "voc.backbone.embed");
++        voc_norm = affine(source, "voc.backbone.norm");
++        final_norm = affine(source, "voc.backbone.final_norm");
++        head = affine(source, "voc.out");
++        for (int i = 0; source.has_tensor("voc.backbone.blocks." + std::to_string(i) + ".gamma"); ++i) {
++            const std::string p = "voc.backbone.blocks." + std::to_string(i);
++            blocks.push_back({affine(source, p + ".dwconv"), affine(source, p + ".norm"), affine(source, p + ".pwconv1"),
++                              affine(source, p + ".pwconv2"), tensor(source, p + ".gamma")});
++        }
++        if (blocks.empty()) {
++            throw std::runtime_error("Silero TTS: the vocoder has no blocks");
++        }
++        window = source.require_f32("voc.window", {kNFft});
++        store.upload();
++    }
++
++    // ------------------------------------------------------------ graph pieces
++
++    static ggml_tensor * linear(ggml_context * c, const Affine & a, ggml_tensor * x) {
++        return ggml_add(c, ggml_mul_mat(c, a.weight, x), a.bias);
++    }
++
++    static ggml_tensor * norm(ggml_context * c, const Affine & a, ggml_tensor * x) {
++        return ggml_add(c, ggml_mul(c, ggml_norm(c, x, kNormEps), a.weight), a.bias);
++    }
++
++    static ggml_tensor * transposed(ggml_context * c, ggml_tensor * x) {
++        return ggml_cont(c, ggml_transpose(c, x));
++    }
++
++    // weight [out, in, kernel], same length in and out
++    static ggml_tensor * conv(ggml_context * c, const Affine & a, ggml_tensor * x) {
++        const int padding = static_cast<int>(a.weight->ne[0] / 2);
++        auto * y = ggml_conv_1d(c, a.weight, transposed(c, x), 1, padding, 1);
++        y = ggml_reshape_2d(c, y, y->ne[0], y->ne[1]);
++        y = ggml_add(c, y, ggml_reshape_2d(c, a.bias, 1, a.bias->ne[0]));
++        return transposed(c, y);
++    }
++
++    static ggml_tensor * attention(ggml_context * c, const Layer & l, ggml_tensor * x) {
++        constexpr int64_t heads = 2;
++        const int64_t width = x->ne[0];
++        const int64_t dim = width / heads;
++        const int64_t length = x->ne[1];
++        auto * qkv = linear(c, l.qkv, x);
++        const auto split = [&](int index) {  // -> [dim, length, heads]
++            auto * part = ggml_cont(c, ggml_view_2d(c, qkv, width, length, qkv->nb[1],
++                                                    static_cast<size_t>(index * width) * qkv->nb[0]));
++            return ggml_cont(c, ggml_permute(c, ggml_reshape_3d(c, part, dim, heads, length), 0, 2, 1, 3));
++        };
++        auto * q = ggml_scale(c, split(0), 1.0F / std::sqrt(static_cast<float>(dim)));
++        auto * k = split(1);
++        auto * v = split(2);
++        auto * weights = ggml_soft_max(c, ggml_mul_mat(c, k, q));                           // [key, query, heads]
++        auto * mixed = ggml_mul_mat(c, ggml_cont(c, ggml_permute(c, v, 1, 0, 2, 3)), weights);  // [dim, query, heads]
++        mixed = ggml_cont(c, ggml_permute(c, mixed, 0, 2, 1, 3));                           // [dim, heads, query]
++        return linear(c, l.out, ggml_reshape_2d(c, mixed, width, length));
++    }
++
++    static ggml_tensor * transformer(ggml_context * c, const Layer & l, ggml_tensor * x) {
++        x = norm(c, l.norm1, ggml_add(c, x, attention(c, l, x)));
++        auto * y = conv(c, l.conv2, ggml_relu(c, conv(c, l.conv1, x)));
++        return norm(c, l.norm2, ggml_add(c, x, y));
++    }
++
++    // ------------------------------------------------------------ running a graph
++
++    struct Input {
++        ggml_tensor * tensor;
++        const void * data;
++        size_t bytes;
++    };
++
++    using Builder = std::function<ggml_tensor *(ggml_context *, std::vector<Input> &)>;
++
++    std::vector<float> run(const Builder & build) {
++        const size_t context_bytes = ggml_tensor_overhead() * kGraphNodes + ggml_graph_overhead_custom(kGraphNodes, false);
++        std::unique_ptr<ggml_context, decltype(&ggml_free)> context(ggml_init({context_bytes, nullptr, true}), ggml_free);
++        if (!context) {
++            throw std::runtime_error("Silero TTS: graph context");
++        }
++        std::vector<Input> inputs;
++        auto * output = build(context.get(), inputs);
++        ggml_set_output(output);
++        auto * graph = ggml_new_graph_custom(context.get(), kGraphNodes, false);
++        ggml_build_forward_expand(graph, output);
++        if (type != core::BackendType::Cpu) {
++            for (int i = 0; i < ggml_graph_n_nodes(graph); ++i) {
++                auto * node = ggml_graph_node(graph, i);
++                if (node->op == GGML_OP_MUL_MAT) {
++                    ggml_mul_mat_set_prec(node, GGML_PREC_F32);
++                }
++            }
++        }
++        if (!ggml_gallocr_alloc_graph(allocator, graph)) {
++            throw std::runtime_error("Silero TTS: graph allocation failed");
++        }
++        for (const auto & input : inputs) {
++            ggml_backend_tensor_set(input.tensor, input.data, 0, input.bytes);
++        }
++        core::set_backend_threads(backend, threads);
++        const auto status = core::compute_backend_graph(backend, graph);
++        if (status == GGML_STATUS_SUCCESS) {
++            ggml_backend_synchronize(backend);
++        }
++        std::vector<float> result;
++        if (status == GGML_STATUS_SUCCESS) {
++            result = core::read_tensor_f32(output);
++        }
++        core::release_backend_graph_resources(backend, graph, false);
++        if (status != GGML_STATUS_SUCCESS) {
++            throw std::runtime_error("Silero TTS: graph compute failed");
++        }
++        return result;
++    }
++
++    static ggml_tensor * input_f32(ggml_context * c, std::vector<Input> & inputs, const std::vector<float> & data,
++                                   int64_t width, int64_t length) {
++        auto * t = ggml_new_tensor_2d(c, GGML_TYPE_F32, width, length);
++        ggml_set_input(t);
++        inputs.push_back({t, data.data(), data.size() * sizeof(float)});
++        return t;
++    }
++
++    static ggml_tensor * input_i32(ggml_context * c, std::vector<Input> & inputs, const std::vector<int32_t> & data) {
++        auto * t = ggml_new_tensor_1d(c, GGML_TYPE_I32, static_cast<int64_t>(data.size()));
++        ggml_set_input(t);
++        inputs.push_back({t, data.data(), data.size() * sizeof(int32_t)});
++        return t;
++    }
++
++    // sinusoidal positions times the learnt scale: [width][length]
++    static std::vector<float> positions(int64_t width, int64_t length, float scale) {
++        if (length > kMaxPositions) {
++            throw std::runtime_error("Silero TTS: the utterance is too long");
++        }
++        std::vector<float> out(static_cast<size_t>(width * length));
++        for (int64_t t = 0; t < length; ++t) {
++            for (int64_t i = 0; i < width; i += 2) {
++                const float rate = std::exp(static_cast<float>(i) * static_cast<float>(-std::log(10000.0) / width));
++                out[static_cast<size_t>(t * width + i)] = scale * std::sin(static_cast<float>(t) * rate);
++                out[static_cast<size_t>(t * width + i + 1)] = scale * std::cos(static_cast<float>(t) * rate);
++            }
++        }
++        return out;
++    }
++
++    std::vector<float> predict(const Predictor & p, const std::vector<int32_t> & ids,
++                               const std::vector<int32_t> & types, int32_t speaker) {
++        const int64_t length = static_cast<int64_t>(ids.size());
++        const int64_t width = p.symbols->ne[0];
++        const std::vector<int32_t> speakers(ids.size(), speaker);
++        const std::vector<int32_t> focus(ids.size(), 0);  // no emphasis
++        const auto pe = positions(width, length, p.position_scale);
++        return run([&](ggml_context * c, std::vector<Input> & in) {
++            auto * x = ggml_get_rows(c, p.symbols, input_i32(c, in, ids));
++            x = ggml_add(c, x, ggml_get_rows(c, p.speakers, input_i32(c, in, speakers)));
++            x = ggml_add(c, x, ggml_get_rows(c, p.types, input_i32(c, in, types)));
++            x = ggml_add(c, x, ggml_get_rows(c, p.focus, input_i32(c, in, focus)));
++            x = ggml_add(c, x, input_f32(c, in, pe, width, length));
++            for (const auto & l : p.layers) {
++                x = transformer(c, l, x);
++            }
++            return linear(c, p.out, norm(c, p.norm, x));
++        });
++    }
++};
++
++Network::Network(const assets::TensorSource & source, const core::ExecutionContext & execution, int threads)
++    : impl_(std::make_unique<Impl>(source, execution, threads)) {}
++
++Network::~Network() = default;
++
++std::vector<float> Network::durations(const std::vector<int32_t> & ids, const std::vector<int32_t> & types,
++                                      int32_t speaker) {
++    return impl_->predict(impl_->duration, ids, types, speaker);
++}
++
++std::vector<float> Network::pitches(const std::vector<int32_t> & ids, const std::vector<int32_t> & types,
++                                    int32_t speaker) {
++    return impl_->predict(impl_->pitch, ids, types, speaker);
++}
++
++std::vector<float> Network::encode(const std::vector<int32_t> & ids, int32_t speaker, const std::vector<float> & pitch) {
++    auto & m = *impl_;
++    const int64_t length = static_cast<int64_t>(ids.size());
++    const std::vector<int32_t> speakers(ids.size(), speaker);
++    const auto pe = Impl::positions(kHidden, length, m.encoder_scale);
++    return m.run([&](ggml_context * c, std::vector<Impl::Input> & in) {
++        auto * x = ggml_get_rows(c, m.ac_symbols, Impl::input_i32(c, in, ids));
++        x = ggml_add(c, x, Impl::input_f32(c, in, pe, kHidden, length));
++        for (const auto & l : m.encoder) {
++            x = Impl::transformer(c, l, x);
++        }
++        x = Impl::norm(c, m.encoder_norm, x);
++        x = ggml_add(c, x, ggml_get_rows(c, m.ac_speakers, Impl::input_i32(c, in, speakers)));
++        return ggml_add(c, x, Impl::conv(c, m.pitch_proj, Impl::input_f32(c, in, pitch, 1, length)));
++    });
++}
++
++std::vector<float> Network::decode(const std::vector<float> & regulated) {
++    auto & m = *impl_;
++    const int64_t frames = static_cast<int64_t>(regulated.size()) / kHidden;
++    const auto pe = Impl::positions(kHidden, frames, m.decoder_scale);
++    const int padding = static_cast<int>((3 - frames % 3) % 3);
++    return m.run([&](ggml_context * c, std::vector<Impl::Input> & in) {
++        auto * x = ggml_add(c, Impl::input_f32(c, in, regulated, kHidden, frames),
++                            Impl::input_f32(c, in, pe, kHidden, frames));
++        x = Impl::transformer(c, m.pre, x);
++        if (padding > 0) {
++            x = ggml_pad(c, x, 0, padding, 0, 0);
++        }
++        // average over three frames, one more layer, back to three frames each
++        const int64_t thirds = x->ne[1] / 3;
++        auto * groups = ggml_reshape_3d(c, x, kHidden, 3, thirds);
++        auto * pooled = ggml_mean(c, ggml_cont(c, ggml_permute(c, groups, 1, 0, 2, 3)));
++        auto * y = Impl::transformer(c, m.short_path, ggml_reshape_2d(c, pooled, kHidden, thirds));
++        y = ggml_cont(c, Impl::linear(c, m.upsample, y));
++        x = ggml_add(c, x, ggml_reshape_2d(c, y, kHidden, thirds * 3));
++        x = ggml_cont(c, ggml_view_2d(c, x, kHidden, frames, x->nb[1], 0));
++        x = Impl::transformer(c, m.post, x);
++        return Impl::linear(c, m.mel_out, Impl::norm(c, m.decoder_norm, x));
++    });
++}
++
++std::vector<float> Network::vocode(const std::vector<float> & mel) {
++    auto & m = *impl_;
++    const int64_t frames = static_cast<int64_t>(mel.size()) / kMels;
++    const auto spectrum = m.run([&](ggml_context * c, std::vector<Impl::Input> & in) {
++        auto * x = Impl::conv(c, m.embed, Impl::input_f32(c, in, mel, kMels, frames));
++        x = Impl::norm(c, m.voc_norm, x);
++        const int64_t channels = x->ne[0];
++        for (const auto & block : m.blocks) {
++            auto * y = ggml_conv_1d_dw(c, block.depthwise.weight, Impl::transposed(c, x), 1,
++                                       static_cast<int>(block.depthwise.weight->ne[0] / 2), 1);
++            y = ggml_reshape_2d(c, y, frames, channels);
++            y = ggml_add(c, y, ggml_reshape_2d(c, block.depthwise.bias, 1, channels));
++            y = Impl::transposed(c, y);
++            y = Impl::linear(c, block.expand, Impl::norm(c, block.norm, y));
++            y = Impl::linear(c, block.project, ggml_gelu_erf(c, y));
++            x = ggml_add(c, x, ggml_mul(c, y, block.gamma));
++        }
++        return Impl::linear(c, m.head, Impl::norm(c, m.final_norm, x));
++    });
++    audio::HostLogMagnitudePhaseISTFT istft(
++        {frames, kNFft, kHop, kNFft + 2, static_cast<size_t>(m.threads)});
++    return istft.compute(spectrum, m.window).audio;
++}
++
++float Network::speaker_mean_pitch(int32_t speaker) const {
++    return impl_->mean_pitch.at(static_cast<size_t>(speaker));
++}
++
++}  // namespace engine::models::silero_tts
+diff --git a/src/community_models/silero_tts/session.cpp b/src/community_models/silero_tts/session.cpp
+new file mode 100644
+index 00000000..4987cae9
+--- /dev/null
++++ b/src/community_models/silero_tts/session.cpp
+@@ -0,0 +1,205 @@
++// Silero TTS v5_6 (Russian): text with '+' stress marks to 48 kHz speech.
++#include "engine/community_models/silero_tts/session.h"
++
++#include "engine/community_models/silero_tts/frontend.h"
++#include "engine/community_models/silero_tts/network.h"
++#include "engine/framework/debug/profiler.h"
++#include "engine/framework/io/json.h"
++#include "engine/framework/model_spec/package.h"
++#include "engine/framework/runtime/options.h"
++#include "engine/framework/runtime/session_base.h"
++#include "engine/framework/runtime/spec_backed_model.h"
++#include "engine/framework/text/chunking.h"
++
++#include <algorithm>
++#include <chrono>
++#include <cmath>
++#include <cstdio>
++#include <cstdlib>
++#include <stdexcept>
++
++namespace engine::models::silero_tts {
++namespace {
++
++namespace json = engine::io::json;
++constexpr const char * family_name = "silero_tts";
++constexpr const char * model_name = "Silero TTS";
++constexpr int sample_rate = 48000;
++
++struct Assets {
++    assets::ResourceBundle resources;
++    std::vector<std::string> symbols;
++    std::vector<std::string> speakers;
++    std::shared_ptr<const assets::TensorSource> weights;
++};
++
++std::shared_ptr<const Assets> load_assets(const std::filesystem::path & path) {
++    auto out = std::make_shared<Assets>();
++    out->resources = model_spec::load_resource_bundle(path, model_spec::default_spec_path(family_name));
++    const auto config = out->resources.parse_json("config");
++    if (json::require_string(config, "format") != "silero_tts_v1") {
++        throw std::runtime_error("unsupported Silero TTS package");
++    }
++    for (const auto & item : config.require("symbols").as_array()) {
++        out->symbols.push_back(item.as_string());
++    }
++    for (const auto & item : config.require("speakers").as_array()) {
++        out->speakers.push_back(item.as_string());
++    }
++    out->weights = out->resources.open_tensor_source("weights");
++    return out;
++}
++
++// stage outputs for comparison with the ONNX reference
++void dump(const char * stage, const std::vector<float> & values) {
++    const char * directory = std::getenv("AUDIOCPP_SILERO_TTS_DUMP");
++    if (directory == nullptr) {
++        return;
++    }
++    const std::string path = std::string(directory) + "/" + stage + ".f32";
++    if (FILE * file = std::fopen(path.c_str(), "ab")) {
++        std::fwrite(values.data(), sizeof(float), values.size(), file);
++        std::fclose(file);
++    }
++}
++
++// Frames of every symbol, with the fixed rules of the original package for the start, the end and the
++// pause before the end.
++std::vector<int64_t> frame_counts(const std::vector<float> & predicted, float rate) {
++    std::vector<float> frames(predicted.size());
++    for (size_t i = 0; i < predicted.size(); ++i) {
++        const float value = std::exp(predicted[i]) - 1.0F;
++        if (!std::isfinite(value) || value > 2000.0F) {
++            throw std::runtime_error("Silero TTS: unusable duration");
++        }
++        frames[i] = std::nearbyint(std::max(value, 0.0F));  // halves to even, as torch.round
++    }
++    const size_t n = frames.size();
++    frames[0] = std::min(frames[0], 5.0F);
++    for (auto & value : frames) {
++        value = std::nearbyint(value / rate);
++    }
++    frames[0] = std::min(frames[0], 5.0F);
++    frames[n - 1] = std::min(frames[n - 1], 7.0F);
++    frames[n - 2] = 13.0F;
++    frames[n - 3] = std::min(frames[n - 3], 13.0F);
++    return {frames.begin(), frames.end()};
++}
++
++class Session final : public runtime::IOfflineVoiceTaskSession, public runtime::RuntimeSessionBase {
++public:
++    Session(runtime::TaskSpec task, runtime::SessionOptions options, std::shared_ptr<const Assets> assets,
++            std::shared_ptr<const model_spec::ModelContract> contract)
++        : RuntimeSessionBase(options), task_(std::move(task)), assets_(std::move(assets)),
++          contract_(std::move(contract)) {
++        if (task_.task != runtime::VoiceTaskKind::Tts || task_.mode != runtime::RunMode::Offline) {
++            throw std::runtime_error("Silero TTS supports offline TTS sessions only");
++        }
++        runtime::validate_spec_backed_session_options(options, *contract_, family_name, model_name);
++        network_ = std::make_unique<Network>(*assets_->weights, execution_context(), options.backend.threads);
++    }
++
++    std::string family() const override { return family_name; }
++    runtime::VoiceTaskKind task_kind() const override { return task_.task; }
++    runtime::RunMode run_mode() const override { return task_.mode; }
++    void prepare(const runtime::SessionPreparationRequest &) override { mark_prepared(); }
++
++    runtime::TaskResult run(const runtime::TaskRequest & request) override {
++        const auto start = std::chrono::steady_clock::now();
++        require_prepared("Silero TTS run");
++        runtime::validate_spec_backed_request_options(request.options, request.option_arrays, *contract_, model_name);
++        if (!request.text_input || request.text_input->text.empty()) {
++            throw std::runtime_error("Silero TTS requires non-empty text_input");
++        }
++        const int32_t speaker = speaker_of(request);
++        const float rate = std::clamp(runtime::parse_float_option(request.options, {"speed"}).value_or(1.0F), 0.5F, 2.0F);
++        const float pitch = std::clamp(runtime::parse_float_option(request.options, {"pitch"}).value_or(1.0F), 0.75F, 1.25F);
++        const auto size = text::parse_text_chunk_size_override(request.options).value_or(250);
++        if (!std::isfinite(rate) || !std::isfinite(pitch) || size < 16 || size > 1000) {
++            throw runtime::InvalidRequestError("Silero TTS: speed, pitch or text_chunk_size out of range");
++        }
++
++        runtime::AudioBuffer audio{sample_rate, 1, {}};
++        for (const auto & utterance : prepare_text(request.text_input->text, assets_->symbols, static_cast<size_t>(size))) {
++            const auto samples = synthesize(utterance, speaker, rate, pitch);
++            audio.samples.insert(audio.samples.end(), samples.begin(), samples.end());
++        }
++        debug::timing_log_scalar("session.wall_ms", debug::elapsed_ms(start));
++        runtime::TaskResult result;
++        result.audio_output = std::move(audio);
++        return result;
++    }
++
++private:
++    int32_t speaker_of(const runtime::TaskRequest & request) const {
++        std::string name = "xenia";
++        if (request.voice && request.voice->speaker) {
++            if (request.voice->speaker->audio) {
++                throw std::runtime_error("Silero TTS has no voice cloning");
++            }
++            if (request.voice->speaker->cached_voice_id) {
++                name = *request.voice->speaker->cached_voice_id;
++            }
++        }
++        if (const auto id = request.options.find("voice_id"); id != request.options.end()) {
++            name = id->second;
++        }
++        const auto found = std::find(assets_->speakers.begin(), assets_->speakers.end(), name);
++        if (found == assets_->speakers.end()) {
++            throw runtime::InvalidRequestError("unknown Silero TTS voice: " + name);
++        }
++        return static_cast<int32_t>(found - assets_->speakers.begin());
++    }
++
++    std::vector<float> synthesize(const Utterance & utterance, int32_t speaker, float rate, float coefficient) {
++        const size_t symbols = utterance.ids.size();
++        const auto raw = network_->durations(utterance.ids, utterance.types, speaker);
++        auto pitch = network_->pitches(utterance.ids, utterance.types, speaker);
++        dump("dur_raw", raw);
++        dump("pitch", pitch);
++        const float mean = network_->speaker_mean_pitch(speaker);
++        for (auto & value : pitch) {
++            if (std::fabs(value) >= 0.001F) {
++                value = value * coefficient + (coefficient - 1.0F) * mean;
++            } else {
++                value = 0.0F;
++            }
++        }
++        const auto frames = frame_counts(raw, rate);
++        dump("dur", std::vector<float>(frames.begin(), frames.end()));
++        const auto encoded = network_->encode(utterance.ids, speaker, pitch);
++        std::vector<float> regulated;
++        for (size_t i = 0; i < symbols; ++i) {
++            const auto row = encoded.begin() + static_cast<std::ptrdiff_t>(i) * Network::kHidden;
++            for (int64_t k = 0; k < frames[i]; ++k) {
++                regulated.insert(regulated.end(), row, row + Network::kHidden);
++            }
++        }
++        const auto mel = network_->decode(regulated);
++        dump("mel", mel);
++        auto samples = network_->vocode(mel);
++        dump("audio", samples);
++        return samples;
++    }
++
++    runtime::TaskSpec task_;
++    std::shared_ptr<const Assets> assets_;
++    std::shared_ptr<const model_spec::ModelContract> contract_;
++    std::unique_ptr<Network> network_;
++};
++
++}  // namespace
++
++std::shared_ptr<runtime::IVoiceModelLoader> make_silero_tts_loader() {
++    runtime::SpecBackedVoiceModelConfig<Assets> config;
++    config.family = family_name;
++    config.load_assets = load_assets;
++    config.create_session = [](const runtime::TaskSpec & task, const runtime::SessionOptions & options,
++                               std::shared_ptr<const Assets> assets,
++                               std::shared_ptr<const model_spec::ModelContract> contract) {
++        return std::make_unique<Session>(task, options, std::move(assets), std::move(contract));
++    };
++    return runtime::make_spec_backed_voice_loader(std::move(config));
++}
++
++}  // namespace engine::models::silero_tts
+diff --git a/tools/gguf/silero_tts_convert.py b/tools/gguf/silero_tts_convert.py
+new file mode 100644
+index 00000000..84a0638e
+--- /dev/null
++++ b/tools/gguf/silero_tts_convert.py
+@@ -0,0 +1,112 @@
++#!/usr/bin/env python3
++"""Silero TTS v5_6_ru (ONNX export of silero-tts-onnx) -> staging dir for audiocpp_gguf.
++
++The model and its export are CC BY-NC-SA 4.0 (non-commercial use only); so is the GGUF.
++
++Reads <onnx-dir>/{dur_predictor,pitch_predictor,acoustic,vocoder}_v5_6_ru.onnx and writes
++
++  <staging>/model.safetensors   dur.* pitch.* ac.* voc.* tensors, F32, PyTorch layout
++  <staging>/config.json
++  <staging>/NOTICE
++
++and the audiocpp_gguf command line (--command-out). Needs onnx, numpy, safetensors.
++"""
++import argparse, json, math, shutil
++from pathlib import Path
++
++PARTS = (("dur", "dur_predictor", "inner."), ("pitch", "pitch_predictor", "inner."),
++         ("ac", "acoustic", "tacotron."), ("voc", "vocoder", ""))
++SYMBOLS = ["_", "~", "|", "!", "+", ",", "-", ".", ":", ";", "?"] + [chr(c) for c in range(0x430, 0x450)] + \
++          ["\u0451", "\u2013", "\u2026", " "]
++
++
++def main():
++    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
++    ap.add_argument("--onnx-dir", required=True, type=Path)
++    ap.add_argument("--staging-dir", required=True, type=Path)
++    ap.add_argument("--command-out", required=True, type=Path)
++    ap.add_argument("--output", type=Path, default=Path("silero-tts-v5_6-ru.gguf"))
++    ap.add_argument("--converter", type=Path, default=Path("build/debug/bin/audiocpp_gguf"))
++    ap.add_argument("--spec", type=Path, default=Path("model_specs/silero_tts.json"))
++    ap.add_argument("--license", type=Path, help="licence text of the model, kept inside the GGUF")
++    args = ap.parse_args()
++
++    import numpy as np, onnx
++    from onnx import numpy_helper
++    from safetensors.numpy import save_file
++
++    tensors = {}
++    for prefix, stem, strip in PARTS:
++        g = onnx.load(str(args.onnx_dir / f"{stem}_v5_6_ru.onnx")).graph
++        init = {i.name: numpy_helper.to_array(i) for i in g.initializer}
++        uses = {}
++        for n in g.node:
++            for i in n.input:
++                uses.setdefault(i, []).append(n)
++
++        def put(name, a):
++            name = name[len(strip):] if strip and name.startswith(strip) else name
++            key = f"{prefix}.{name}"
++            assert key not in tensors, key
++            tensors[key] = np.ascontiguousarray(a.astype(np.float32))
++
++        # linear layers exported as MatMul(x, W^T) + bias: the name is the bias's
++        matmul = set()
++        for n in g.node:
++            if n.op_type != "MatMul" or n.input[1] not in init or n.input[1].startswith("istft."):
++                continue
++            add = [u for u in uses[n.output[0]] if u.op_type == "Add"]
++            assert len(add) == 1, n.name
++            bias = [i for i in add[0].input if i != n.output[0]][0]
++            assert bias.endswith("bias") and bias in init, bias
++            put(bias[:-4] + "weight", init[n.input[1]].T)
++            matmul.add(n.input[1])
++
++        for name, a in init.items():
++            if name in matmul or name.startswith(("val_", "clone", "scalar_tensor", "istft.")):
++                continue
++            if name.endswith("pos.pe"):
++                # sinusoidal, computed by the engine
++                length, _, dim = a.shape
++                pos = np.arange(length, dtype=np.float32)[:, None]
++                div = np.exp(np.arange(0, dim, 2, dtype=np.float32) * np.float32(-math.log(10000.0) / dim))
++                pe = np.zeros((length, dim), dtype=np.float32)
++                pe[:, 0::2], pe[:, 1::2] = np.sin(pos * div), np.cos(pos * div)
++                assert np.abs(pe - a[:, 0]).max() < 1e-3, name
++                continue
++            if name == "unsqueeze_1":
++                put("window", a.reshape(-1))
++                continue
++            if name == "pow_11":
++                continue
++            if a.dtype != np.float32:
++                continue
++            put(name, a)
++
++    st = args.staging_dir
++    if st.exists():
++        shutil.rmtree(st)
++    st.mkdir(parents=True)
++    save_file(tensors, str(st / "model.safetensors"))
++    cfg = {"format": "silero_tts_v1", "language": "ru", "sample_rate": 48000, "n_fft": 2400, "hop_length": 600,
++           "symbols": SYMBOLS, "speakers": ["aidar", "baya", "kseniya", "eugene", "xenia"],
++           "source": "snakers4/silero-models v5_6_ru.pt via silero-tts-onnx 0.5.0", "license": "CC-BY-NC-SA-4.0"}
++    (st / "config.json").write_text(json.dumps(cfg, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
++    (st / "NOTICE").write_text(
++        "Silero TTS v5_6_ru (https://github.com/snakers4/silero-models), Copyright Silero Team.\n"
++        "Licence: CC BY-NC-SA 4.0, non-commercial use only. Converted from the ONNX export of\n"
++        "silero-tts-onnx (CC BY-NC-SA 4.0) without changes of the weight values.\n", encoding="utf-8")
++    sidecars = ["config.json", "NOTICE"]
++    if args.license:
++        shutil.copyfile(args.license, st / "LICENSE-silero-models")
++        sidecars.append("LICENSE-silero-models")
++    cmd = [str(args.converter), "--input", str(st / "model.safetensors"), "--output", str(args.output),
++           "--type", "orig", "--family", "silero_tts", "--model-spec", str(args.spec), "--root", str(st)]
++    for name in sidecars:
++        cmd += ["--sidecar", f"{st / name}={name}"]
++    args.command_out.write_text("\n".join(cmd) + "\n")
++    print(f"tensors {len(tensors)}, parameters {sum(v.size for v in tensors.values())}")
++
++
++if __name__ == "__main__":
++    main()

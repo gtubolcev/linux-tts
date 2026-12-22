@@ -13,6 +13,8 @@
  *                                      (default: the family without "_tts")
  *   language=ru                        language of the voices
  *   text-language=                     passed with the text; default none
+ *   pitch=true                         the model takes the option "pitch",
+ *                                      0.75 to 1.25 (Silero)
  *   speed=false                        the model takes no "speed" option:
  *                                      the audio is sped up instead
  *   warmup=Привет.                     the text of the first run (load)
@@ -123,6 +125,7 @@ typedef struct
   gchar *text_language;      /* NULL: none */
   gchar *warmup;
   gboolean speed;            /* takes the request option "speed" */
+  gboolean pitch;            /* takes the request option "pitch" */
   gboolean kokoro;           /* phonemizer=kokoro */
   gboolean tera;             /* phonemizer=teratts */
   gchar *model_spec;         /* NULL: audio.cpp's */
@@ -543,6 +546,7 @@ add_model_dir (const gchar *dir)
     m->warmup = g_strdup (g_str_has_prefix (lang, "ru") ? "Привет." : "Hello.");
   m->speed = !g_key_file_has_key (kf, "model", "speed", NULL)
              || g_key_file_get_boolean (kf, "model", "speed", NULL);
+  m->pitch = g_key_file_get_boolean (kf, "model", "pitch", NULL);
   m->load_opts = read_options (kf, "load-options");
   m->session_opts = read_options (kf, "session-options");
   m->request_opts = read_options (kf, "request-options");
@@ -978,6 +982,9 @@ model_text (Model *m, TtsVoice *tv, const gchar *text, GError **error)
 #endif
 }
 
+/* of the piece being spoken, -100..100 */
+static int request_pitch = 0;
+
 static audiocpp_request *
 make_request (Model *m, TtsVoice *tv, const gchar *text, double speed, GError **error)
 {
@@ -1017,6 +1024,13 @@ make_request (Model *m, TtsVoice *tv, const gchar *text, double speed, GError **
       gchar buf[G_ASCII_DTOSTR_BUF_SIZE];
       g_ascii_formatd (buf, sizeof buf, "%.3f", speed * m->speed_base);
       if (api_failed (audiocpp_request_set_option (rq, "speed", buf), "speed", error))
+        goto fail;
+    }
+  if (m->pitch && request_pitch != 0)
+    {
+      gchar buf[G_ASCII_DTOSTR_BUF_SIZE];
+      g_ascii_formatd (buf, sizeof buf, "%.3f", 1.0 + request_pitch / 400.0);
+      if (api_failed (audiocpp_request_set_option (rq, "pitch", buf), "pitch", error))
         goto fail;
     }
   g_free (mt);
@@ -1241,6 +1255,7 @@ audiocpp_speak (const TtsPiece *p, GError **error)
 
   if (*p->text == '\0')
     return TRUE;
+  request_pitch = p->settings->pitch;
   return synthesize (m, p->voice, p->text, m->speed ? tts_model_speed (p->settings) : 1.0,
                      TRUE, error);
 }

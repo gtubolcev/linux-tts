@@ -1,3 +1,10 @@
+audiocpp-tts (0.9.8+git20261217.7c0253d+ds-2) noble; urgency=medium
+
+  * silero-tts.patch: new family silero_tts (Silero TTS v5_6_ru); the model
+    is non-commercial and not part of the package.
+
+ -- Grigory Tuboltsev <gtubolcev@gmail.com>  Wed, 23 Dec 2026 00:06:07 +0100
+
 audiocpp-tts (0.9.8+git20261217.7c0253d+ds-1) noble; urgency=medium
 
   * New upstream snapshot: audio.cpp main 7c0253d2 (the Piper, Kitten, Kale,
