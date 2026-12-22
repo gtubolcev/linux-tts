@@ -33,9 +33,20 @@ Description: Speech Dispatcher module for Vosk TTS voices
  module once and stays loaded.
  Settings in /etc/speech-dispatcher/modules/vosk.conf.
 
+Package: speech-dispatcher-kokoro-data
+Architecture: any
+Depends: linux-tts-espeak, ${misc:Depends}
+Breaks: speech-dispatcher-kokoro (<< ${source:Version})
+Replaces: speech-dispatcher-kokoro (<< ${source:Version})
+Description: phoneme data of the Kokoro voices (espeak-ng Russian dictionary, misaki)
+ The data both speech-dispatcher-kokoro (ONNX) and speech-dispatcher-audiocpp
+ (Kokoro models on ggml) need to turn text into Kokoro phonemes: the
+ espeak-ng data with the dictionary that honours stress marks, and the
+ misaki English dictionaries. Installed by those packages, not on its own.
+
 Package: speech-dispatcher-kokoro
 Architecture: any
-Depends: linux-tts-espeak, speech-dispatcher (>= 0.12~), ${misc:Depends}, ${shlibs:Depends}
+Depends: speech-dispatcher-kokoro-data (= ${binary:Version}), linux-tts-espeak, speech-dispatcher (>= 0.12~), ${misc:Depends}, ${shlibs:Depends}
 Recommends: speech-dispatcher-text-normalizer, kokoro-tts-model-ru, kokoro-tts-model-mul,
  vosk-tts-model-ru-0.9-multi
 Description: Speech Dispatcher module for Kokoro voices
@@ -111,13 +122,11 @@ Description: Speech Dispatcher module for sherpa-onnx voices on the graphics car
 Package: speech-dispatcher-audiocpp
 Architecture: any
 # the C API of audio.cpp is young (0.x): exactly the version built against
-Depends: linux-tts-espeak, libaudiocpp-tts (= ${audiocpp:Version}), speech-dispatcher (>= 0.12~), ${misc:Depends}, ${shlibs:Depends}
+Depends: speech-dispatcher-kokoro-data (= ${binary:Version}), linux-tts-espeak, libaudiocpp-tts (= ${audiocpp:Version}), speech-dispatcher (>= 0.12~), ${misc:Depends}, ${shlibs:Depends}
 # python3: the model installer audiocpp-models.py (the settings app runs it)
 Recommends: speech-dispatcher-text-normalizer, python3
-# speech-dispatcher-kokoro: the phonemes of Kokoro models (its espeak-ng data
-# and misaki dictionaries); python3-numpy, python3-onnx: the installer
-# converts Kokoro and TeraTTS with them
-Suggests: speech-dispatcher-kokoro, python3-numpy, python3-onnx
+# python3-numpy, python3-onnx: the installer converts Kokoro and TeraTTS with them
+Suggests: python3-numpy, python3-onnx
 Description: Speech Dispatcher module for audio.cpp voices (ggml)
  Speaks with the speech models of audio.cpp on ggml: Piper, Kokoro,
  Supertonic, Pocket TTS and Kitten TTS voices in GGUF form. A model is a
