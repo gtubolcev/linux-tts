@@ -67,7 +67,7 @@ Examples marked "core" are from the oracle output `tests/golden/core.jsonl.zst`.
 | R43 | a Russian phone number without "+" ("8 (800) 555-35-35") loses its area code or reads as a quantity ("восемь миллионов…") | "8 (800) 555-35-35" → "восемь пятьсот пятьдесят пять — тридцать пять…"; now "восемь, восемьсот, пятьсот пятьдесят пять, тридцать пять, тридцать пять" (same shape as the "+7" reading); needs 3 separators/brackets | fixed, `RN_FIX_TECH_NUM` |
 | R44 | season "2024/25" is read as a fraction ("…двадцати пятых") | "в 2024/25 учебном году" → "в две тысячи двадцать четыре двадцати пятых…"; now "2024–2025" (the range stage); only when the second year is the next one. Open: the second year of a range keeps the case of the first ("…две тысячи двадцать пять учебном году") | fixed, `RN_FIX_TECH_NUM` |
 | R45 | the year after an old/new style date in brackets is read as a number | "21 декабря (8 января) 1401" → "…тысяча четыреста один"; now "…первого года" | fixed, `RN_FIX_TECH_NUM` |
-| R46 | an address is read as if its words were English text | "qwzkit.com" → unknown names guessed by transcription; now a known word is read, an unknown one spelled ("кью дабл ю зэд…"), ".com" is "дот ком" (the user's rule) | fixed, `RN_FIX_URL_READ` |
+| R46 | an address is read as if its words were English text | "qwzkit.com" → unknown names guessed by transcription; now a known word is read, an unknown one spelled ("кью дабл ю зэд…") (the user's rule) | fixed, `RN_FIX_URL_READ` |
 
 ## pymorphy3 (`cmorphy3/`)
 

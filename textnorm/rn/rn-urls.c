@@ -140,7 +140,7 @@ static int alnum_chunk(struct join *j, const uint32_t *s, size_t n)
 
 /* R46 (the user's rule, 2026-12-22): a word of an address is read if it is known (our table or
  * the dictionary), else spelled by English letter names: "qwz" → "кью дабл ю зэд".  "ru" and
- * short words are handled apart; ".com" is "дот ком". */
+ * short words are handled apart; dots are "точка". */
 static const char32_t *const LETTERS[26] = {
 	U"эй", U"би", U"си", U"ди", U"и", U"эф", U"джи", U"эйч", U"ай", U"джей", U"кей", U"эл", U"эм",
 	U"эн", U"оу", U"пи", U"кью", U"ар", U"эс", U"ти", U"ю", U"ви", U"дабл ю", U"экс", U"уай", U"зэд",
@@ -221,12 +221,6 @@ static int normalize_url(const uint32_t *url, size_t n, rn_str *out)
 				w = (const uint32_t *)SEPARATOR_WORDS[s].w;
 				wn = rn_u32len(w);
 			}
-		if ((rn_fixes & RN_FIX_URL_READ) && c == '.' && i + 4 <= n &&
-		    rn_eq_ascii_ci(url + i + 1, 3, "com") &&
-		    (i + 4 == n || !(rn_is_ascii_alpha(url[i + 4]) || rn_is_ascii_digit(url[i + 4])))) {
-			w = RN_U("дот");
-			wn = 3;
-		}
 		r = join_put(&j, w, wn);
 		i++;
 	}

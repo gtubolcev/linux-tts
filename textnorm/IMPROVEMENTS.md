@@ -78,4 +78,4 @@ same number. All of them are on in the normal mode; flags 0 give the original ou
 ## Stress and pronunciation stages
 - "предстательной железы" → "желез+ы" (was "ж+елезы"); "щитовидные железы" → "ж+елезы" (rule in ru-homograph-rules.c).
 - "серотонинергическую" and 10 more -ергический adjectives are read with hard «нэ».
-- R46: addresses: known words are read, unknown ones spelled by English letter names, ".com" → "дот ком"; "https://" is not read (R33); Samsung → "самсунг" (was "сэмсэн").
+- R46: addresses: known words are read, unknown ones spelled by English letter names; "https://" is not read (R33); Samsung → "самсунг" (was "сэмсэн").
