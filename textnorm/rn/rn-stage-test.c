@@ -111,7 +111,7 @@ int main(int argc, char **argv)
 	struct timespec t0, t1;
 	clock_gettime(CLOCK_MONOTONIC, &t0);
 	if (getenv("RN_FIXES"))   /* RN_FIX_* mask: the fixed mode instead of the oracle's */
-		rn_fixes = (unsigned)strtoul(getenv("RN_FIXES"), NULL, 0);
+		rn_fixes = strtoull(getenv("RN_FIXES"), NULL, 0);
 	if (getenv("RN_N2W_FIXES"))   /* N2W_FIX_* mask for every num2words call */
 		rn_n2w_fixes = (unsigned)strtoul(getenv("RN_N2W_FIXES"), NULL, 0);
 	const char *dict = getenv("RN_MORPH_DICT");

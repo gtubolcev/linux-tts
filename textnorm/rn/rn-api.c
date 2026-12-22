@@ -15,7 +15,7 @@
 static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
 static int state;   /* 0 never opened, 1 open, 2 closed */
 
-int rn_open(const char *morph, const char *ipa, unsigned fixes, unsigned n2w_fixes, char *err,
+int rn_open(const char *morph, const char *ipa, unsigned long long fixes, unsigned n2w_fixes, char *err,
             size_t errlen)
 {
 	int r = -1;

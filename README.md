@@ -39,6 +39,17 @@ Before a voice reads the text, the modules run the same stages:
    another one: `ru_normalizr`, `ru_tn_prolog`, `normnorm`, `command`. Other languages go
    to [zyphra-textnorm](https://github.com/Zyphra/zyphra-textnorm). `TextNormalization no`
    in a module's `.conf` turns it off.
+   **Latin words in Russian text** (`TextNormalizationLatin`, on by default; also after
+   the other Russian normalizers) are written in Russian letters:
+   - names and terms from a small table of our own ("Linux" → «линукс», "Xiaomi" → «сяоми»);
+   - English words from the CMUdict pronunciations; words it lacks as `espeak-ng` says
+     them, or by spelling rules without it;
+   - Russian surnames letter for letter ("Ivanov" → «иванов»);
+   - in web and mail addresses a known word is read, anything else is spelled letter by
+     letter, and a dot is «точка».
+
+   Not handled yet: English homographs ("read", "wind") get one reading, and CamelCase
+   names are read badly.
 2. **Stress and ё** (`TextStress`, on by default). Russian stress dictionaries, homographs
    resolved by Silero Stress with RUAccent and rules as fallback. The mark depends on the
    voice (U+0301, "+", or only ё); Vosk, Kokoro and TeraTTS find the stress themselves.

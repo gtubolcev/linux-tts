@@ -8,7 +8,7 @@
 /* N2W_FIX_* used by every num2words call; 0 (the default) = the oracle's output */
 extern unsigned rn_n2w_fixes;
 /* RN_FIX_* (QUIRKS.md, R…) used by the rn passes; 0 (the default) = the oracle's output */
-extern unsigned rn_fixes;
+extern unsigned long long rn_fixes;
 #define RN_FIX_ROMAN_RANGE_NOUN 0x1u   /* R5 */
 #define RN_FIX_TIME_NO_COMMA 0x2u      /* R6 */
 #define RN_FIX_SECONDS_FEMN 0x4u       /* R7 */
@@ -39,8 +39,10 @@ extern unsigned rn_fixes;
 #define RN_FIX_PAGE_CARD 0x8000000u    /* R32, "см. стр. 5" → "смотри страницу пять" */
 #define RN_FIX_NO_SCHEME 0x10000000u   /* R33, "https://a.ru" → "a.ru" */
 #define RN_FIX_PAUCAL_NOUN 0x20000000u /* R34, "цена 2 доллара" → "два доллара" */
-#define RN_FIX_URL_READ 0x40000000u    /* R46, unknown words of an address are spelled */
-#define RN_FIX_LAT_G2P 0x80000000u     /* R47, unknown English words as espeak-ng says them */
+#define RN_FIX_URL_READ 0x100000000ull   /* R46, unknown words of an address are spelled */
+#define RN_FIX_LAT_G2P 0x200000000ull    /* R47, unknown English words as espeak-ng says them */
+#define RN_FIX_LAT_SURNAME 0x400000000ull /* R48, "Ivanov" → "иванов" */
+#define RN_FIX_LAT_ING 0x800000000ull    /* R49, "-ing" → "-инг" */
 #define RN_FIX_DATE_NOMN 0x40000000u   /* R3, "Сегодня 23 ноября." → "двадцать третье" */
 #define RN_FIX_ABBR_READ 0x80000000u   /* R35, "ГИБДД" → "гибэдэд+э", "Гашек Я." → "Гашек, йа" */
 

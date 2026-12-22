@@ -80,3 +80,5 @@ same number. All of them are on in the normal mode; flags 0 give the original ou
 - "серотонинергическую" and 10 more -ергический adjectives are read with hard «нэ».
 - R46: addresses: known words are read, unknown ones spelled by English letter names; "https://" is not read (R33); Samsung → "самсунг" (was "сэмсэн").
 - R47: English words the table lacks are read as espeak-ng says them ("wireguard" → "в+айэргард", "nginx" → "+энджин экс"); xiaomi, huawei, grafana, systemd, redis in the word table.
+- R48: Russian surnames in Latin letters are read in Russian ("Ivanov" → "иванов", was "ивэнав").
+- R49: "-ing" is "-инг" ("meeting" → "митинг", was "митин").

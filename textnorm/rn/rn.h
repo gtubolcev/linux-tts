@@ -11,12 +11,12 @@
 
 /* RN_FIX_* / N2W_FIX_* masks: what rn_open() takes for "all fixes" (QUIRKS.md); 0 gives the
  * output of ru_normalizr itself */
-#define RN_FIXES_ALL 0xFFFFFFFFu
+#define RN_FIXES_ALL 0xFFFFFFFFFFFFFFFFull
 #define RN_N2W_FIXES_ALL 0xFu
 
 /* load the data (morph: cmorphy3-ru.bin, ipa: en-ipa.tsv) and compile the patterns; 0, or -1 with a message in err. Once loaded, later
  * calls only return 0 (the first fixes stay). */
-int rn_open(const char *morph, const char *ipa, unsigned fixes, unsigned n2w_fixes, char *err,
+int rn_open(const char *morph, const char *ipa, unsigned long long fixes, unsigned n2w_fixes, char *err,
             size_t errlen);
 int rn_is_open(void);
 /* the normalized text (malloc'd, NUL-terminated UTF-8), or NULL: not open, text not valid
