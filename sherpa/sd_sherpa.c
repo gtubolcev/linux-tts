@@ -1070,6 +1070,33 @@ send_pause (gunichar last, Voice *v)
 
 
 
+/* MMS Russian has no ё among its letters and drops it ("всё" -> "вс"): write
+ * the sound with the letters it has, всё -> всьо, ещё -> ещо, моё -> мойо */
+static gchar *
+mms_spell_yo (const gchar *text)
+{
+  GString *out = g_string_new (NULL);
+  gunichar prev = 0;
+
+  for (const gchar *p = text; *p != '\0'; p = g_utf8_next_char (p))
+    {
+      gunichar c = g_utf8_get_char (p);
+
+      if (c != 0x0451)   /* ё */
+        g_string_append_unichar (out, c);
+      else if (prev != 0 && g_utf8_strchr ("чшщж", -1, prev) != NULL)
+        g_string_append (out, "о");
+      else if (prev != 0 && g_utf8_strchr ("бвгдзклмнпрстфхц", -1, prev) != NULL)
+        g_string_append (out, "ьо");
+      else
+        g_string_append (out, "йо");
+      prev = c;
+    }
+  return g_string_free (out, FALSE);
+}
+
+
+
 /* TEXT in voice V at SPEED; the audio goes to speech-dispatcher if SEND */
 static gboolean
 synthesize (Voice *v, const gchar *text, float speed, gboolean send, GError **error)
@@ -1126,6 +1153,13 @@ synthesize (Voice *v, const gchar *text, float speed, gboolean send, GError **er
       g.speed = speed;
       /* MMS knows only lower case */
       text = lowered = g_utf8_strdown (text, -1);
+      if (g_strcmp0 (v->language, "ru") == 0)
+        {
+          gchar *spelled = mms_spell_yo (lowered);
+
+          g_free (lowered);
+          text = lowered = spelled;
+        }
       break;
     }
 
@@ -1163,7 +1197,9 @@ sherpa_text_profile (const TtsVoice *voice, TtsTextProfile *p)
   /* the Russian Piper voices read espeak-ng phonemes, as in audio.cpp: its word
    * exceptions need the respelling (consonant before e, see common/ru-respell.c) */
   p->respell = p->mark == RU_STRESS_ACUTE;
-  p->hard_e = v->model->family == FAMILY_SUPERTONIC;   /* reads "синтез" soft */
+  /* the dictionary of consonants hard before е; a voice with the respelling
+   * above has it there */
+  p->hard_e = TRUE;
   /* MMS knows only lower case (synthesize() lowers it too, for the test load) */
   p->lowercase = v->model->family == FAMILY_VITS;
 }

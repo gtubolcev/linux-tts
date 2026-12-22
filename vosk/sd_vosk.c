@@ -256,6 +256,17 @@ vosk_path (gpointer model)
 
 
 
+/* stress from our dictionaries as "+": a marked word keeps the
+ * pronunciation of its entry in the model's dictionary (vosk.c) */
+static void
+vosk_text_profile (const TtsVoice *voice, TtsTextProfile *p)
+{
+  p->stress = TRUE;
+  p->mark = RU_STRESS_PLUS;
+}
+
+
+
 const TtsEngine tts_engine = {
   .name = "sd_vosk",
   .prefix = "Vosk",
@@ -268,4 +279,5 @@ const TtsEngine tts_engine = {
   .unload = vosk_unload,
   .model_path = vosk_path,
   .speak = vosk_speak,
+  .text_profile = vosk_text_profile,
 };

@@ -82,3 +82,7 @@ same number. All of them are on in the normal mode; flags 0 give the original ou
 - R47: English words the table lacks are read as espeak-ng says them ("wireguard" → "в+айэргард", "nginx" → "+энджин экс"); xiaomi, huawei, grafana, systemd, redis in the word table.
 - R48: Russian surnames in Latin letters are read in Russian ("Ivanov" → "иванов", was "ивэнав").
 - R49: "-ing" is "-инг" ("meeting" → "митинг", was "митин").
+
+- 2026-12-22, Vosk: ударения из наших словарей и омографы (были только из словаря модели). Слово с «+» сохраняет произношение из словаря Vosk (коне+чно остаётся «конешно»), меняется только ударная гласная; слова не из словаря читаются по правилам с нашим ударением (модэ+ль вместо мо́дэль).
+- 2026-12-22, словарь твёрдого «э» теперь у всех русских голосов наших модулей (Vosk, Shtorm, MMS и др.).
+- 2026-12-22, MMS (sherpa): буквы «ё» в модели нет, она выпадала («всё» → «вс»); теперь пишется как «ьо»/«о»/«йо».

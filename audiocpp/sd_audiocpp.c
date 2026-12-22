@@ -1283,10 +1283,9 @@ audiocpp_text_profile (const TtsVoice *voice, TtsTextProfile *p)
 {
   const Model *m = voice->model;
 
-  /* Supertonic and tiny-voca read "синтез" soft (heard); TeraTTS shares
-   * Supertonic's family and reads it right */
-  p->hard_e = m->family != NULL && !m->tera
-              && (strcmp (m->family, "supertonic") == 0 || strcmp (m->family, "tiny_voca_ru") == 0);
+  /* many voices read "синтез" soft; those with the respelling below have the
+   * same dictionary there */
+  p->hard_e = TRUE;
   if (m->stress != RU_STRESS_NONE)
     {
       p->stress = TRUE;
