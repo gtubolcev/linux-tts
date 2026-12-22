@@ -61,6 +61,8 @@ def main():
     voice = next((n for n in names if want in n), None)
     print(f"{out}: {len(names)} voices, using {voice}")
     if voice is None:
+        # what the module does offer, for the log
+        open(out + ".voices", "w").write("\n".join(names) + "\n")
         return 1
     send("AUDIO\naudio_output_method=server\n.\n")
     while not line().startswith(b"203"):
