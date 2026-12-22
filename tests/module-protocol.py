@@ -240,6 +240,19 @@ def t_wrapped_lines(m):
     check(said == ["Title", "One two, Three four five six", "seven eight,", "nine."], said)
 
 
+def t_comma_join(m):
+    """the silence around pieces cut at a comma is shortened to 0.12 s a side,
+    at the end of a sentence it stays"""
+    a, b = "PAD " + "a" * 50 + ",", "PAD " + "b" * 20 + "."
+    for text, silence in ((a + " " + b, 4000 + 1920 + 1920 + 4000),
+                          (a[:-1] + ". " + b, 4 * 4000)):
+        start = len(m.lines)
+        m.speak("<speak>%s</speak>" % text)
+        m.expect("702 END", 10)
+        n = sum(int(e.split()[1]) for e in m.events(start) if e.startswith("AUDIO"))
+        check(n == 100 * (len(a) + len(b)) + silence, "samples %d" % n)
+
+
 def t_bad_mark(m):
     """a mark name with a newline would fake "702 END"; it is dropped"""
     m.speak('<speak>One.<mark name="a\n702 END"/> Two.<mark name="ok"/></speak>')
@@ -826,6 +839,7 @@ TESTS = [
     (t_long_piece, ""),
     (t_bad_utf8, ""),
     (t_wrapped_lines, ""),
+    (t_comma_join, ""),
     (t_entities_utf8, ""),
     (t_stop, "DummySynthMs 100\n"),
     (t_stop_speak_one_write, "DummySynthMs 100\n"),

@@ -1560,14 +1560,66 @@ louder (gint16 x, double gain)
  * tts_model_speed (): tts_audio_float_at (); 0 when unset */
 static double piece_model_speed = 0;
 
+/* A piece cut inside a sentence (at a comma, or because it was too long) is
+ * joined to the next one: the silence a model puts before and after every
+ * text would make the comma sound like the end of a paragraph.  Each side of
+ * such a join keeps 0.12 s. */
+#define JOIN_KEEP_MS 120
+#define JOIN_SILENCE 300        /* a quieter sample is silence */
+static gboolean join_lead, join_tail;
+static GArray *join_held;       /* silence that may turn out to be the end */
+
+static gboolean
+loud (gint16 x)
+{
+  return x > JOIN_SILENCE || x < -JOIN_SILENCE;
+}
+
+/* the samples of this call to play now; *out owns them if it was set */
+static const gint16 *
+trim_join (const gint16 *samples, gsize *n, int sample_rate, gint16 **out)
+{
+  gsize keep = (gsize) sample_rate * JOIN_KEEP_MS / 1000, i, end;
+
+  if (join_lead)
+    {
+      for (i = 0; i < *n && !loud (samples[i]); i++)
+        ;
+      if (i == *n)
+        {
+          *n = 0;
+          return samples;
+        }
+      if (i > keep)
+        samples += i - keep, *n -= i - keep;
+      join_lead = FALSE;
+    }
+  if (!join_tail)
+    return samples;
+  if (join_held == NULL)
+    join_held = g_array_new (FALSE, FALSE, sizeof (gint16));
+  g_array_append_vals (join_held, samples, *n);
+  for (end = join_held->len; end > 0 && !loud (g_array_index (join_held, gint16, end - 1)); end--)
+    ;
+  *n = end > 0 ? MIN (end + keep, join_held->len) : 0;
+  *out = g_new (gint16, *n);
+  if (*n > 0)
+    {
+      memcpy (*out, join_held->data, *n * sizeof (gint16));
+      g_array_remove_range (join_held, 0, *n);
+    }
+  return *out;
+}
+
 gboolean
 tts_audio_s16 (const gint16 *samples, gsize n, int sample_rate)
 {
   /* small enough to stop quickly */
   const gsize chunk = 5000;
   int volume = current != NULL ? current->s.volume : 0;
-  gint16 *scaled = NULL;
+  gint16 *scaled = NULL, *joined = NULL;
 
+  samples = trim_join (samples, &n, sample_rate, &joined);
 #ifdef HAVE_SONIC
   if (current != NULL && n > 0)
     {
@@ -1593,11 +1645,13 @@ tts_audio_s16 (const gint16 *samples, gsize n, int sample_rate)
       if (!send_chunk (samples + i, k, sample_rate))
         {
           g_free (scaled);
+          g_free (joined);
           return FALSE;
         }
       tts_copy_audio (copy, samples + i, k, sample_rate, 1);
     }
   g_free (scaled);
+  g_free (joined);
   return !tts_stopped ();
 }
 
@@ -1649,13 +1703,17 @@ get_norm (void)
 }
 
 static void
-speak_one (Msg *m, const gchar *text, gboolean *first)
+speak_one (Msg *m, const gchar *text, gboolean *first, gboolean join)
 {
   TtsPiece piece = { text, m->voice, &m->s, m->type, *first };
   GError *error = NULL;
   gint64 t0 = g_get_monotonic_time ();
 
   tts_copy_text (copy, text);
+  join_lead = join_tail;        /* the piece before was joined to this one */
+  join_tail = join;
+  if (join_held != NULL)
+    g_array_set_size (join_held, 0);
   if (!E->speak (&piece, &error))
     {
       TTS_ERR ("synthesis failed: %s: %s", error != NULL ? error->message : "?", text);
@@ -1679,7 +1737,7 @@ longer_than (const gchar *text, glong n)
  * engine in one call: memory and time grow with it, and STOP waits for the
  * call to return */
 static void
-speak_piece (Msg *m, const gchar *text, gboolean *first)
+speak_piece (Msg *m, const gchar *text, gboolean *first, gboolean join)
 {
   glong max = E->max_piece > 0 ? E->max_piece : TTS_MAX_PIECE;
   gchar *rest = NULL;
@@ -1691,13 +1749,13 @@ speak_piece (Msg *m, const gchar *text, gboolean *first)
       gchar *next = g_strstrip (g_strdup (cut));
 
       if (*part != '\0')
-        speak_one (m, part, first);
+        speak_one (m, part, first, TRUE);
       g_free (part);
       g_free (rest);
       text = rest = next;
     }
   if (*text != '\0' && !tts_stopped ())
-    speak_one (m, text, first);
+    speak_one (m, text, first, join);
   g_free (rest);
 }
 
@@ -1816,8 +1874,13 @@ speak_text (Msg *m)
           gchar *ready = profile_text (&prof, normed != NULL ? normed : piece, lang,
                                       m->voice != NULL ? m->voice->name : NULL);
 
+          /* cut at a comma, a colon or a dash: the sentence goes on */
+          gboolean join = j + 1 < pieces->len
+                          && (g_str_has_suffix (piece, ",") || g_str_has_suffix (piece, ":")
+                              || g_str_has_suffix (piece, "\342\200\224"));
+
           if (!tts_stopped ())
-            speak_piece (m, ready, &first);
+            speak_piece (m, ready, &first, join);
           g_free (ready);
           g_free (normed);
         }
@@ -1840,6 +1903,7 @@ speak_message (Msg *m)
   m->began = TRUE;
   pthread_mutex_unlock (&module_stdout_mutex);
   take_config ();
+  join_tail = FALSE;
   if (!copy_made)
     copy = tts_copy_new (&copy_cfg), copy_made = TRUE;
 
@@ -1853,7 +1917,7 @@ speak_message (Msg *m)
           gchar *text = tts_key_text (m->data, m->type, lang);
           gboolean first = TRUE;
           if (wait_model (m->voice->model))
-            speak_piece (m, text, &first);
+            speak_piece (m, text, &first, FALSE);
           g_free (text);
         }
       else if (m->type != SPD_MSGTYPE_SOUND_ICON)
