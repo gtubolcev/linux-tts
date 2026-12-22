@@ -17,6 +17,8 @@ _src() { echo "$startdir/../.."; }
 
 build() {
   export PKG_CONFIG_PATH=/usr/lib/linux-tts/pkgconfig:/usr/lib/linux-tts/espeak-ng/lib/pkgconfig
+  # the private espeak-ng of linux-tts-espeak: RUNPATH, never ld.so.conf
+  export LDFLAGS="$LDFLAGS -Wl,-rpath,/usr/lib/linux-tts/espeak-ng/lib"
   meson setup build "$(_src)" --prefix=/usr --libdir=lib --sysconfdir=/etc \
     -Dvosk=disabled -Dkokoro=disabled -Dteratts=disabled -Dsherpa=disabled \
     -Dsilero=disabled -Dkokoro_vulkan=disabled -Dsherpa_vulkan=disabled \
