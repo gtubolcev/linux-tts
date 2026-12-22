@@ -197,6 +197,10 @@ hard_e_word (gunichar *w, glong n, const gchar *bare)
 {
   glong blen = g_utf8_strlen (bare, -1);
 
+  /* no real word is this long; a run of letters would cost quadratic time */
+  if (blen > 64)
+    return FALSE;
+
   for (glong k = 3; k <= blen; k++)
     {
       gchar *stem = g_utf8_substring (bare, 0, k);
