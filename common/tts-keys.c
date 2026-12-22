@@ -182,7 +182,7 @@ append_char (GString *out, gunichar c, Lang l)
   gunichar lc = g_unichar_tolower (c);
   gchar buf[8];
 
-  buf[g_unichar_to_utf8 (c, buf)] = '\0';
+  { gint n_ = g_unichar_to_utf8 (c, buf); buf[n_] = '\0'; }
   for (guint i = 0; i < G_N_ELEMENTS (chars); i++)
     if (strcmp (chars[i].name, buf) == 0)
       {
@@ -207,7 +207,7 @@ append_char (GString *out, gunichar c, Lang l)
           g_string_append (out, german[i].de);
           return;
         }
-  buf[g_unichar_to_utf8 (lc, buf)] = '\0';
+  { gint n_ = g_unichar_to_utf8 (lc, buf); buf[n_] = '\0'; }
   g_string_append (out, buf);
 }
 

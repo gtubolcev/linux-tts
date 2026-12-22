@@ -108,7 +108,7 @@ supported (TeraText *t, gunichar c)
 
   if (in_table (t, c))
     return TRUE;
-  buf[g_unichar_to_utf8 (c, buf)] = '\0';
+  { gint n_ = g_unichar_to_utf8 (c, buf); buf[n_] = '\0'; }
   d = g_utf8_normalize (buf, -1, G_NORMALIZE_NFKD);
   for (const gchar *p = d; ok && p != NULL && *p != '\0'; p = g_utf8_next_char (p))
     ok = in_table (t, g_utf8_get_char (p));

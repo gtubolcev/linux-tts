@@ -628,7 +628,7 @@ g2p_convert (const gchar *word, GPtrArray *out)
       else if (!is_other (x->c))
         {
           gchar buf[8];
-          buf[g_unichar_to_utf8 (x->c, buf)] = '\0';
+          { gint n_ = g_unichar_to_utf8 (x->c, buf); buf[n_] = '\0'; }
           g_ptr_array_add (out, g_strdup (buf));
         }
       prev_startsyl = x->mapped == NULL && is_startsyl (x->c);
@@ -765,7 +765,7 @@ bert_tokenize (VoskModel *m, const gchar *text, GPtrArray *tokens)
       if (punct)
         {
           gchar buf[8];
-          buf[g_unichar_to_utf8 (c, buf)] = '\0';
+          { gint n_ = g_unichar_to_utf8 (c, buf); buf[n_] = '\0'; }
           wordpiece (m, buf, ids, tokens);
         }
       else if (!space)

@@ -490,7 +490,7 @@ get_NNP (EnLexicon *lex, const gchar *word)
       gchar u[8], *v;
       if (!g_unichar_isalpha (c))
         continue;
-      u[g_unichar_to_utf8 (g_unichar_toupper (c), u)] = '\0';
+      { gint n_ = g_unichar_to_utf8 (g_unichar_toupper (c), u); u[n_] = '\0'; }
       v = gold (lex, u, NULL);
       if (v == NULL)
         {
@@ -1578,7 +1578,7 @@ mark_ps (gunichar c, gboolean leading)
     return g_strdup (c == 0xab || c == 0x201e || (c == '"' && leading) ? "“" : "”");
   if (!has_char (PUNCTS, c))
     return NULL;
-  buf[g_unichar_to_utf8 (c, buf)] = '\0';
+  { gint n_ = g_unichar_to_utf8 (c, buf); buf[n_] = '\0'; }
   return g_strdup (buf);
 }
 
@@ -1591,7 +1591,7 @@ add_mark (GArray *words, gunichar c, gboolean leading)
 
   if (ps == NULL)
     return;
-  buf[g_unichar_to_utf8 (c, buf)] = '\0';
+  { gint n_ = g_unichar_to_utf8 (c, buf); buf[n_] = '\0'; }
   w.subs = g_ptr_array_new_with_free_func (sub_free);
   w.mark = TRUE;
   g_ptr_array_add (w.subs, sub_new (buf, strlen (buf)));
@@ -1717,7 +1717,7 @@ add_core (GArray *words, const gchar *core, gsize off, gboolean sentence_start)
   const Currency *cur;
   GPtrArray *subs, *part;
 
-  sym[g_unichar_to_utf8 (g_utf8_get_char (core), sym)] = '\0';
+  { gint n_ = g_unichar_to_utf8 (g_utf8_get_char (core), sym); sym[n_] = '\0'; }
   cur = currency_of (sym);
   if (cur != NULL && core[strlen (sym)] != '\0')
     {
