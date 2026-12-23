@@ -1387,9 +1387,13 @@ audiocpp_text_profile (const TtsVoice *voice, TtsTextProfile *p)
     {
       p->stress = TRUE;
       p->mark = m->stress;
-      /* espeak-ng reads the acute: its word exceptions need the respelling */
+      /* espeak-ng reads the acute: its word exceptions need the respelling.
+       * So does Supertonic 3, which reads a marked word letter by letter
+       * (listening test 2026-12-23); TeraTTS has a phonemizer of its own.
+       * Decided here, not in the ini: a downloaded model keeps its old copy */
       p->respell = m->stress == RU_STRESS_ACUTE && m->family != NULL
-                   && (strcmp (m->family, "piper_tts") == 0 || strcmp (m->family, "kokoro_tts") == 0);
+                   && (strcmp (m->family, "piper_tts") == 0 || strcmp (m->family, "kokoro_tts") == 0
+                       || (strcmp (m->family, "supertonic") == 0 && !m->tera));
       /* the Russian Kokoro was trained on lower-case text (misaki) */
       p->lowercase = m->family != NULL && strcmp (m->family, "kokoro_tts") == 0 && !m->kokoro;
     }
