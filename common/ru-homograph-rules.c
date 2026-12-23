@@ -39,6 +39,10 @@
  * right before the noun (adjectives may stand between), or the noun starting
  * the clause and the predicate after it ("стены разрушены", "реки текут").
  *
+ * The counting form of a few nouns (два часа́, ряда́, шага́; but ча́са, ря́да,
+ * ша́га elsewhere, also in "два долгих ча́са") is the sense with <@count: right
+ * after the numeral it is above all other rules.
+ *
  * The sense with both <@gen and <@fem (feminine) or <@mgen (masculine,
  * neuter) is taken then, whatever else is triggered.
  *
@@ -139,6 +143,11 @@ static const gchar *const builtin[] = {
   "директора | дир+е: <@mgen <@gen | директор+: <@pl",
   "доктора | д+о: <@mgen <@gen | доктор+: <@pl",
   "профессора | проф+е: <@mgen <@gen | профессор+: <@pl",
+
+  /* the counting form after два, три, четыре (above the other rules) */
+  "часа | час+: <@count >два >три >четыре | ч+а: <@gen <@mgen <более <менее <больше <меньше <свыше <четверть <течение <раньше <позже",
+  "шага | шаг+: <@count >два >три >четыре | ш+а: <@gen <@mgen <более <менее <больше <меньше",
+  "ряда | ряд+: <@count >два >три >четыре | р+я: <@gen <@mgen >причин >других >случаев >факторов >стран >лет",
 
   /* two words with one spelling */
   "замок | з+а: средневеков* старинн* рыцарск* королевск* феодальн* песочн* воздушн* готическ* древн* неприступн* башн* корол* граф* барон* принц* призрак* привидени* крепост* дворц* &стоит &стоял* &стоящ* !дорого !дороже !дешево !дешевле !недорого !немало !сколько !ли !руб !рубл* !доллар* !евро !копе* !денег !деньги !тысяч* !миллион* !цена !цену !@num !@inf !двер* !ворот* !калитк* !сара* !гараж* !сундук* !шкаф* !ящик* !чемодан* !сейф* | зам+о: висяч* навесн* дверн* врезн* кодов* амбарн* ключ* отмычк* скважин* щелкн* взлома* запер* заперт* отпер* зажиган* молни* ржав* заржав* <на <под",
@@ -245,6 +254,8 @@ class_match (const gchar *c, const gchar *w)
           return FALSE;
       return *w != '\0';
     }
+  if (strcmp (c, "count") == 0)
+    return in (two_m, w);
   if (strcmp (c, "inf") == 0)
     {
       static const gchar *const tail[] = { "ать", "ять", "еть", "ить", "уть", "ыть", "оть", "ться", NULL };
@@ -294,7 +305,7 @@ class_match (const gchar *c, const gchar *w)
 static gboolean
 known_class (const gchar *c)
 {
-  static const gchar *const names[] = { "gen", "acc", "num", "pl", "fem", "mgen", "inf", NULL };
+  static const gchar *const names[] = { "gen", "acc", "num", "pl", "fem", "mgen", "inf", "count", NULL };
   return in (names, c);
 }
 
@@ -606,6 +617,19 @@ ru_homo_rules_decide (RuHomoRules *r, gchar **words, const gboolean *punct, guin
     *why = NULL;
   if (r == NULL || i >= n || (a = g_hash_table_lookup (r->forms, words[i])) == NULL)
     return NULL;
+  /* the counting form is above all other rules */
+  for (guint li = 0; i > 0 && !punct[i] && class_match ("count", words[i - 1]) && li < a->len; li++)
+    {
+      Line *l = a->pdata[li];
+
+      for (guint k = 0; k < l->n; k++)
+        if (has_trigger (&l->senses[k], "<@count"))
+          {
+            if (why != NULL)
+              *why = words[i - 1];
+            return sense_form (l->senses[k].sense, words[i]);
+          }
+    }
   for (guint li = 0; li < a->len; li++)
     {
       Line *l = a->pdata[li];
