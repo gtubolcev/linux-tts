@@ -53,10 +53,10 @@ The main module is `sd_audiocpp` (`audiocpp/`), on
 | [Kokoro-82M](https://huggingface.co/hexgrad/Kokoro-82M) | en, es, fr, hi, it, pt | Apache-2.0 |
 | [Kokoro-ru](https://huggingface.co/zaakirio/kokoro-ru) | ru | OpenRAIL |
 | [TeraTTS v2](https://huggingface.co/TeraSpace/TeraTTSv2) | ru, en | OpenRAIL-M |
+| [Silero TTS v5_6](https://github.com/snakers4/silero-models) | ru | CC BY-NC-SA 4.0 (non-commercial; downloaded by the user) |
 
 Legacy ONNX modules, a fallback for machines without a usable ggml back end; they get no
-new engines and are being moved to audio.cpp: `sd_sherpa-onnx`, `sd_silero` (the Silero model is
-CC BY-NC-SA and is installed by the user, not packaged).
+new engines and are being moved to audio.cpp: `sd_sherpa-onnx`.
 
 The PPA also carries RHVoice and espeak-ng
 (`linux-tts-espeak`) with our fixes, and a speech-dispatcher with the reload fixes

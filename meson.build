@@ -301,19 +301,6 @@ if get_option('sherpa').require(sherpa.found() and espeak.found(),
   endif
 endif
 
-# -------------------------------------------------------------- silero
-# the module only; silero-server needs the user's Silero model (CC BY-NC-SA)
-if get_option('silero').allowed()
-  executable('sd_silero', 'silero/sd_silero.c', module_src,
-    include_directories: [speechd_inc, shim_inc, common_inc],
-    dependencies: module_deps,
-    install: true, install_dir: module_dir)
-  install_data('silero/silero.conf', install_dir: conf_dir)
-  install_data('silero/silero-server', install_dir: get_option('bindir'), install_mode: 'rwxr-xr-x')
-  install_data('silero/silero_onnx.sha256',
-               install_dir: get_option('datadir') / 'speech-dispatcher-silero')
-endif
-
 if audiocpp_ok
   executable('silero-stress-test', 'common/silero-stress-test.c', stress_src,
     include_directories: common_inc, dependencies: [glib] + stress_deps, install: false)

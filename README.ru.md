@@ -53,10 +53,10 @@ speech-dispatcher.
 | [Kokoro-82M](https://huggingface.co/hexgrad/Kokoro-82M) | en, es, fr, hi, it, pt | Apache-2.0 |
 | [Kokoro-ru](https://huggingface.co/zaakirio/kokoro-ru) | ru | OpenRAIL |
 | [TeraTTS v2](https://huggingface.co/TeraSpace/TeraTTSv2) | ru, en | OpenRAIL-M |
+| [Silero TTS v5_6](https://github.com/snakers4/silero-models) | ru | CC BY-NC-SA 4.0 (некоммерческая; скачивает пользователь) |
 
 Устаревшие модули на ONNX — запасной вариант для машин без подходящего бэкенда ggml; новые
-движки в них не добавляются, и они переносятся на audio.cpp: `sd_sherpa-onnx`, `sd_silero`
-(модель Silero под CC BY-NC-SA, её устанавливает пользователь, в пакеты она не входит).
+движки в них не добавляются, и они переносятся на audio.cpp: `sd_sherpa-onnx`.
 
 В PPA также есть RHVoice и espeak-ng (`linux-tts-espeak`) с нашими исправлениями и
 speech-dispatcher с исправлениями перезагрузки настроек (они приняты в основной проект, но

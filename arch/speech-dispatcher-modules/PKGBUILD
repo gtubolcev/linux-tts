@@ -21,7 +21,7 @@ build() {
   export LDFLAGS="$LDFLAGS -Wl,-rpath,/usr/lib/linux-tts/espeak-ng/lib"
   meson setup build "$(_src)" --prefix=/usr --libdir=lib --sysconfdir=/etc \
     -Dsherpa=disabled \
-    -Dsilero=disabled -Dsherpa_vulkan=disabled \
+    -Dsherpa_vulkan=disabled \
     -Daudiocpp=enabled -Dtextnorm=enabled
   meson compile -C build
 }
