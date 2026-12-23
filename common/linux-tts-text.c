@@ -10,6 +10,7 @@
 #include <glib.h>
 
 #include "linux-tts-text.h"
+#include "ru-respell.h"
 #include "tts-config.h"
 #include "tts-norm.h"
 #include "tts-stress.h"
@@ -98,6 +99,86 @@ linux_tts_text_string_free (char *s)
   g_free (s);
 }
 
+/* RHVoice keeps [г] in these words by its own exceptions, but a stress mark in
+ * the word turns them off ("мн+ого" sounds as "мново", measured 2026-12-23):
+ * the final unstressed о is written а (the same sound), a stressed one loses
+ * the mark */
+static const char *const hard_g_words[] = {
+  "много", "немного", "намного", "ненамного", "строго", "нестрого", "полого",
+  "убого", "лего", "диего", "ого", "огого", NULL
+};
+
+/* text with U+0301 marks, changed as above */
+static gchar *
+keep_hard_g (const gchar *text)
+{
+  GString *out = g_string_new (NULL);
+
+  while (*text != '\0')
+    {
+      const gchar *p = text;
+      GString *bare = g_string_new (NULL);
+      gboolean marked = FALSE;
+
+      for (;; p = g_utf8_next_char (p))
+        {
+          gunichar c = g_utf8_get_char (p);
+
+          if (c == 0x0301)
+            marked = TRUE;
+          else if (g_unichar_isalpha (c))
+            g_string_append_unichar (bare, g_unichar_tolower (c));
+          else
+            break;
+        }
+      if (p == text)
+        {
+          p = g_utf8_next_char (text);
+          g_string_append_len (out, text, p - text);
+        }
+      else if (marked && g_strv_contains (hard_g_words, bare->str))
+        {
+          /* Cyrillic letters and the mark are two bytes each */
+          if (g_str_has_suffix (bare->str, "о") && p - text >= 4
+              && g_utf8_get_char (g_utf8_prev_char (p)) == 0x0301)
+            g_string_append_len (out, text, p - text - 2);
+          else
+            {
+              gunichar last = g_utf8_get_char (g_utf8_prev_char (p));
+
+              g_string_append_len (out, text, p - text - 2);
+              g_string_append_unichar (out, g_unichar_isupper (last) ? 0x0410 : 0x0430);
+            }
+        }
+      else
+        g_string_append_len (out, text, p - text);
+      g_string_free (bare, TRUE);
+      text = p;
+    }
+  return g_string_free (out, FALSE);
+}
+
+/* the last stage for Russian: the respelling of the modules (сегодня ->
+ * севодня, hard consonants before е spelled with э).  It works on U+0301
+ * marks, so "+" is turned into them and back. */
+static gchar *
+respell (gchar *s, const gchar *lang, RuStressMark mark)
+{
+  gchar *acute, *spelled, *hard, *r;
+
+  if (lang == NULL || !g_str_has_prefix (lang, "ru"))
+    return s;
+  acute = mark == RU_STRESS_PLUS ? ru_stress_marks (s, RU_STRESS_ACUTE) : g_strdup (s);
+  spelled = ru_respell (acute);
+  hard = keep_hard_g (spelled);
+  r = mark == RU_STRESS_PLUS ? ru_stress_marks (hard, RU_STRESS_PLUS) : g_strdup (hard);
+  g_free (hard);
+  g_free (spelled);
+  g_free (acute);
+  g_free (s);
+  return r;
+}
+
 /* one piece of plain text through the stages: a new string */
 static gchar *
 prepare_plain (LinuxTtsText *t, const gchar *text, const gchar *lang, RuStressMark mark)
@@ -111,11 +192,11 @@ prepare_plain (LinuxTtsText *t, const gchar *text, const gchar *lang, RuStressMa
     {
       stressed = tts_stress_marks (normed, lang, mark);
       g_free (normed);
-      return stressed;
+      return respell (stressed, lang, mark);
     }
   stressed = tts_stress_apply_mark (t->stress, normed, lang, mark);
   g_free (normed);
-  return stressed;
+  return respell (stressed, lang, mark);
 }
 
 static gboolean
