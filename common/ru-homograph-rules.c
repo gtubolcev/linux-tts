@@ -35,6 +35,10 @@
  *
  * After два, две, обе, три and the like (adjectives may stand between) a
  * noun has the form of the genitive singular: "две большие стены" is стен+ы.
+ * A plural predicate gives the sense with <@pl (nominative plural): "были"
+ * right before the noun (adjectives may stand between), or the noun starting
+ * the clause and the predicate after it ("стены разрушены", "реки текут").
+ *
  * The sense with both <@gen and <@fem (feminine) or <@mgen (masculine,
  * neuter) is taken then, whatever else is triggered.
  *
@@ -511,6 +515,55 @@ has_trigger (const Sense *s, const gchar *trigger)
   return g_strv_contains ((const gchar *const *) s->trig, trigger);
 }
 
+static gboolean
+adjective_like (const gchar *w)
+{
+  return (g_utf8_strlen (w, -1) >= 4
+          && (ends (w, "ые") || ends (w, "ие") || ends (w, "ых") || ends (w, "их")))
+         || strcmp (w, "и") == 0 || strcmp (w, "его") == 0 || strcmp (w, "ее") == 0
+         || strcmp (w, "их") == 0;
+}
+
+/* a predicate in the plural, by its ending */
+static gboolean
+plural_predicate (const gchar *w)
+{
+  static const gchar *const part[] = { "ены", "аны", "яны", "уты", "иты", "ыты", "яты", NULL };
+  static const gchar *const pres[] = { "ют", "ят", "ут", "ат", "ются", "ятся", "утся", "атся", NULL };
+  static const gchar *const not_past[] = { "если", "или", "земли", "цели", "рубли", "соли", "роли", NULL };
+  glong len = g_utf8_strlen (w, -1);
+
+  if (strcmp (w, "были") == 0)
+    return TRUE;
+  for (guint i = 0; len >= 5 && part[i] != NULL; i++)
+    if (ends (w, part[i]))
+      return TRUE;
+  if (len >= 4 && (ends (w, "ли") || ends (w, "лись")))
+    return !in (not_past, w);
+  for (guint i = 0; len >= 5 && pres[i] != NULL; i++)
+    if (ends (w, pres[i]))
+      return TRUE;
+  return FALSE;
+}
+
+/* the predicate that says words[i] is a plural subject or object, or NULL;
+ * not for "дома": "мы были дома", "дома ждали" are the adverb */
+static const gchar *
+plural_agreement (gchar **words, const gboolean *punct, guint n, guint i)
+{
+  guint j = i;
+
+  if (strcmp (words[i], "дома") == 0)
+    return NULL;
+  while (j > 0 && !punct[j] && adjective_like (words[j - 1]))
+    j--;
+  if (j > 0 && !punct[j])
+    return strcmp (words[j - 1], "были") == 0 ? words[j - 1] : NULL;
+  if (i + 1 < n && !punct[i + 1] && plural_predicate (words[i + 1]))
+    return words[i + 1];
+  return NULL;
+}
+
 /* a numeral of list before words[i], only adjectives and the like between */
 static const gchar *
 numeral_before (const gchar *const *list, gchar **words, const gboolean *punct, guint i)
@@ -521,10 +574,7 @@ numeral_before (const gchar *const *list, gchar **words, const gboolean *punct, 
 
       if (in (list, w))
         return w;
-      if (!(g_utf8_strlen (w, -1) >= 4
-            && (ends (w, "ые") || ends (w, "ие") || ends (w, "ых") || ends (w, "их")))
-          && strcmp (w, "и") != 0 && strcmp (w, "его") != 0 && strcmp (w, "ее") != 0
-          && strcmp (w, "их") != 0)
+      if (!adjective_like (w))
         break;
     }
   return NULL;
@@ -595,7 +645,17 @@ ru_homo_rules_decide (RuHomoRules *r, gchar **words, const gboolean *punct, guin
             {
               const Sense *s = &l->senses[k];
 
-              for (gchar **t = s->trig; *t != NULL; t++)
+              const gchar *agrees = has_trigger (s, "<@pl")
+                                    ? plural_agreement (words, punct, n, i) : NULL;
+
+              if (agrees != NULL)
+                {
+                  if (got != NULL && strcmp (got, s->sense) != 0)
+                    two = TRUE;
+                  got = s->sense;
+                  got_why = agrees;
+                }
+              for (gchar **t = s->trig; agrees == NULL && *t != NULL; t++)
                 {
                   gboolean ok = FALSE;
 
