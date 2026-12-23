@@ -24,9 +24,9 @@ if [ "$mode" = full ]; then
     sleep 60
   done
   pkgs="$pkgs libsherpa-onnx-tts-dev libonnxruntime-tts-dev"
-  opts="-Dvosk=enabled -Dkokoro=enabled -Dteratts=enabled -Dsherpa=enabled"
+  opts="-Dsherpa=enabled"
 else
-  opts="-Dvosk=disabled -Dkokoro=disabled -Dteratts=disabled -Dsherpa=disabled"
+  opts="-Dsherpa=disabled"
 fi
 if [ "$mode" = sanitize ]; then
   opts="$opts -Db_sanitize=address,undefined -Db_lundef=false"
