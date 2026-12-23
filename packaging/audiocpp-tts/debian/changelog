@@ -1,3 +1,10 @@
+audiocpp-tts (0.9.8+git20261217.7c0253d+ds-3) noble; urgency=medium
+
+  * piper-phonemes.patch: Piper phonemes decomposed (NFD), the voice's own
+    noise_scale and noise_w.
+
+ -- Grigory Tuboltsev <gtubolcev@gmail.com>  Wed, 23 Dec 2026 01:45:47 +0100
+
 audiocpp-tts (0.9.8+git20261217.7c0253d+ds-2) noble; urgency=medium
 
   * silero-tts.patch: new family silero_tts (Silero TTS v5_6_ru); the model

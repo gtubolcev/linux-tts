@@ -94,3 +94,8 @@ same number. All of them are on in the normal mode; flags 0 give the original ou
   decomposed (NFD: c + U+0327) before it reaches the voice, as piper-phonemize does.
 - Voices made with noise_scale/noise_w 0.333-0.5 (most medium ones) were run with 0.667/0.8:
   uneven, partly hurried sounds → the voice's own "inference" values are used.
+
+- audio.cpp, Supertonic 3: Russian voices only → all 31 languages of the model
+  (stress marks are not put into Ukrainian and Bulgarian text).
+- audio.cpp, Piper: espeak's precomposed "ç" (German "spricht") and the fixed
+  noise values → decomposed phonemes (NFD) and the voice's own values.
