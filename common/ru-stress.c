@@ -329,6 +329,18 @@ from_variant (const Variant *var, int n_vowels, gboolean *stressed, gboolean *yo
   return TRUE;
 }
 
+/* prepositions that carry no stress of their own (обо мне́); the
+ * dictionary knows their rare noun homonyms (обо́, и́зо) */
+static const char *const unstressed_words[] = {
+  "обо", "ото", "изо", "подо", "передо", "предо", "безо", NULL
+};
+
+/* words whose first dictionary variant is the rare one */
+static const struct { const char *word, *variant; } preferred[] = {
+  { "самое", "са́мое" },        /* not самоё */
+  { "таки", "та́ки" },          /* not таки́ */
+};
+
 /* For the vowels of word, in order: where the stress is and which е is ё.
  * FALSE when no dictionary knows the word. */
 static gboolean
@@ -337,6 +349,20 @@ lookup_stress (RuStress *s, const gchar *lower, int n_vowels, Want want, gboolea
 {
   gchar *key = replace_yo (lower);
   gboolean found = FALSE;
+
+  if (g_strv_contains (unstressed_words, key))
+    {
+      g_free (key);
+      return FALSE;
+    }
+  for (guint i = 0; i < G_N_ELEMENTS (preferred) && !found; i++)
+    if (strcmp (key, preferred[i].word) == 0)
+      {
+        Variant var = { preferred[i].variant, strlen (preferred[i].variant),
+                        FALSE, FALSE, FALSE };
+
+        found = from_variant (&var, n_vowels, stressed, yo);
+      }
 
   for (int i = 0; i < s->n_dicts && !found; i++)
     {
@@ -383,6 +409,44 @@ lookup_stress (RuStress *s, const gchar *lower, int n_vowels, Want want, gboolea
     }
   g_free (key);
   return found;
+}
+
+/* "по-моему" and "все-таки" are stressed as one word, not as their parts
+ * (моему́, все): the end of such a compound in the dictionary that starts
+ * with the word at [i, j); j when there is none */
+static glong
+compound_end (RuStress *s, const gunichar *t, glong n, glong i, glong j)
+{
+  glong k = j + 1;
+  int nv = 0;
+  gboolean po, taki;
+
+  if (j >= n || t[j] != '-')
+    return j;
+  while (k < n && is_ru_letter (t[k]))
+    k++;
+  if (k == j + 1 || (k < n && (t[k] == ACUTE || t[k] == '+')))
+    return j;
+  po = j - i == 2 && g_unichar_tolower (t[i]) == 0x043F /* п */
+       && t[i + 1] == 0x043E /* о */;
+  taki = k - j - 1 == 4 && t[j + 1] == 0x0442 /* т */ && t[j + 2] == 0x0430 /* а */
+         && t[j + 3] == 0x043A /* к */ && t[j + 4] == 0x0438 /* и */;
+  if (!po && !taki)
+    return j;
+  for (glong q = i; q < k; q++)
+    nv += is_ru_vowel (t[q]);
+  {
+    gchar *word = g_ucs4_to_utf8 (t + i, k - i, NULL, NULL, NULL);
+    gchar *lower = g_utf8_strdown (word, -1);
+    gboolean *stressed = g_new0 (gboolean, nv), *yo = g_new0 (gboolean, nv);
+    gboolean found = lookup_stress (s, lower, nv, WANT_ANY, FALSE, stressed, yo);
+
+    g_free (stressed);
+    g_free (yo);
+    g_free (lower);
+    g_free (word);
+    return found ? k : j;
+  }
 }
 
 static Want
@@ -437,8 +501,18 @@ apply (RuStress *s, const gchar *text, RuStressMark mark, gboolean no_yo)
           nv += is_ru_vowel (t[j]);
           j++;
         }
-      /* a word of one vowel gets no mark, only its ё (шел -> шёл) */
-      if (!marked && nv >= 1 && s != NULL)
+      if (!marked && s != NULL)
+        {
+          glong k = compound_end (s, t, n, i, j);
+
+          for (; j < k; j++)
+            nv += is_ru_vowel (t[j]);
+        }
+      /* a word of one vowel gets no mark, only its ё (шел -> шёл); "-таки"
+       * after a hyphen is a particle without stress */
+      if (!marked && nv >= 1 && s != NULL
+          && !(i > 0 && t[i - 1] == '-' && j - i == 4 && t[i] == 0x0442 && t[i + 1] == 0x0430
+               && t[i + 2] == 0x043A && t[i + 3] == 0x0438))
         {
           gchar *word = g_ucs4_to_utf8 (t + i, j - i, NULL, NULL, NULL);
           gchar *lower = g_utf8_strdown (word, -1);

@@ -1,0 +1,65 @@
+/*
+ * ru-stress-test - words the dictionary alone would stress wrong: compounds
+ * stressed as one word, unstressed prepositions, rare first variants
+ *
+ * Copyright (C) 2026 Grigory Tuboltsev
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ */
+
+#include <glib.h>
+#include <glib/gstdio.h>
+#include <unistd.h>
+
+#include "ru-stress.h"
+
+/* sorted by key, as ru_stress_new () expects */
+static const char dictionary[] =
+  "все\tвсе́,всё\n"
+  "все-таки\tвсё-таки\n"
+  "моему\tмоему́\n"
+  "обо\tобо́\n"
+  "по-моему\tпо-мо́ему\n"
+  "самое\tсамоё,са́мое\n"
+  "таки\tтаки́,та́ки\n"
+  "юго\tю́го\n";
+
+static const char *const cases[][2] = {
+  { "по-моему", "по-мо́ему" },
+  { "По-моему, по моему.", "По-мо́ему, по моему́." },
+  { "все-таки и всё-таки", "всё-таки и всё-таки" },
+  { "он-таки", "он-таки" },
+  { "он таки", "он та́ки" },
+  { "обо мне", "обо мне" },
+  { "самое", "са́мое" },
+  { "самоё", "самоё" },
+  { "юго-моему", "ю́го-моему́" },
+  { "по-юго", "по-ю́го" },
+};
+
+int
+main (void)
+{
+  gchar *path = NULL;
+  GError *error = NULL;
+  int fd = g_file_open_tmp ("ru-stress-XXXXXX.tsv", &path, &error), failed = 0;
+  RuStress *s;
+
+  g_assert_no_error (error);
+  close (fd);
+  g_file_set_contents (path, dictionary, -1, &error);
+  g_assert_no_error (error);
+  s = ru_stress_new (path, &error);
+  g_assert_no_error (error);
+  for (guint i = 0; i < G_N_ELEMENTS (cases); i++)
+    {
+      gchar *got = ru_stress_apply (s, cases[i][0], RU_STRESS_ACUTE);
+
+      if (g_strcmp0 (got, cases[i][1]) != 0)
+        g_printerr ("%s: %s, expected %s\n", cases[i][0], got, cases[i][1]), failed++;
+      g_free (got);
+    }
+  ru_stress_free (s);
+  g_unlink (path);
+  g_free (path);
+  return failed != 0;
+}
