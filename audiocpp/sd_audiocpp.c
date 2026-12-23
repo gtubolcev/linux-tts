@@ -13,6 +13,10 @@
  *                                      (default: the family without "_tts")
  *   language=ru                        language of the voices
  *   text-language=                     passed with the text; default none
+ *   languages=en;ru                    the model speaks all of them: every
+ *                                      voice is listed once per language,
+ *                                      which is passed with the text
+ *                                      (Supertonic)
  *   pitch=true                         the model takes the option "pitch",
  *                                      0.75 to 1.25 (Silero)
  *   speed=false                        the model takes no "speed" option:
@@ -123,6 +127,7 @@ typedef struct
   gchar *path;               /* the model file */
   gchar *family;
   gchar *text_language;      /* NULL: none */
+  gboolean multilingual;     /* languages=: the voice's goes with the text */
   gchar *warmup;
   gboolean speed;            /* takes the request option "speed" */
   gboolean pitch;            /* takes the request option "pitch" */
@@ -486,7 +491,7 @@ add_model_dir (const gchar *dir)
 #ifdef AUDIOCPP_TERATTS
   struct TeraText *tera_text = NULL;
 #endif
-  gchar **groups = NULL;
+  gchar **groups = NULL, **languages = NULL;
   Model *m;
   guint sections = 0;
 
@@ -585,6 +590,8 @@ add_model_dir (const gchar *dir)
       m->stress = RU_STRESS_NONE;
     }
 
+  languages = g_key_file_get_string_list (kf, "model", "languages", NULL, NULL);
+  m->multilingual = languages != NULL;
   groups = g_key_file_get_groups (kf, NULL);
   for (gchar **g = groups; *g != NULL; g++)
     {
@@ -599,8 +606,12 @@ add_model_dir (const gchar *dir)
       vlang = key_string (kf, *g, "language");
       plang = key_string (kf, *g, "phoneme-language");
       refpath = ref != NULL ? model_file (dir, ref) : NULL;
-      add_voice (m, synth, vlang != NULL ? vlang : lang, g_strstrip (*g + 6), gender, refpath, vid,
-                 plang);
+      if (vlang == NULL && languages != NULL)
+        for (gchar **l = languages; *l != NULL; l++)
+          add_voice (m, synth, *l, g_strstrip (*g + 6), gender, refpath, vid, plang);
+      else
+        add_voice (m, synth, vlang != NULL ? vlang : lang, g_strstrip (*g + 6), gender, refpath,
+                   vid, plang);
       g_free (plang);
       g_free (gender);
       g_free (ref);
@@ -614,6 +625,7 @@ add_model_dir (const gchar *dir)
   g_ptr_array_add (models, m);
 
 out:
+  g_strfreev (languages);
   g_strfreev (groups);
   g_free (family);
   g_free (file);
@@ -997,7 +1009,8 @@ make_request (Model *m, TtsVoice *tv, const gchar *text, double speed, GError **
   /* Kokoro takes a voice only with its own language: the model's
    * text-language would give every voice the same one */
   if (api_failed (audiocpp_request_set_text (rq, mt,
-                                             m->kokoro ? tv->language : m->text_language),
+                                             m->kokoro || m->multilingual
+                                             ? tv->language : m->text_language),
                   "text", error))
     goto fail;
   /* the prepared text has its tags: no preprocessing, no cut inside a tag

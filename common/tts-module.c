@@ -1767,7 +1767,10 @@ profile_text (const TtsTextProfile *prof, const gchar *text, const gchar *lang,
 {
   gchar *s, *low;
 
-  if (prof->stress && stress_cfg.enabled)
+  /* the marks are of Russian words: the other Cyrillic languages keep
+   * theirs (a model of many languages has one profile for all of them) */
+  if (prof->stress && stress_cfg.enabled
+      && !(lang != NULL && (g_str_has_prefix (lang, "uk") || g_str_has_prefix (lang, "bg"))))
     {
       if (stress == NULL)
         stress = tts_stress_new (&stress_cfg);
