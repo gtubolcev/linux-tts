@@ -99,3 +99,8 @@ same number. All of them are on in the normal mode; flags 0 give the original ou
   (stress marks are not put into Ukrainian and Bulgarian text).
 - audio.cpp, Piper: espeak's precomposed "ç" (German "spricht") and the fixed
   noise values → decomposed phonemes (NFD) and the voice's own values.
+- R30, table extended from a test of 146 brand and computer names: "Amazon,
+  Instagram, TikTok, Windows, Docker, Java" → "амазон, инстаграм, тикток, виндоус,
+  докер, джава" (was "эмэзан, инстэгрэм, тиктак, виндоуз, дакэр, джавэ");
+  "password, login, qwerty" → "пассворд, логин, кверти"; "to" → "ту" (was "ти"),
+  "of" → "ов".
