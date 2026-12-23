@@ -28,8 +28,15 @@
  *   t may be a class: @gen @acc (prepositions with genitive / accusative),
  *   @pl (plural modifier: мои, эти, новые), @fem (feminine oblique singular
  *   modifier: моей, этой, новой), @mgen (masculine/neuter genitive: моего,
- *   нового), @num (digits).
+ *   нового), @num (digits), @inf (an infinitive).
+ *   &t            a word as above, ignored if any "!t" word of the sense is
+ *                 up to 6 words away
  * Two senses triggered: no decision, the model decides.
+ *
+ * After два, две, обе, три and the like (adjectives may stand between) a
+ * noun has the form of the genitive singular: "две большие стены" is стен+ы.
+ * The sense with both <@gen and <@fem (feminine) or <@mgen (masculine,
+ * neuter) is taken then, whatever else is triggered.
  *
  * Every sense must give a variant of omographs.json.gz:
  * ru-homograph-test --check-rules checks it. */
@@ -130,7 +137,7 @@ static const gchar *const builtin[] = {
   "профессора | проф+е: <@mgen <@gen | профессор+: <@pl",
 
   /* two words with one spelling */
-  "замок | з+а: средневеков* старинн* рыцарск* королевск* феодальн* песочн* воздушн* готическ* древн* неприступн* башн* корол* граф* барон* принц* призрак* привидени* крепост* дворц* | зам+о: висяч* навесн* дверн* врезн* кодов* амбарн* ключ* отмычк* скважин* щелкн* взлома* запер* заперт* отпер* зажиган* молни* ржав* заржав* <на <под",
+  "замок | з+а: средневеков* старинн* рыцарск* королевск* феодальн* песочн* воздушн* готическ* древн* неприступн* башн* корол* граф* барон* принц* призрак* привидени* крепост* дворц* &стоит &стоял* &стоящ* !дорого !дороже !дешево !дешевле !недорого !немало !сколько !ли !руб !рубл* !доллар* !евро !копе* !денег !деньги !тысяч* !миллион* !цена !цену !@num !@inf !двер* !ворот* !калитк* !сара* !гараж* !сундук* !шкаф* !ящик* !чемодан* !сейф* | зам+о: висяч* навесн* дверн* врезн* кодов* амбарн* ключ* отмычк* скважин* щелкн* взлома* запер* заперт* отпер* зажиган* молни* ржав* заржав* <на <под",
   "замка замку замком замке замки замков замкам замками замках | з+а: средневеков* старинн* рыцарск* королевск* феодальн* песочн* воздушн* готическ* древн* неприступн* башн* корол* граф* барон* принц* призрак* привидени* крепост* дворц* | замк+: висяч* навесн* дверн* врезн* кодов* амбарн* ключ* отмычк* скважин* щелкн* взлома* запер* заперт* отпер* зажиган* молни* ржав* заржав* <на <под",
   "мука муки муку мукой муке | мук+: пшеничн* ржан* кукурузн* рисов* гречнев* овсян* блин* тест* пирог* хлеб* испек* испеч* сорт* мешок мешк* сахар* яйц* масл* замес* просеи* просея* килограмм* грамм* стакан* ложк* щепотк* <из | м+у: адск* душевн* мучени* страдан* совест* творчеств* ревност* выбор* крестн* смертн* родов* нечеловеческ* невыносим* танталов*",
   "орган органа органы органов органе органом органам органами органах | +о: власт* государствен* исполнительн* законодательн* местн* самоуправлен* внутренн* пищеварен* дыхани* чувств* половы* донор* пересад* надзор* следствен* правоохранительн* управлен* контрол* здравоохранен* муниципальн* федеральн* региональн* судебн* организм* | орг+а: органист* бах* концерт* музык* клавиш* токкат* фуг* костел* собор* <на",
@@ -179,17 +186,20 @@ struct RuHomoRules
 static const gchar *const gen_w[] = {
   "у", "из", "от", "до", "без", "для", "около", "возле", "мимо", "после", "кроме", "вокруг",
   "среди", "против", "вдоль", "ради", "из-за", "из-под", "напротив", "позади", "внутри", "вне",
-  "с", "со", "ни", "нет", "посреди", "вместо", NULL
+  "с", "со", "ни", "нет", "посреди", "вместо", "близ", "вблизи", "подле", "помимо", NULL
 };
 static const gchar *const acc_w[] = {
   "в", "во", "на", "за", "про", "через", "сквозь", "под", "подо", NULL
 };
 static const gchar *const pl_w[] = {
-  "мои", "твои", "свои", "наши", "ваши", "эти", "те", "все", "обе", "оба", "такие", "какие", NULL
+  "мои", "твои", "свои", "наши", "ваши", "эти", "те", "все", "такие", "какие", NULL
 };
 static const gchar *const fem_w[] = {
   "моей", "твоей", "своей", "нашей", "вашей", "этой", "той", "одной", "всей", "самой", NULL
 };
+/* numerals that take the genitive singular */
+static const gchar *const two_f[] = { "две", "обе", "три", "четыре", "полторы", NULL };
+static const gchar *const two_m[] = { "два", "оба", "три", "четыре", "полтора", NULL };
 /* -ой words that are no feminine modifiers */
 static const gchar *const fem_stop[] = {
   "мой", "твой", "свой", "домой", "порой", "собой", "тобой", "мной", "ей", "ней", "чей", "сей",
@@ -231,6 +241,15 @@ class_match (const gchar *c, const gchar *w)
           return FALSE;
       return *w != '\0';
     }
+  if (strcmp (c, "inf") == 0)
+    {
+      static const gchar *const tail[] = { "ать", "ять", "еть", "ить", "уть", "ыть", "оть", "ться", NULL };
+
+      for (guint i = 0; len >= 4 && tail[i] != NULL; i++)
+        if (ends (w, tail[i]))
+          return TRUE;
+      return FALSE;
+    }
   if (strcmp (c, "pl") == 0)
     {
       static const gchar *const soft[] = { "нние", "шние", "дние", "тние", "жние", "рние", "иние", NULL };
@@ -271,7 +290,7 @@ class_match (const gchar *c, const gchar *w)
 static gboolean
 known_class (const gchar *c)
 {
-  static const gchar *const names[] = { "gen", "acc", "num", "pl", "fem", "mgen", NULL };
+  static const gchar *const names[] = { "gen", "acc", "num", "pl", "fem", "mgen", "inf", NULL };
   return in (names, c);
 }
 
@@ -374,7 +393,7 @@ ru_homo_rules_parse (const gchar *const *lines, GError **error)
             }
           for (gchar **t = s->trig; *t != NULL; t++)
             {
-              const gchar *c = *t + (**t == '<' || **t == '>');
+              const gchar *c = *t + (**t != '\0' && strchr ("<>&!", **t) != NULL);
 
               if (*c == '\0' || **t == '\0' || (*c == '@' && !known_class (c + 1)))
                 {
@@ -486,6 +505,45 @@ clause (const gboolean *punct, guint n, guint i, guint max, guint *lo, guint *hi
     (*hi)++;
 }
 
+static gboolean
+has_trigger (const Sense *s, const gchar *trigger)
+{
+  return g_strv_contains ((const gchar *const *) s->trig, trigger);
+}
+
+/* a numeral of list before words[i], only adjectives and the like between */
+static const gchar *
+numeral_before (const gchar *const *list, gchar **words, const gboolean *punct, guint i)
+{
+  for (guint j = i; j > 0 && !punct[j]; j--)
+    {
+      const gchar *w = words[j - 1];
+
+      if (in (list, w))
+        return w;
+      if (!(g_utf8_strlen (w, -1) >= 4
+            && (ends (w, "ые") || ends (w, "ие") || ends (w, "ых") || ends (w, "их")))
+          && strcmp (w, "и") != 0 && strcmp (w, "его") != 0 && strcmp (w, "ее") != 0
+          && strcmp (w, "их") != 0)
+        break;
+    }
+  return NULL;
+}
+
+/* a "!" word of the sense up to FAR words from i */
+static gboolean
+vetoed (const Sense *s, gchar **words, guint n, guint i)
+{
+  guint lo = i > FAR ? i - FAR : 0, hi = MIN (n, i + FAR + 1);
+
+  for (gchar **t = s->trig; *t != NULL; t++)
+    if (**t == '!')
+      for (guint w = lo; w < hi; w++)
+        if (w != i && trig_match (*t + 1, words[w]))
+          return TRUE;
+  return FALSE;
+}
+
 gchar *
 ru_homo_rules_decide (RuHomoRules *r, gchar **words, const gboolean *punct, guint n, guint i,
                       const gchar **why)
@@ -498,6 +556,29 @@ ru_homo_rules_decide (RuHomoRules *r, gchar **words, const gboolean *punct, guin
     *why = NULL;
   if (r == NULL || i >= n || (a = g_hash_table_lookup (r->forms, words[i])) == NULL)
     return NULL;
+  for (guint li = 0; li < a->len; li++)
+    {
+      Line *l = a->pdata[li];
+
+      for (guint k = 0; k < l->n; k++)
+        {
+          const Sense *s = &l->senses[k];
+          const gchar *num = NULL;
+
+          if (!has_trigger (s, "<@gen"))
+            continue;
+          if (has_trigger (s, "<@fem"))
+            num = numeral_before (two_f, words, punct, i);
+          if (num == NULL && has_trigger (s, "<@mgen"))
+            num = numeral_before (two_m, words, punct, i);
+          if (num != NULL)
+            {
+              if (why != NULL)
+                *why = num;
+              return sense_form (s->sense, words[i]);
+            }
+        }
+    }
   for (int pass = 0; pass < 2 && got == NULL; pass++)
     {
       guint lo, hi;
@@ -518,7 +599,15 @@ ru_homo_rules_decide (RuHomoRules *r, gchar **words, const gboolean *punct, guin
                 {
                   gboolean ok = FALSE;
 
-                  if (**t == '<')
+                  if (**t == '!')
+                    continue;
+                  if (**t == '&')
+                    {
+                      for (guint w = lo; w < hi && !ok; w++)
+                        ok = w != i && trig_match (*t + 1, words[w]);
+                      ok = ok && !vetoed (s, words, n, i);
+                    }
+                  else if (**t == '<')
                     ok = i > 0 && !punct[i] && trig_match (*t + 1, words[i - 1]);
                   else if (**t == '>')
                     ok = i + 1 < n && !punct[i + 1] && trig_match (*t + 1, words[i + 1]);
