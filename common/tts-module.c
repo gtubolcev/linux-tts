@@ -1789,6 +1789,14 @@ profile_text (const TtsTextProfile *prof, const gchar *text, const gchar *lang,
     s = tts_stress_marks (text, lang, prof->mark);
   else
     s = g_strdup (text);
+  if (prof->mono_o && prof->stress && stress_cfg.enabled && lang != NULL
+      && g_str_has_prefix (lang, "ru"))
+    {
+      gchar *r = ru_stress_mono_o (s, prof->mark);
+
+      g_free (s);
+      s = r;
+    }
   if (prof->respell && lang != NULL && g_str_has_prefix (lang, "ru"))
     {
       gchar *r = ru_respell_voice (s, voice);

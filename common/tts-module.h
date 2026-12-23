@@ -89,6 +89,9 @@ typedef struct
   gboolean hard_e;       /* without respell: only the loanwords with a hard
                           * consonant before е written with э (ru_hard_e),
                           * for a voice heard to read them soft */
+  gboolean mono_o;       /* one-syllable words with "о" get a mark too
+                          * (ru_stress_mono_o), for a model that reduces
+                          * an unmarked "он" to "ан" */
 } TtsTextProfile;
 
 typedef struct

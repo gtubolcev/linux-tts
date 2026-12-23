@@ -11,6 +11,7 @@
 
 #include "ru-homograph.h"
 #include "ru-homograph-rules.h"
+#include "ru-stress.h"
 
 typedef struct
 {
@@ -176,5 +177,25 @@ main (void)
       failed++;
     }
   g_print ("%s: %d failed\n", failed ? "FAIL" : "PASS", failed);
+  /* one-syllable words with "о" (Silero) */
+  {
+    static const char *const mono[][2] = {
+      { "Он, кон+ечно, пр+ав.", "+Он, кон+ечно, пр+ав." },
+      { "По д+ому, до н+очи, кто-то.", "По д+ому, до н+очи, кт+о-то." },
+      { "Дом и вс+ё, +он, окно.", "Д+ом и вс+ё, +он, окно." },
+    };
+
+    for (guint k = 0; k < G_N_ELEMENTS (mono); k++)
+      {
+        g_autofree gchar *r = ru_stress_mono_o (mono[k][0], RU_STRESS_PLUS);
+
+        if (strcmp (r, mono[k][1]) != 0)
+          {
+            g_printerr ("mono_o: %s -> %s, want %s\n", mono[k][0], r, mono[k][1]);
+            failed++;
+          }
+      }
+  }
+
   return failed > 0;
 }

@@ -563,3 +563,67 @@ ru_stress_marks (const gchar *text, RuStressMark mark)
 {
   return apply (NULL, text, mark, FALSE);
 }
+
+gchar *
+ru_stress_mono_o (const gchar *text, RuStressMark mark)
+{
+  /* said with [а] before the next word */
+  static const char *const clitics[] = { "во", "до", "ко", "об", "от", "по", "под", "со", NULL };
+  GString *out = g_string_new (NULL);
+
+  if (mark == RU_STRESS_NONE)
+    {
+      g_string_free (out, TRUE);
+      return g_strdup (text);
+    }
+  for (const gchar *p = text; *p != '\0';)
+    {
+      const gchar *q = p;
+      int vowels = 0;
+      gboolean marked = FALSE, o = FALSE;
+
+      while (*q != '\0')
+        {
+          gunichar c = g_utf8_get_char (q), l = g_unichar_tolower (c);
+
+          if (c == '+' || c == 0x0301)
+            marked = TRUE;
+          else if (!((l >= 0x0430 && l <= 0x044F) || l == 0x0451))
+            break;
+          else if (l == 0x0451 || g_utf8_strchr ("аеиоуыэюя", -1, l) != NULL)
+            {
+              vowels++;
+              o = l == 0x043E;
+            }
+          q = g_utf8_next_char (q);
+        }
+      if (q == p)
+        {
+          q = g_utf8_next_char (p);
+          g_string_append_len (out, p, q - p);
+          p = q;
+          continue;
+        }
+      if (vowels == 1 && o && !marked)
+        {
+          g_autofree gchar *low = g_utf8_strdown (p, q - p);
+
+          /* "-то" of кто-то, что-то is unstressed too */
+          marked = g_strv_contains (clitics, low)
+                   || (strcmp (low, "то") == 0 && p > text && p[-1] == '-');
+        }
+      for (const gchar *k = p; k < q; k = g_utf8_next_char (k))
+        {
+          gunichar c = g_utf8_get_char (k);
+          gboolean st = vowels == 1 && o && !marked && g_unichar_tolower (c) == 0x043E;
+
+          if (st && mark == RU_STRESS_PLUS)
+            g_string_append_c (out, '+');
+          g_string_append_unichar (out, c);
+          if (st && mark == RU_STRESS_ACUTE)
+            g_string_append_unichar (out, 0x0301);
+        }
+      p = q;
+    }
+  return g_string_free (out, FALSE);
+}
