@@ -9,23 +9,23 @@ inputs (the front end), and the runtimes that run the neural network.
                            |
                     speech-dispatcher
                            |
-  +----------------+----------------+----------------+
-  |                |                |                |
-sd_audiocpp    sd_sherpa-onnx    sd_silero      sd_rhvoice,
-(+ -vulkan-rs) (+ -vulkan-rs)       |            espeak-ng
-  |                |                |                |
-  v                v                v                v
-audio.cpp       sherpa-onnx     silero-server   no neural network:
-(ggml: CPU,        |            (Python)        rule-based synthesis,
- Vulkan)           v                |            nothing to accelerate
-             ONNX Runtime           v
-             (private copy,     ONNX Runtime
-              CPU, Vulkan       (Python, CPU)
+  +----------------+----------------+
+  |                |                |
+sd_audiocpp    sd_sherpa-onnx    sd_rhvoice,
+(+ -vulkan-rs) (+ -vulkan-rs)    espeak-ng
+  |                |                |
+  v                v                v
+audio.cpp       sherpa-onnx     no neural network:
+(ggml: CPU,        |            rule-based synthesis,
+ Vulkan)           v            nothing to accelerate
+             ONNX Runtime
+             (private copy,
+              CPU, Vulkan
               plugin EP)
 ```
 
-sherpa-onnx and Silero are being moved to audio.cpp. `sd_vosk`, `sd_kokoro` and
-`sd_teratts` are retired (`onnx-modules/`). ONNX Runtime also runs the homograph
+sherpa-onnx is being moved to audio.cpp. `sd_vosk`, `sd_kokoro`, `sd_teratts`
+and `sd_silero` are retired (`onnx-modules/`). ONNX Runtime also runs the homograph
 models of the stress stage.
 
 Not packaged: `extra/zonos3` (ZONOS3-Mini on ggml/Vulkan, until its model
@@ -35,16 +35,15 @@ replaced by the Piper voices of `sherpa-onnx`.
 | Module | Models | Front end | Runtime | Graphics card |
 |---|---|---|---|---|
 | `sd_sherpa-onnx` (synthesizers `sherpa-onnx`, `sherpa-onnx-vulkan-rs`) | Supertonic 3, Piper voices (`vits-piper-*`: piper-voice-* packages, the downloader), MMS, Pocket TTS | sherpa-onnx; for Piper espeak-ng in `sd_sherpa.c`, as piper-phonemize | ONNX Runtime | Piper, MMS, Supertonic: `-vulkan-rs`; Pocket: no |
-| `sd_audiocpp` (synthesizers `audiocpp`, `audiocpp-vulkan-rs`) | GGUF models of audio.cpp (`libaudiocpp-tts`): Piper (the Russian voices Irina, Denis, Ruslan), Supertonic, Pocket TTS, Kitten TTS, TeraTTS; Kokoro-ru; Silero Stress (stress, not a voice) | inside the library: espeak-ng (the private `linux-tts-espeak`) for Piper, the Kokoro-ru mapping (patch `kokoro-ru`) for Kokoro-ru; the module only prepares the text (stress, respell, lower case) | audio.cpp (ggml) | Vulkan: `-vulkan-rs` |
+| `sd_audiocpp` (synthesizers `audiocpp`, `audiocpp-vulkan-rs`) | GGUF models of audio.cpp (`libaudiocpp-tts`): Piper (the Russian voices Irina, Denis, Ruslan), Supertonic, Pocket TTS, Kitten TTS, TeraTTS; Kokoro-ru; Silero TTS (Russian, non-commercial, downloaded by the user); Silero Stress (stress, not a voice) | inside the library: espeak-ng (the private `linux-tts-espeak`) for Piper, the Kokoro-ru mapping (patch `kokoro-ru`) for Kokoro-ru; the module only prepares the text (stress, respell, lower case) | audio.cpp (ggml) | Vulkan: `-vulkan-rs` |
 | `sd_zonos3` (`extra/`, not packaged) | ZONOS3-Mini | zonos3.cpp | ggml | Vulkan (`Zonos3Gpu`) |
 | (none yet) | kokoro.cpp | kokoro.cpp | ggml | Vulkan; a candidate, not tested |
-| `sd_silero` | Silero v5 (user-installed, non-commercial) | silero-tts-onnx | ONNX Runtime (Python) | no |
 | `sd_rhvoice`, espeak-ng | RHVoice voices, espeak-ng | built in | no neural network | not needed |
 
 ## The module frame
 
 All modules are built on `common/tts-module.c`; an engine file
-(`sherpa/sd_sherpa.c`, `audiocpp/sd_audiocpp.c`, `silero/sd_silero.c`, ...) only
+(`sherpa/sd_sherpa.c`, `audiocpp/sd_audiocpp.c`, ...) only
 fills a `TtsEngine`: its configuration keys, its voices, how to load a model,
 how to speak one piece of text, and (`text_profile`) which text stages its
 voice wants (`TtsTextProfile`: `stress`, the stress `mark`, `lowercase`,
@@ -87,12 +86,6 @@ voice wants (`TtsTextProfile`: `stress`, the stress `mark`, `lowercase`,
 `tests/sd_dummy.c` is a fake engine; `tests/module-protocol.py` checks the
 protocol against it in `meson test` (also under ASan), and with
 `--real MODULE "CONF"` against a real module and model.
-
-silero's model is its server: loading starts or adopts silero-server, the idle
-unload stops it, QUIT leaves it running for the next module. It listens on
-`$XDG_RUNTIME_DIR/sd_silero-<serial>.sock` (HTTP, user only; no TCP port that
-web pages or other users could reach) and imports the downloaded runtime
-`silero_onnx` only if its files match the sha256 list of the known release.
 
 ## One module, two synthesizers
 
