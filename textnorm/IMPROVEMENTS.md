@@ -87,3 +87,10 @@ same number. All of them are on in the normal mode; flags 0 give the original ou
 - 2026-12-22, словарь твёрдого «э» теперь у всех русских голосов наших модулей (Vosk, Shtorm, MMS и др.).
 - 2026-12-22, MMS (sherpa): буквы «ё» в модели нет, она выпадала («всё» → «вс»); теперь пишется как «ьо»/«о»/«йо».
 - 2026-12-22, MMS (sherpa) по умолчанию выключен: читает плохо. Вернуть: добавить "vits" в SherpaFamilies.
+
+## sd_sherpa-onnx: Piper voices read as they were trained (2026-12-23)
+
+- German "ch" in "spricht", "ich": swallowed ("sprit") → pronounced. espeak-ng's ç is now
+  decomposed (NFD: c + U+0327) before it reaches the voice, as piper-phonemize does.
+- Voices made with noise_scale/noise_w 0.333-0.5 (most medium ones) were run with 0.667/0.8:
+  uneven, partly hurried sounds → the voice's own "inference" values are used.
