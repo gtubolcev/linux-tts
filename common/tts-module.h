@@ -176,6 +176,8 @@ gboolean tts_audio_float (const float *samples, gsize n, int sample_rate);
  * (default 2, more spoils most models); tts_audio_* speeds the audio up by
  * the rest at the same pitch (sonic). */
 double tts_model_speed (const TtsSettings *settings);
+/* how much faster than the voice's own pace the message is to play */
+double tts_playback_speed (const TtsSettings *settings);
 gboolean tts_audio_s16 (const gint16 *samples, gsize n, int sample_rate);
 /* tts_audio_float for a model that synthesized at model_speed instead of
  * tts_model_speed () (1.0 for a model without a speed parameter): the audio

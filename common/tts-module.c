@@ -1504,6 +1504,14 @@ total_speed (int rate)
 }
 
 double
+tts_playback_speed (const TtsSettings *s)
+{
+  return total_speed (s->rate);
+}
+
+
+
+double
 tts_model_speed (const TtsSettings *s)
 {
   double v = total_speed (s->rate);
