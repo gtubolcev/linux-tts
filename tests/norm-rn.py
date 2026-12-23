@@ -53,6 +53,14 @@ KNOWN = [
     ("XIV ве\u0301к", "четырнадцатый ве\u0301к"),
     ("ЗА\u0301МОК 5 руб.", "За\u0301мок пять рублей."),   # rn's case, the mark kept
     ("к 5 дома\u0301м", "к пяти дома\u0301м"),
+    # R45: old and new style dates; the URL after another normalizer is checked below
+    ("21 декабря (8 января) 1401 он умер.",
+     "двадцать первого декабря (восьмого января) тысяча четыреста первого года он умер."),
+    # R46: known words read, unknown ones spelled
+    ("Сайт qwzkit.com тут", "Сайт кью дабл ю зэд кей ай ти точка ком тут"),
+    # R48: surnames in Latin letters; R49: -ing
+    ("Ivanov, Petrov и Dostoevsky, а не whisky.", "иванов, петров и достоевский, а не виски."),
+    ("Это meeting.", "Это митинг."),
     ("2+она", "два +она"),    # a sum, not a mark (rn reads no "+")
 ]
 
@@ -114,5 +122,26 @@ if got[0][1] != "5 кг" or "no rn data" not in err:
 got, err = run(["5 кг"], "--engine", "python", "--data", DATA, "--helper", "/nonexistent")
 if got[0][1] != "5 кг" or "rn" in err.split(":")[0:2]:
     print("FAIL: engine python: %r %r" % (got, err))
+    fail = 1
+# the common Latin stage: after another normalizer (here "cat", which changes
+# nothing) rn's latinization reads the Latin words and leaves the rest
+LATIN = ["Я установил Linux и запустил Firefox, это 5 кг.", "Без латиницы: 5 кг, зам+ок."]
+got, err = run(LATIN, "--engine", "command", "--command", "cat", "--data", DATA)
+out = [o for _, o in got]
+if any(c.isascii() and c.isalpha() for c in out[0]) or "5 кг" not in out[0] or out[1] != LATIN[1]:
+    print("FAIL: latin stage: %r %r" % (out, err[-500:]))
+    fail = 1
+url, _ = run(["См. https://example.com/Download тут"], "--engine", "command", "--command", "cat",
+             "--data", DATA)
+if "://" in url[0][1] or any(c.isascii() and c.isalpha() for c in url[0][1]):
+    print("FAIL: url in the latin stage: %r" % (url,))
+    fail = 1
+got, err = run(LATIN, "--engine", "command", "--command", "cat", "--data", DATA, "--latin", "no")
+if [o for _, o in got] != LATIN:
+    print("FAIL: --latin no: %r" % (got,))
+    fail = 1
+got, err = run(LATIN, "--engine", "command", "--command", "cat", "--data", "/nonexistent")
+if [o for _, o in got] != LATIN:
+    print("FAIL: latin stage without data: %r" % (got,))
     fail = 1
 sys.exit(fail)

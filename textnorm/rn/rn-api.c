@@ -15,7 +15,7 @@
 static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
 static int state;   /* 0 never opened, 1 open, 2 closed */
 
-int rn_open(const char *morph, const char *ipa, unsigned fixes, unsigned n2w_fixes, char *err,
+int rn_open(const char *morph, const char *ipa, unsigned long long fixes, unsigned n2w_fixes, char *err,
             size_t errlen)
 {
 	int r = -1;
@@ -113,7 +113,7 @@ static int valid_utf8(const unsigned char *s, size_t n)
 	return 1;
 }
 
-char *rn_normalize(const char *text, size_t len)
+static char *run(int (*stages)(const rn_str *, rn_str *), const char *text, size_t len)
 {
 	char *res = NULL, *u8;
 	rn_str in = {0}, out = {0};
@@ -126,7 +126,7 @@ char *rn_normalize(const char *text, size_t len)
 	z[len] = 0;
 	pthread_mutex_lock(&lock);
 	if (state == 1 && rn_str_utf8(&in, z) == 0 && (in.s || rn_str_put(&in, NULL, 0) == 0) &&
-	    rn_run_pipeline(&in, &out) == 0) {
+	    stages(&in, &out) == 0) {
 		size_t cap = 0;
 		u8 = rn_to_utf8(out.s, out.n, NULL, &cap);
 		res = u8;
@@ -136,6 +136,30 @@ char *rn_normalize(const char *text, size_t len)
 	rn_str_free(&in);
 	rn_str_free(&out);
 	return res;
+}
+
+char *rn_normalize(const char *text, size_t len)
+{
+	return run(rn_run_pipeline, text, len);
+}
+
+/* URLs first (scheme dropped, dots and slashes named, as in the pipeline), then the Latin words */
+static int latin_stages(const rn_str *in, rn_str *out)
+{
+	rn_str a = {0}, b = {0};
+	int r = rn_run_urls(in, &a);
+	if (r >= 0)
+		r = rn_run_noscheme(&a, &b);
+	if (r >= 0)
+		r = rn_run_latinization(&b, out);
+	rn_str_free(&a);
+	rn_str_free(&b);
+	return r;
+}
+
+char *rn_latinize(const char *text, size_t len)
+{
+	return run(latin_stages, text, len);
 }
 
 void rn_close(void)

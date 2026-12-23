@@ -219,57 +219,22 @@ test('module-protocol', find_program('tests/module-protocol.py'), args: [sd_dumm
 
 onnx_ok = json_glib.found() and onnxruntime.found()
 
-# ---------------------------------------------------------------- vosk
-if get_option('vosk').require(onnx_ok, error_message: 'sd_vosk needs json-glib and onnxruntime').allowed()
-  executable('sd_vosk', 'vosk/vosk.c', 'vosk/sd_vosk.c', module_src,
-    include_directories: [speechd_inc, shim_inc, common_inc],
-    dependencies: module_deps + [json_glib, onnxruntime],
-    install: true, install_dir: module_dir)
-  # sorts the model's dictionary for the model package (vosk-test --sort-dictionary)
-  executable('vosk-test', 'vosk/vosk.c', 'vosk/vosk-test.c',
-    dependencies: [glib, json_glib, onnxruntime, math])
-  install_data('vosk/vosk.conf', install_dir: conf_dir)
-endif
-
 # -------------------------------------------------------------- kokoro
 espeak = dependency('espeak-ng', required: false)
 # the private espeak-ng master of linux-tts-espeak (prefix /usr/lib/linux-tts/espeak-ng:
 # bin, lib, share/espeak-ng-data), or a distribution's espeak-ng
 espeak_prefix = espeak.found() ? espeak.get_variable(pkgconfig: 'prefix', default_value: '/usr') : '/usr'
 espeak_prog = find_program('espeak-ng', dirs: [espeak_prefix / 'bin'], required: false)
-kokoro_ok = get_option('kokoro').require(onnx_ok and espeak.found() and espeak_prog.found(),
-    error_message: 'sd_kokoro needs json-glib, onnxruntime and espeak-ng').allowed()
-if kokoro_ok
-  vulkan_ep_args = ['-DVULKAN_EP_LIBRARY="@0@"'.format(get_option('prefix') / get_option('libdir')
-                    / 'linux-tts' / 'libonnxruntime_ep_vulkan.so')]
-  executable('sd_kokoro', 'kokoro/espeak-g2p.c', 'kokoro/en-g2p.c', 'kokoro/en-tagger.c', 'kokoro/ru-g2p.c', 'kokoro/kokoro.c', 'kokoro/sd_kokoro.c', module_src,
-    c_args: vulkan_ep_args,
-    include_directories: [speechd_inc, shim_inc, common_inc],
-    dependencies: module_deps + [json_glib, onnxruntime, espeak],
-    install: true, install_dir: module_dir)
-  install_data('kokoro/kokoro.conf', install_dir: conf_dir)
-  # try the front end and the model by hand (see kokoro-test.c)
-  executable('kokoro-test', 'kokoro/espeak-g2p.c', 'kokoro/en-g2p.c', 'kokoro/en-tagger.c', 'kokoro/ru-g2p.c', 'common/ru-stress.c', 'kokoro/kokoro.c', 'kokoro/kokoro-test.c',
-    include_directories: [common_inc],
-    dependencies: [glib, json_glib, onnxruntime, espeak, math])
-  test('en-g2p', executable('en-g2p-test', 'kokoro/en-g2p.c', 'kokoro/en-tagger.c', 'kokoro/en-g2p-test.c',
-    dependencies: [glib, math]),
-    args: [meson.current_source_dir() / 'kokoro' / 'misaki'])
-  test('en-tagger', executable('en-tagger-test', 'kokoro/en-tagger.c', 'kokoro/en-tagger-test.c',
-    dependencies: [glib, math]),
-    args: [meson.current_source_dir() / 'kokoro' / 'misaki'])
-  # the same module on the graphics card: a link and its own settings
-  if get_option('kokoro_vulkan').allowed()
-    install_symlink('sd_kokoro-vulkan-rs', pointing_to: 'sd_kokoro', install_dir: module_dir)
-    custom_target('kokoro-vulkan-rs.conf',
-      input: 'kokoro/kokoro.conf', output: 'kokoro-vulkan-rs.conf',
-      command: [find_program('sh'), files('kokoro/vulkan-conf.sh'), '@INPUT@', '@OUTPUT@'],
-      install: true, install_dir: conf_dir)
-  endif
-endif
-# the data of the Kokoro phonemes (espeak-ng with the Russian dictionary, misaki), also for
-# the Kokoro voices of sd_audiocpp when sd_kokoro itself (ONNX) is not built
-if kokoro_ok or (audiocpp_ok and espeak.found() and espeak_prog.found())
+# the English front end of the Kokoro voices (misaki)
+test('en-g2p', executable('en-g2p-test', 'kokoro/en-g2p.c', 'kokoro/en-tagger.c', 'kokoro/en-g2p-test.c',
+  dependencies: [glib, math]),
+  args: [meson.current_source_dir() / 'kokoro' / 'misaki'])
+test('en-tagger', executable('en-tagger-test', 'kokoro/en-tagger.c', 'kokoro/en-tagger-test.c',
+  dependencies: [glib, math]),
+  args: [meson.current_source_dir() / 'kokoro' / 'misaki'])
+# the data of the Kokoro phonemes (espeak-ng with the Russian dictionary, misaki) for the
+# Kokoro voices of sd_audiocpp
+if audiocpp_ok and espeak.found() and espeak_prog.found()
   # ru-kokoro_dict (voice ru-kokoro) from the espeak-ng master rules, which
   # honour the stress mark U+0301; it serves the voices ru-kokoro and ru (Piper)
   # of this directory; the rest of espeak-ng-data is linked to the data of the
@@ -297,15 +262,6 @@ if kokoro_ok or (audiocpp_ok and espeak.found() and espeak_prog.found())
     'kokoro/misaki/en-tagger-rules.tsv', 'kokoro/misaki/en-tagger-symbols.tsv',
     'kokoro/misaki/en-tagger-tokenizer.txt',
     install_dir: get_option('datadir') / 'speech-dispatcher-kokoro' / 'misaki')
-endif
-
-# ------------------------------------------------------------- teratts
-if get_option('teratts').require(onnx_ok, error_message: 'sd_teratts needs json-glib and onnxruntime').allowed()
-  executable('sd_teratts', 'teratts/teratts.c', 'teratts/tera-text.c', 'common/num-words.c', 'teratts/sd_teratts.c', module_src,
-    include_directories: [speechd_inc, shim_inc, common_inc],
-    dependencies: module_deps + [json_glib, onnxruntime],
-    install: true, install_dir: module_dir)
-  install_data('teratts/teratts.conf', install_dir: conf_dir)
 endif
 
 # -------------------------------------------------------------- sherpa
@@ -345,19 +301,6 @@ if get_option('sherpa').require(sherpa.found() and espeak.found(),
   endif
 endif
 
-# -------------------------------------------------------------- silero
-# the module only; silero-server needs the user's Silero model (CC BY-NC-SA)
-if get_option('silero').allowed()
-  executable('sd_silero', 'silero/sd_silero.c', module_src,
-    include_directories: [speechd_inc, shim_inc, common_inc],
-    dependencies: module_deps,
-    install: true, install_dir: module_dir)
-  install_data('silero/silero.conf', install_dir: conf_dir)
-  install_data('silero/silero-server', install_dir: get_option('bindir'), install_mode: 'rwxr-xr-x')
-  install_data('silero/silero_onnx.sha256',
-               install_dir: get_option('datadir') / 'speech-dispatcher-silero')
-endif
-
 if audiocpp_ok
   executable('silero-stress-test', 'common/silero-stress-test.c', stress_src,
     include_directories: common_inc, dependencies: [glib] + stress_deps, install: false)
@@ -374,7 +317,7 @@ if audiocpp_ok
 endif
 if get_option('audiocpp').require(audiocpp_ok,
     error_message: 'sd_audiocpp needs libaudiocpp (libaudiocpp-tts-dev, or set -Daudiocpp_dir)').allowed()
-  # Kokoro's phonemes from sd_kokoro's front end (phonemizer=kokoro)
+  # Kokoro's phonemes, the front end in kokoro/ (phonemizer=kokoro)
   acpp_src = ['audiocpp/sd_audiocpp.c']
   acpp_deps = [acpp_dep]
   acpp_cargs = []
@@ -412,10 +355,11 @@ if get_option('audiocpp').require(audiocpp_ok,
   # runs it): the catalogue, the converters and the model files
   acpp_share = get_option('datadir') / 'speech-dispatcher-audiocpp'
   install_data('audiocpp/audiocpp-models.py', 'audiocpp/kokoro-convert.py',
-    'audiocpp/tera-convert.py', install_dir: acpp_share, install_mode: 'rwxr-xr-x')
+    'audiocpp/tera-convert.py', 'audiocpp/silero-convert.py', install_dir: acpp_share, install_mode: 'rwxr-xr-x')
   install_data('audiocpp/models/models.json', 'audiocpp/models/kokoro_tts.json',
     'audiocpp/models/kokoro-ru.ini', 'audiocpp/models/supertonic3.ini',
     'audiocpp/models/teratts.ini', 'audiocpp/models/teratts-model_spec.json',
+    'audiocpp/models/silero.ini', 'audiocpp/models/silero-model_spec.json',
     'audiocpp/models/pocket-en.ini', 'audiocpp/models/pocket-fr.ini',
     'audiocpp/models/pocket-de.ini', 'audiocpp/models/pocket-it.ini',
     'audiocpp/models/pocket-es.ini', 'audiocpp/models/pocket-pt.ini',

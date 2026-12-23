@@ -24,7 +24,7 @@ speech-dispatcher.
 - **Латиница** в русском тексте записывается русскими буквами (запланировано).
 
 Основные голоса работают на [audio.cpp](https://github.com/0xShug0/audio.cpp) (GGML,
-процессор или Vulkan). Модули на ONNX оставлены как запасные.
+процессор или Vulkan).
 
 Часть движков и голосов ставится пакетами, остальные скачивает загрузчик из приложения
 настроек. Движки и голоса с несвободными лицензиями в пакеты не входят: вы устанавливаете
@@ -53,10 +53,10 @@ speech-dispatcher.
 | [Kokoro-82M](https://huggingface.co/hexgrad/Kokoro-82M) | en, es, fr, hi, it, pt | Apache-2.0 |
 | [Kokoro-ru](https://huggingface.co/zaakirio/kokoro-ru) | ru | OpenRAIL |
 | [TeraTTS v2](https://huggingface.co/TeraSpace/TeraTTSv2) | ru, en | OpenRAIL-M |
+| [Silero TTS v5_6](https://github.com/snakers4/silero-models) | ru | CC BY-NC-SA 4.0 (некоммерческая; скачивает пользователь) |
 
 Устаревшие модули на ONNX — запасной вариант для машин без подходящего бэкенда ggml; новые
-движки в них не добавляются: `sd_sherpa-onnx`, `sd_kokoro`, `sd_teratts`, `sd_silero`
-(модель Silero под CC BY-NC-SA, её устанавливает пользователь, в пакеты она не входит).
+движки в них не добавляются, и они переносятся на audio.cpp: `sd_sherpa-onnx`.
 
 В PPA также есть RHVoice и espeak-ng (`linux-tts-espeak`) с нашими исправлениями и
 speech-dispatcher с исправлениями перезагрузки настроек (они приняты в основной проект, но
@@ -76,9 +76,21 @@ speech-dispatcher с исправлениями перезагрузки нас�
    другой: `ru_normalizr`, `ru_tn_prolog`, `normnorm`, `command`. Другие языки идут в
    [zyphra-textnorm](https://github.com/Zyphra/zyphra-textnorm). `TextNormalization no` в
    `.conf` модуля отключает этап.
+   **Латинские слова в русском тексте** (`TextNormalizationLatin`, включено по умолчанию;
+   работает и после других русских нормализаторов) записываются русскими буквами:
+   - названия и термины из нашей небольшой таблицы («Linux» → «линукс», «Xiaomi» →
+     «сяоми»);
+   - английские слова — по произношению из CMUdict; слова, которых там нет, — как их читает
+     `espeak-ng`, а без него по правилам чтения;
+   - русские фамилии — буква за буквой («Ivanov» → «иванов»);
+   - в адресах сайтов и почты известное слово читается, остальное диктуется по буквам, а
+     точка читается как «точка».
+
+   Пока не умеет: английские омографы («read», «wind») читаются одним способом, а названия
+   в CamelCase читаются плохо.
 2. **Ударения и ё** (`TextStress`, включено по умолчанию). Русские словари ударений,
    омографы разбирает Silero Stress, запасные варианты — RUAccent и правила. Вид отметки
-   зависит от голоса (U+0301, «+» или только ё); Vosk, Kokoro и TeraTTS ставят ударения
+   зависит от голоса (U+0301, «+» или только ё); Kokoro и TeraTTS ставят ударения
    сами.
 3. **Переписывание по произношению и фонемы** — для движков, которым это нужно.
 
@@ -105,7 +117,7 @@ PPA, описано в [packaging/README.md](packaging/README.md).
 ## Лицензия
 
 GPL-3.0-or-later, см. [LICENSE](LICENSE) (до 2026-11-20 код был под MIT).
-`vosk/vosk.c` — порт Python-пакета `vosk_tts`, а `kokoro/ru-g2p.c` — порт `ru_g2p.py` из
+`onnx-modules/vosk/vosk.c` — порт Python-пакета `vosk_tts`, а `kokoro/ru-g2p.c` — порт `ru_g2p.py` из
 kokoro-ru, оба под Apache-2.0. У моделей свои лицензии (OpenRAIL-M, Apache-2.0, CC-BY-4.0,
 CC-BY-NC-4.0 …), см. пакеты моделей. Модели Silero и silero-tts-onnx распространяются под
 CC BY-NC-SA 4.0 и в наши пакеты не входят.

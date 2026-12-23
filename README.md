@@ -23,7 +23,7 @@ needs and in what form it takes stress marks. The stages are shared by all of th
 - **Latin words** in Russian text are written in Russian letters (planned).
 
 The main voices run on [audio.cpp](https://github.com/0xShug0/audio.cpp) (GGML; CPU or
-Vulkan). The ONNX modules are kept as a fallback.
+Vulkan).
 
 Some engines and voices come as packages; others are fetched by the downloader in the
 settings app. Engines and voices under non-free licences are not part of the packages: you
@@ -53,10 +53,10 @@ The main module is `sd_audiocpp` (`audiocpp/`), on
 | [Kokoro-82M](https://huggingface.co/hexgrad/Kokoro-82M) | en, es, fr, hi, it, pt | Apache-2.0 |
 | [Kokoro-ru](https://huggingface.co/zaakirio/kokoro-ru) | ru | OpenRAIL |
 | [TeraTTS v2](https://huggingface.co/TeraSpace/TeraTTSv2) | ru, en | OpenRAIL-M |
+| [Silero TTS v5_6](https://github.com/snakers4/silero-models) | ru | CC BY-NC-SA 4.0 (non-commercial; downloaded by the user) |
 
 Legacy ONNX modules, a fallback for machines without a usable ggml back end; they get no
-new engines: `sd_sherpa-onnx`, `sd_kokoro`, `sd_teratts`, `sd_silero` (the Silero model is
-CC BY-NC-SA and is installed by the user, not packaged).
+new engines and are being moved to audio.cpp: `sd_sherpa-onnx`.
 
 The PPA also carries RHVoice and espeak-ng
 (`linux-tts-espeak`) with our fixes, and a speech-dispatcher with the reload fixes
@@ -76,9 +76,20 @@ Before a voice reads the text, the modules run the same stages:
    another one: `ru_normalizr`, `ru_tn_prolog`, `normnorm`, `command`. Other languages go
    to [zyphra-textnorm](https://github.com/Zyphra/zyphra-textnorm). `TextNormalization no`
    in a module's `.conf` turns it off.
+   **Latin words in Russian text** (`TextNormalizationLatin`, on by default; also after
+   the other Russian normalizers) are written in Russian letters:
+   - names and terms from a small table of our own ("Linux" → «линукс», "Xiaomi" → «сяоми»);
+   - English words from the CMUdict pronunciations; words it lacks as `espeak-ng` says
+     them, or by spelling rules without it;
+   - Russian surnames letter for letter ("Ivanov" → «иванов»);
+   - in web and mail addresses a known word is read, anything else is spelled letter by
+     letter, and a dot is «точка».
+
+   Not handled yet: English homographs ("read", "wind") get one reading, and CamelCase
+   names are read badly.
 2. **Stress and ё** (`TextStress`, on by default). Russian stress dictionaries, homographs
    resolved by Silero Stress with RUAccent and rules as fallback. The mark depends on the
-   voice (U+0301, "+", or only ё); Vosk, Kokoro and TeraTTS find the stress themselves.
+   voice (U+0301, "+", or only ё); Kokoro and TeraTTS find the stress themselves.
 3. **Respelling and phonemes** for engines that need them.
 
 The stages are also a private library, `liblinux-tts-text.so.0` (package
@@ -104,7 +115,7 @@ separately.
 ## License
 
 GPL-3.0-or-later, see [LICENSE](LICENSE) (until 2026-11-20 the code was MIT).
-`vosk/vosk.c` ports the Python `vosk_tts` package and `kokoro/ru-g2p.c` ports `ru_g2p.py`
+`onnx-modules/vosk/vosk.c` ports the Python `vosk_tts` package and `kokoro/ru-g2p.c` ports `ru_g2p.py`
 of kokoro-ru, both Apache-2.0. The models have licenses of their own (OpenRAIL-M,
 Apache-2.0, CC-BY-4.0, CC-BY-NC-4.0 …), see the model packages. The Silero models and
 silero-tts-onnx are CC BY-NC-SA 4.0 and are not packaged here.

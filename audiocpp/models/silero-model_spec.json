@@ -1,0 +1,48 @@
+{
+  "schema_version": 1,
+  "family": "silero_tts",
+  "display_name": "Silero TTS v5_6 ru",
+  "description": "Silero TTS v5_6_ru: five Russian voices at 48 kHz. Stress marks '+' before the vowel are read; text must be normalized (no digits or abbreviations). CC BY-NC-SA 4.0, non-commercial use only.",
+  "category": "community",
+  "status": "community",
+  "tasks": ["tts"],
+  "modes": ["offline"],
+  "languages": ["ru"],
+  "runtime": {"tags": ["gguf"]},
+  "capabilities": {"tts": ["built_in_voices", "long_form"]},
+  "options": {
+    "request": [
+      {"name": "language", "type": "string", "required": false, "default": "ru", "description": "Only ru."},
+      {"name": "voice_id", "type": "enum", "values": ["aidar", "baya", "kseniya", "eugene", "xenia"], "required": false, "default": "xenia", "description": "Speaker."},
+      {"name": "speed", "type": "float", "required": false, "default": 1.0, "description": "Speaking rate, 0.5 to 2."},
+      {"name": "pitch", "type": "float", "required": false, "default": 1.0, "description": "Pitch factor, 0.75 to 1.25."},
+      {"name": "text_chunk_size", "type": "int", "required": false, "default": 250, "description": "Longest run of symbols synthesized in one piece."}
+    ],
+    "session": [],
+    "load": []
+  },
+  "package_defaults": {
+    "download": {"kind": "huggingface_snapshot", "repo": "local/silero-tts-gguf-unpublished", "revision": "0000000000000000000000000000000000000000", "gated": false}
+  },
+  "packages": [
+    {"id": "silero_tts_ru_f32", "display_name": "Silero TTS v5_6 ru GGUF", "default": true, "format": "gguf", "precision": "f32", "target_directory": "Silero-TTS-GGUF", "files": ["silero-tts-v5_6-ru.gguf"]}
+  ],
+  "dependencies": [],
+  "ui": {"recommended_package": "silero_tts_ru_f32", "tags": ["GGUF"], "docs": []},
+  "sources": [
+    {
+      "format": "gguf",
+      "roots": {"model": ".", "weights": "$gguf"},
+      "files": {"config": "model:config.json"},
+      "optional_files": {"notice": "model:NOTICE", "license": "model:LICENSE-silero-models"},
+      "tensors": {"weights": "weights:"}
+    },
+    {
+      "format": "safetensors",
+      "roots": {"model": "."},
+      "files": {"config": "model:config.json"},
+      "optional_files": {"notice": "model:NOTICE", "license": "model:LICENSE-silero-models"},
+      "tensors": {"weights": "model:model.safetensors"}
+    }
+  ]
+}

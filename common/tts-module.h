@@ -86,6 +86,12 @@ typedef struct
   gboolean respell;      /* Russian words written the way they are said
                           * (ого -> ово ...) for espeak-ng, whose word
                           * exceptions do not see through a stress mark */
+  gboolean hard_e;       /* without respell: only the loanwords with a hard
+                          * consonant before е written with э (ru_hard_e),
+                          * for a voice heard to read them soft */
+  gboolean mono_o;       /* one-syllable words with "о" get a mark too
+                          * (ru_stress_mono_o), for a model that reduces
+                          * an unmarked "он" to "ан" */
 } TtsTextProfile;
 
 typedef struct
@@ -173,6 +179,8 @@ gboolean tts_audio_float (const float *samples, gsize n, int sample_rate);
  * (default 2, more spoils most models); tts_audio_* speeds the audio up by
  * the rest at the same pitch (sonic). */
 double tts_model_speed (const TtsSettings *settings);
+/* how much faster than the voice's own pace the message is to play */
+double tts_playback_speed (const TtsSettings *settings);
 gboolean tts_audio_s16 (const gint16 *samples, gsize n, int sample_rate);
 /* tts_audio_float for a model that synthesized at model_speed instead of
  * tts_model_speed () (1.0 for a model without a speed parameter): the audio

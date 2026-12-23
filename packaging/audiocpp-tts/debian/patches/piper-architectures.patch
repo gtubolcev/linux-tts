@@ -1,0 +1,719 @@
+piper_tts: the x_low, low and high voices and multi-speaker voices: take the
+sizes of the layers from the weights, ResBlock1, the speaker conditioning, the
+"speaker" request option; other sample rates and symbol counts; the voices with
+"vowel_clusters" (diphthongs as one symbol). The converter reads the older
+exports too.
+
+diff --git a/include/engine/community_models/piper_tts/assets.h b/include/engine/community_models/piper_tts/assets.h
+index 696eb64..cf8a683 100644
+--- a/include/engine/community_models/piper_tts/assets.h
++++ b/include/engine/community_models/piper_tts/assets.h
+@@ -23,15 +23,24 @@ struct PiperTtsConfig {
+     int64_t flow_layers = 4;
+     int64_t flow_count = 4;
+     int64_t upsample_initial_channels = 256;
++    // The defaults are the x_low, low and medium voices; the sizes are taken
++    // from the weights, as the config of a voice does not name them.
+     std::vector<int64_t> upsample_rates{8, 8, 4};
+     std::vector<int64_t> upsample_kernel_sizes{16, 16, 8};
+     std::vector<int64_t> resblock_kernel_sizes{3, 5, 7};
+     std::vector<std::vector<int64_t>> resblock_dilations{{1, 2}, {2, 6}, {3, 12}};
++    // ResBlock1 (the high voices): a second, undilated convolution per dilation
++    bool resblock_pairs = false;
++    int64_t speaker_count = 1;
++    int64_t speaker_channels = 0;
++    std::unordered_map<std::string, int64_t> speaker_id_map;
+     std::string espeak_voice;
+     // the voice's own values, from the "inference" block of its config
+     float noise_scale = 0.667F;
+     float noise_w = 0.8F;
+     std::unordered_map<std::string, int32_t> phoneme_id_map;
++    // sequences of symbols that are one symbol, such as "a" "ɪ" -> "aɪ"
++    std::vector<std::vector<std::string>> vowel_clusters;
+ };
+ 
+ struct PiperTtsAssets {
+diff --git a/include/engine/community_models/piper_tts/frontend.h b/include/engine/community_models/piper_tts/frontend.h
+index 7cc213b..88408d0 100644
+--- a/include/engine/community_models/piper_tts/frontend.h
++++ b/include/engine/community_models/piper_tts/frontend.h
+@@ -5,6 +5,7 @@
+ #include <memory>
+ #include <string>
+ #include <unordered_map>
++#include <unordered_set>
+ #include <vector>
+ 
+ namespace engine::models::piper_tts {
+@@ -20,6 +21,7 @@ public:
+         std::filesystem::path espeak_data_path,
+         std::string espeak_voice,
+         std::unordered_map<std::string, int32_t> phoneme_id_map,
++        const std::vector<std::vector<std::string>> & vowel_clusters,
+         int64_t max_tokens);
+     ~PiperTtsFrontend();
+ 
+@@ -29,6 +31,8 @@ private:
+     struct Impl;
+     std::unique_ptr<Impl> impl_;
+     std::unordered_map<std::string, int32_t> id_map_;
++    std::unordered_set<std::string> clusters_;
++    size_t longest_cluster_ = 0;
+     int64_t max_tokens_;
+ };
+ 
+diff --git a/include/engine/community_models/piper_tts/vits_runtime.h b/include/engine/community_models/piper_tts/vits_runtime.h
+index 81ef281..0255b9c 100644
+--- a/include/engine/community_models/piper_tts/vits_runtime.h
++++ b/include/engine/community_models/piper_tts/vits_runtime.h
+@@ -15,6 +15,7 @@ struct PiperTtsGenerationOptions {
+     float variation = 0.667F;
+     float duration_variation = 0.8F;
+     uint32_t seed = 1234;
++    int64_t speaker_id = 0;
+ };
+ 
+ class PiperVitsRuntime {
+diff --git a/model_specs/piper_tts.json b/model_specs/piper_tts.json
+index 1bfbca7..bfe471d 100644
+--- a/model_specs/piper_tts.json
++++ b/model_specs/piper_tts.json
+@@ -26,6 +26,13 @@
+   },
+   "options": {
+     "request": [
++      {
++        "name": "speaker",
++        "type": "string",
++        "description": "Speaker of a multi-speaker voice: a name from its speaker_id_map or a number.",
++        "required": false,
++        "default": "0"
++      },
+       {
+         "name": "speed",
+         "type": "float",
+diff --git a/src/community_models/piper_tts/assets.cpp b/src/community_models/piper_tts/assets.cpp
+index e90fc7f..6eca8a1 100644
+--- a/src/community_models/piper_tts/assets.cpp
++++ b/src/community_models/piper_tts/assets.cpp
+@@ -33,15 +33,92 @@ PiperTtsConfig parse_config(const assets::ResourceBundle & resources) {
+         }
+         out.phoneme_id_map.emplace(symbol, values.front());
+     }
++    if (const auto * clusters = root.find("vowel_clusters"); clusters != nullptr && clusters->is_array()) {
++        for (const auto & cluster : clusters->as_array()) {
++            std::vector<std::string> symbols;
++            for (const auto & symbol : cluster.as_array()) {
++                symbols.push_back(symbol.as_string());
++            }
++            out.vowel_clusters.push_back(std::move(symbols));
++        }
++    }
++    if (const auto * speakers = root.find("speaker_id_map"); speakers != nullptr && speakers->is_object()) {
++        for (const auto & [name, id] : speakers->as_object()) {
++            out.speaker_id_map.emplace(name, id.as_i64());
++        }
++    }
+     engine::io::require_positive(out.vocab_size, "Piper TTS symbol count");
+     engine::io::require_positive(out.sample_rate, "Piper TTS sample rate");
+-    if (out.vocab_size != 256 || out.sample_rate != 22050 ||
++    if (out.sample_rate < 8000 || out.sample_rate > 48000 ||
+         out.espeak_voice.empty() || out.phoneme_id_map.empty()) {
+-        throw std::runtime_error("Piper TTS config does not match the supported medium voice architecture");
++        throw std::runtime_error("Piper TTS config is not a supported espeak voice");
++    }
++    for (const auto & [symbol, id] : out.phoneme_id_map) {
++        if (id < 0 || id >= out.vocab_size) {
++            throw std::runtime_error("Piper TTS phoneme ID is out of range");
++        }
+     }
+     return out;
+ }
+ 
++// The x_low, low, medium and high voices differ in the sizes of their layers,
++// all of which the shapes of the weights give.
++void read_architecture(const assets::TensorSource & weights, PiperTtsConfig & config) {
++    std::unordered_map<std::string, std::vector<int64_t>> shapes;
++    for (const auto & tensor : weights.tensors()) {
++        shapes.emplace(tensor.name, tensor.shape);
++    }
++    const auto size = [&](const std::string & name, size_t dimension) {
++        const auto found = shapes.find(name);
++        if (found == shapes.end() || found->second.size() <= dimension ||
++            found->second[dimension] <= 0) {
++            throw std::runtime_error("Piper TTS missing or malformed tensor: " + name);
++        }
++        return found->second[dimension];
++    };
++    if (size("enc_p.emb.weight", 0) != config.vocab_size) {
++        throw std::runtime_error("Piper TTS symbol count does not match the weights");
++    }
++    config.hidden_channels = size("enc_p.emb.weight", 1);
++    config.inter_channels = size("enc_p.proj.weight", 0) / 2;
++    config.filter_channels = size("enc_p.encoder.ffn_layers.0.conv_1.weight", 0);
++    config.upsample_initial_channels = size("dec.conv_pre.weight", 0);
++    if (config.hidden_channels % config.attention_heads != 0 ||
++        config.inter_channels % 2 != 0 ||
++        config.inter_channels != config.hidden_channels) {
++        throw std::runtime_error("Piper TTS has unsupported channel sizes");
++    }
++
++    config.upsample_rates.clear();
++    config.upsample_kernel_sizes.clear();
++    for (int stage = 0; shapes.count("dec.ups." + std::to_string(stage) + ".weight") != 0; ++stage) {
++        const int64_t kernel = size("dec.ups." + std::to_string(stage) + ".weight", 2);
++        // every Piper preset upsamples by half of the kernel
++        config.upsample_kernel_sizes.push_back(kernel);
++        config.upsample_rates.push_back(kernel / 2);
++    }
++    if (config.upsample_rates.empty() || config.upsample_rates.size() > 6) {
++        throw std::runtime_error("Piper TTS has an unsupported decoder");
++    }
++
++    config.resblock_pairs = shapes.count("dec.resblocks.0.convs1.0.weight") != 0;
++    const std::string convs = config.resblock_pairs ? ".convs1.0.weight" : ".convs.0.weight";
++    config.resblock_kernel_sizes.clear();
++    for (int block = 0; block < 3; ++block) {
++        config.resblock_kernel_sizes.push_back(
++            size("dec.resblocks." + std::to_string(block) + convs, 2));
++    }
++    // the dilations are not visible in the weights: they belong to the kind
++    config.resblock_dilations = config.resblock_pairs
++        ? std::vector<std::vector<int64_t>>{{1, 3, 5}, {1, 3, 5}, {1, 3, 5}}
++        : std::vector<std::vector<int64_t>>{{1, 2}, {2, 6}, {3, 12}};
++
++    if (shapes.count("emb_g.weight") != 0) {
++        config.speaker_count = size("emb_g.weight", 0);
++        config.speaker_channels = size("emb_g.weight", 1);
++    }
++}
++
+ }  // namespace
+ 
+ std::shared_ptr<const PiperTtsAssets> load_piper_tts_assets(
+@@ -56,6 +133,7 @@ std::shared_ptr<const PiperTtsAssets> load_piper_tts_assets(
+     if (out.weights->tensors().empty()) {
+         throw std::runtime_error("Piper TTS weights are empty");
+     }
++    read_architecture(*out.weights, out.config);
+     return std::make_shared<PiperTtsAssets>(std::move(out));
+ }
+ 
+diff --git a/src/community_models/piper_tts/frontend.cpp b/src/community_models/piper_tts/frontend.cpp
+index 892c7c6..ab5fbdc 100644
+--- a/src/community_models/piper_tts/frontend.cpp
++++ b/src/community_models/piper_tts/frontend.cpp
+@@ -27,13 +27,23 @@ PiperTtsFrontend::PiperTtsFrontend(
+     std::filesystem::path espeak_data_path,
+     std::string espeak_voice,
+     std::unordered_map<std::string, int32_t> phoneme_id_map,
++    const std::vector<std::vector<std::string>> & vowel_clusters,
+     int64_t max_tokens)
+     : impl_(std::make_unique<Impl>(
+           std::move(espeak_library_path),
+           std::move(espeak_data_path),
+           std::move(espeak_voice))),
+       id_map_(std::move(phoneme_id_map)),
+-      max_tokens_(std::max<int64_t>(max_tokens, 3)) {}
++      max_tokens_(std::max<int64_t>(max_tokens, 3)) {
++    for (const auto & cluster : vowel_clusters) {
++        std::string joined;
++        for (const auto & symbol : cluster) {
++            joined += symbol;
++        }
++        clusters_.insert(std::move(joined));
++        longest_cluster_ = std::max(longest_cluster_, cluster.size());
++    }
++}
+ 
+ PiperTtsFrontend::~PiperTtsFrontend() = default;
+ 
+@@ -46,7 +56,23 @@ PiperTtsEncoded PiperTtsFrontend::encode(const std::string & text) const {
+     // them: the German "ç" is "c" and a combining cedilla.
+     const std::string decomposed = engine::text::normalization::normalize_unicode(
+         restored, engine::text::normalization::UnicodeForm::NFD);
+-    for (const auto & symbol : engine::text::split_codepoints(decomposed)) {
++    const auto codepoints = engine::text::split_codepoints(decomposed);
++    for (size_t first = 0; first < codepoints.size();) {
++        // the longest cluster starting here, as piper merges them
++        std::string symbol = codepoints[first];
++        size_t used = 1;
++        for (size_t count = std::min(longest_cluster_, codepoints.size() - first); count > 1; --count) {
++            std::string joined;
++            for (size_t i = 0; i < count; ++i) {
++                joined += codepoints[first + i];
++            }
++            if (clusters_.count(joined) != 0) {
++                symbol = std::move(joined);
++                used = count;
++                break;
++            }
++        }
++        first += used;
+         const auto found = id_map_.find(symbol);
+         if (found == id_map_.end()) {
+             continue;
+diff --git a/src/community_models/piper_tts/session.cpp b/src/community_models/piper_tts/session.cpp
+index b150c37..5d45dee 100644
+--- a/src/community_models/piper_tts/session.cpp
++++ b/src/community_models/piper_tts/session.cpp
+@@ -115,6 +115,7 @@ PiperTtsSession::PiperTtsSession(
+         session_path(options, "piper_tts.espeak_data_path"),
+         assets_->config.espeak_voice,
+         assets_->config.phoneme_id_map,
++        assets_->config.vowel_clusters,
+         1000);
+     runtime_ = std::make_unique<PiperVitsRuntime>(
+         assets_,
+@@ -196,6 +197,18 @@ PiperTtsGenerationOptions PiperTtsSession::generation_options(
+     if (const auto value = runtime::parse_u32_option(request.options, {"seed"})) {
+         out.seed = *value;
+     }
++    // a multi-speaker voice: a number, or a name from its speaker_id_map
++    if (const auto found = request.options.find("speaker"); found != request.options.end()) {
++        const auto named = assets_->config.speaker_id_map.find(found->second);
++        if (named != assets_->config.speaker_id_map.end()) {
++            out.speaker_id = named->second;
++        } else if (const auto number = runtime::parse_u32_option(request.options, {"speaker"})) {
++            out.speaker_id = *number;
++        }
++    }
++    if (out.speaker_id >= assets_->config.speaker_count) {
++        throw std::runtime_error("Piper TTS speaker is out of range for this voice");
++    }
+     return out;
+ }
+ 
+diff --git a/src/community_models/piper_tts/vits_runtime.cpp b/src/community_models/piper_tts/vits_runtime.cpp
+index 06db708..d96b33d 100644
+--- a/src/community_models/piper_tts/vits_runtime.cpp
++++ b/src/community_models/piper_tts/vits_runtime.cpp
+@@ -282,6 +282,34 @@ core::TensorValue conv1d(
+         GGML_TYPE_F32);
+ }
+ 
++// g, the embedding of the speaker chosen by `speaker`, as [1, channels, 1]
++core::TensorValue speaker_embedding(
++    core::ModuleBuildContext & ctx,
++    const PiperTtsBackendWeights & weights,
++    const PiperTtsConfig & config,
++    const core::TensorValue & speaker) {
++    return core::wrap_tensor(
++        ggml_reshape_3d(
++            ctx.ggml,
++            ggml_get_rows(ctx.ggml, weight(weights, "emb_g.weight").tensor, speaker.tensor),
++            1,
++            config.speaker_channels,
++            1),
++        core::TensorShape::from_dims({1, config.speaker_channels, 1}),
++        GGML_TYPE_F32);
++}
++
++// adds [1, channels, 1] to every frame of [1, channels, frames]
++core::TensorValue add_to_frames(
++    core::ModuleBuildContext & ctx,
++    const core::TensorValue & value,
++    const core::TensorValue & condition) {
++    return core::wrap_tensor(
++        ggml_add(ctx.ggml, contiguous(ctx, value).tensor, condition.tensor),
++        value.shape,
++        GGML_TYPE_F32);
++}
++
+ core::TensorValue channel_layer_norm(
+     core::ModuleBuildContext & ctx,
+     const PiperTtsBackendWeights & weights,
+@@ -564,7 +592,8 @@ core::TensorValue duration_conditioning(
+     core::ModuleBuildContext & ctx,
+     const PiperTtsBackendWeights & weights,
+     const PiperTtsConfig & config,
+-    const core::TensorValue & hidden) {
++    const core::TensorValue & hidden,
++    const core::TensorValue & g) {
+     auto value = conv1d(
+         ctx,
+         weights,
+@@ -573,6 +602,10 @@ core::TensorValue duration_conditioning(
+         config.hidden_channels,
+         1,
+         0);
++    if (g.valid()) {
++        value = add_to_frames(
++            ctx, value, conv1d(ctx, weights, g, "dp.cond", config.hidden_channels, 1, 0));
++    }
+     value = dds_conv(ctx, weights, value, "dp.convs");
+     return conv1d(
+         ctx,
+@@ -591,7 +624,7 @@ core::TensorValue duration_flow_parameters(
+     const core::TensorValue & conditioning,
+     int flow) {
+     const std::string prefix = "dp.flows." + std::to_string(flow);
+-    auto value = conv1d(ctx, weights, x0, prefix + ".pre", 192, 1, 0);
++    auto value = conv1d(ctx, weights, x0, prefix + ".pre", conditioning.shape.dims[1], 1, 0);
+     value = add(ctx, value, conditioning);
+     value = dds_conv(ctx, weights, value, prefix + ".convs");
+     return conv1d(ctx, weights, value, prefix + ".proj", 29, 1, 0);
+@@ -619,10 +652,18 @@ core::TensorValue wavenet(
+     const PiperTtsBackendWeights & weights,
+     const PiperTtsConfig & config,
+     core::TensorValue hidden,
+-    const std::string & prefix) {
++    const std::string & prefix,
++    const core::TensorValue & g) {
++    // one [1, 2 * hidden, 1] slice of the speaker condition per layer
++    core::TensorValue condition;
++    if (g.valid()) {
++        condition = conv1d(
++            ctx, weights, g, prefix + ".cond_layer",
++            2 * config.hidden_channels * config.flow_layers, 1, 0);
++    }
+     core::TensorValue output = scaled(ctx, hidden, 0.0F);
+     for (int layer = 0; layer < config.flow_layers; ++layer) {
+-        const auto in = conv1d(
++        auto in = conv1d(
+             ctx,
+             weights,
+             hidden,
+@@ -631,6 +672,13 @@ core::TensorValue wavenet(
+             5,
+             2,
+             1);
++        if (condition.valid()) {
++            in = add_to_frames(ctx, in, contiguous(ctx, modules::SliceModule({
++                1,
++                2 * config.hidden_channels * layer,
++                2 * config.hidden_channels,
++            }).build(ctx, condition)));
++        }
+         auto tanh_part = modules::SliceModule({
+             1,
+             0,
+@@ -685,7 +733,8 @@ core::TensorValue reverse_flow(
+     const PiperTtsBackendWeights & weights,
+     const PiperTtsConfig & config,
+     core::TensorValue input,
+-    const core::TensorValue & reverse_indices) {
++    const core::TensorValue & reverse_indices,
++    const core::TensorValue & g) {
+     const int64_t half = config.inter_channels / 2;
+     for (int flow = static_cast<int>(config.flow_count) - 1; flow >= 0; --flow) {
+         input = flip_channels(ctx, input, reverse_indices);
+@@ -708,7 +757,8 @@ core::TensorValue reverse_flow(
+             weights,
+             config,
+             hidden,
+-            prefix + ".enc");
++            prefix + ".enc",
++            g);
+         const auto mean = conv1d(
+             ctx,
+             weights,
+@@ -740,7 +790,8 @@ core::TensorValue resblock(
+     core::TensorValue input,
+     const std::string & prefix,
+     int64_t kernel,
+-    const std::vector<int64_t> & dilations) {
++    const std::vector<int64_t> & dilations,
++    bool pairs) {
+     for (size_t layer = 0; layer < dilations.size(); ++layer) {
+         auto value = leaky_relu(ctx, input, kLeakyReluSlope);
+         const int dilation = static_cast<int>(dilations[layer]);
+@@ -748,11 +799,22 @@ core::TensorValue resblock(
+             ctx,
+             weights,
+             value,
+-            prefix + ".convs." + std::to_string(layer),
++            prefix + (pairs ? ".convs1." : ".convs.") + std::to_string(layer),
+             input.shape.dims[1],
+             kernel,
+             static_cast<int>((kernel * dilation - dilation) / 2),
+             dilation);
++        if (pairs) {
++            value = leaky_relu(ctx, value, kLeakyReluSlope);
++            value = conv1d(
++                ctx,
++                weights,
++                value,
++                prefix + ".convs2." + std::to_string(layer),
++                input.shape.dims[1],
++                kernel,
++                static_cast<int>((kernel - 1) / 2));
++        }
+         input = add(ctx, input, value);
+     }
+     return input;
+@@ -839,7 +901,8 @@ core::TensorValue decoder(
+     core::ModuleBuildContext & ctx,
+     const PiperTtsBackendWeights & weights,
+     const PiperTtsConfig & config,
+-    const core::TensorValue & latent) {
++    const core::TensorValue & latent,
++    const core::TensorValue & g) {
+     auto hidden = conv1d(
+         ctx,
+         weights,
+@@ -848,6 +911,11 @@ core::TensorValue decoder(
+         config.upsample_initial_channels,
+         7,
+         3);
++    if (g.valid()) {
++        hidden = add_to_frames(
++            ctx, hidden,
++            conv1d(ctx, weights, g, "dec.cond", config.upsample_initial_channels, 1, 0));
++    }
+     for (size_t stage = 0; stage < config.upsample_rates.size(); ++stage) {
+         hidden = leaky_relu(ctx, hidden, kLeakyReluSlope);
+         const int64_t out_channels =
+@@ -876,7 +944,8 @@ core::TensorValue decoder(
+                 hidden,
+                 "dec.resblocks." + std::to_string(index),
+                 config.resblock_kernel_sizes[block],
+-                config.resblock_dilations[block]);
++                config.resblock_dilations[block],
++                config.resblock_pairs);
+             sum = sum.valid() ? add(ctx, sum, value) : value;
+         }
+         hidden = scaled(
+@@ -955,6 +1024,7 @@ void compute_graph(GraphResources & resources, const char * label) {
+ struct DurationGraph : GraphResources {
+     int64_t token_count = 0;
+     ggml_tensor * tokens = nullptr;
++    ggml_tensor * speaker = nullptr;
+     ggml_tensor * stats = nullptr;
+     ggml_tensor * conditioning = nullptr;
+ };
+@@ -988,6 +1058,14 @@ std::unique_ptr<DurationGraph> build_duration_graph(
+         GGML_TYPE_I32,
+         core::TensorShape::from_dims({1, token_count}));
+     ggml_set_input(tokens.tensor);
++    core::TensorValue g;
++    if (config.speaker_channels > 0) {
++        auto speaker = core::make_tensor(
++            io_ctx, GGML_TYPE_I32, core::TensorShape::from_dims({1}));
++        ggml_set_input(speaker.tensor);
++        out->speaker = speaker.tensor;
++        g = speaker_embedding(ctx, weights, config, speaker);
++    }
+     const auto hidden = text_encoder(ctx, weights, config, tokens);
+     auto stats = conv1d(
+         ctx,
+@@ -997,7 +1075,7 @@ std::unique_ptr<DurationGraph> build_duration_graph(
+         2 * config.inter_channels,
+         1,
+         0);
+-    auto conditioning = duration_conditioning(ctx, weights, config, hidden);
++    auto conditioning = duration_conditioning(ctx, weights, config, hidden, g);
+     stats = contiguous(ctx, stats);
+     conditioning = contiguous(ctx, conditioning);
+     out->tokens = tokens.tensor;
+@@ -1024,7 +1102,8 @@ std::unique_ptr<DurationFlowGraph> build_duration_flow_graph(
+     ggml_backend_t backend,
+     core::BackendType backend_type,
+     int64_t token_count,
+-    int flow) {
++    int flow,
++    int64_t channels) {
+     auto out = std::make_unique<DurationFlowGraph>();
+     out->backend = backend;
+     out->token_count = token_count;
+@@ -1042,7 +1121,7 @@ std::unique_ptr<DurationFlowGraph> build_duration_flow_graph(
+         core::TensorShape::from_dims({1, 1, token_count}));
+     auto conditioning = core::make_tensor(
+         io_ctx, GGML_TYPE_F32,
+-        core::TensorShape::from_dims({1, 192, token_count}));
++        core::TensorShape::from_dims({1, channels, token_count}));
+     ggml_set_input(x0.tensor);
+     ggml_set_input(conditioning.tensor);
+     auto parameters = contiguous(
+@@ -1061,6 +1140,7 @@ std::unique_ptr<DurationFlowGraph> build_duration_flow_graph(
+ struct DecoderGraph : GraphResources {
+     int64_t latent_frames = 0;
+     ggml_tensor * latent = nullptr;
++    ggml_tensor * speaker = nullptr;
+     ggml_tensor * reverse_indices = nullptr;
+     ggml_tensor * waveform = nullptr;
+ };
+@@ -1100,11 +1180,20 @@ std::unique_ptr<DecoderGraph> build_decoder_graph(
+         core::TensorShape::from_dims({config.inter_channels}));
+     ggml_set_input(latent.tensor);
+     ggml_set_input(reverse_indices.tensor);
++    core::TensorValue g;
++    if (config.speaker_channels > 0) {
++        auto speaker = core::make_tensor(
++            io_ctx, GGML_TYPE_I32, core::TensorShape::from_dims({1}));
++        ggml_set_input(speaker.tensor);
++        out->speaker = speaker.tensor;
++        g = speaker_embedding(ctx, weights, config, speaker);
++    }
+     auto waveform = decoder(
+         ctx,
+         weights,
+         config,
+-        reverse_flow(ctx, weights, config, latent, reverse_indices));
++        reverse_flow(ctx, weights, config, latent, reverse_indices, g),
++        g);
+     waveform = contiguous(ctx, waveform);
+     out->latent = latent.tensor;
+     out->reverse_indices = reverse_indices.tensor;
+@@ -1279,6 +1368,10 @@ struct PiperVitsRuntime::State {
+         if (assets == nullptr) {
+             throw std::runtime_error("Piper TTS native runtime requires assets");
+         }
++        if (assets->config.speaker_channels > 0 &&
++            (!rknn_decoder_path.empty() || !rknn_encoder_path.empty())) {
++            throw std::runtime_error("Piper TTS RKNN engines support single speaker voices only");
++        }
+         backend_config.threads = threads;
+         backend.value = core::init_backend(backend_config);
+         backend_type = core::backend_type(backend.value);
+@@ -1419,7 +1512,8 @@ struct PiperVitsRuntime::State {
+                 duration_backend_value(duration_flows_on_host),
+                 duration_backend_type(duration_flows_on_host),
+                 token_count,
+-                flow));
++                flow,
++                assets->config.hidden_channels));
+         auto * created = cache.find(token_count);
+         if (created == nullptr) {
+             throw std::runtime_error("Piper TTS duration-flow graph cache insert failed");
+@@ -1469,6 +1563,11 @@ runtime::AudioBuffer PiperVitsRuntime::synthesize(
+     }
+     const auto total_start = std::chrono::steady_clock::now();
+     const int64_t token_count = static_cast<int64_t>(token_ids.size());
++    const int64_t hidden_channels = state_->assets->config.hidden_channels;
++    if (options.speaker_id < 0 || options.speaker_id >= state_->assets->config.speaker_count) {
++        throw std::runtime_error("Piper TTS speaker_id is out of range for this voice");
++    }
++    const std::vector<int32_t> speaker{static_cast<int32_t>(options.speaker_id)};
+     std::vector<float> stats;
+     std::vector<float> conditioning;
+     auto duration_start = std::chrono::steady_clock::now();
+@@ -1485,6 +1584,11 @@ runtime::AudioBuffer PiperVitsRuntime::synthesize(
+                     {1, static_cast<int64_t>(token_ids.size())}),
+                 GGML_TYPE_I32),
+             token_ids);
++        if (duration.speaker != nullptr) {
++            core::write_tensor_i32(
++                core::wrap_tensor(duration.speaker, core::TensorShape::from_dims({1}), GGML_TYPE_I32),
++                speaker);
++        }
+         compute_graph(duration, "Piper TTS duration");
+         stats = core::read_tensor_f32(duration.stats);
+         conditioning = core::read_tensor_f32(duration.conditioning);
+@@ -1517,7 +1621,7 @@ runtime::AudioBuffer PiperVitsRuntime::synthesize(
+         core::write_tensor_f32(
+             core::wrap_tensor(
+                 graph.conditioning,
+-                core::TensorShape::from_dims({1, 192, token_count}),
++                core::TensorShape::from_dims({1, hidden_channels, token_count}),
+                 GGML_TYPE_F32),
+             conditioning);
+         compute_graph(graph, "Piper TTS duration flow");
+@@ -1528,9 +1632,9 @@ runtime::AudioBuffer PiperVitsRuntime::synthesize(
+             float derivatives[9];
+             for (int i = 0; i < 10; ++i) {
+                 widths[i] = parameters[static_cast<size_t>(i * token_count + token)] /
+-                    std::sqrt(192.0F);
++                    std::sqrt(static_cast<float>(hidden_channels));
+                 heights[i] = parameters[static_cast<size_t>((10 + i) * token_count + token)] /
+-                    std::sqrt(192.0F);
++                    std::sqrt(static_cast<float>(hidden_channels));
+             }
+             for (int i = 0; i < 9; ++i) {
+                 derivatives[i] = parameters[static_cast<size_t>((20 + i) * token_count + token)];
+@@ -1575,6 +1679,11 @@ runtime::AudioBuffer PiperVitsRuntime::synthesize(
+                 }),
+                 GGML_TYPE_F32),
+             prior.latent);
++        if (decoder_graph.speaker != nullptr) {
++            core::write_tensor_i32(
++                core::wrap_tensor(decoder_graph.speaker, core::TensorShape::from_dims({1}), GGML_TYPE_I32),
++                speaker);
++        }
+         compute_graph(decoder_graph, "Piper TTS decoder");
+         out.samples = core::read_tensor_f32(decoder_graph.waveform);
+     }
+diff --git a/tools/gguf/piper_tts_onnx_weights_prepare.py b/tools/gguf/piper_tts_onnx_weights_prepare.py
+index 29b86ab..5a858b3 100644
+--- a/tools/gguf/piper_tts_onnx_weights_prepare.py
++++ b/tools/gguf/piper_tts_onnx_weights_prepare.py
+@@ -21,33 +21,66 @@ def parse_args() -> argparse.Namespace:
+     return parser.parse_args()
+ 
+ 
+-def semantic_name(name: str, consumers: dict[str, str]) -> str:
+-    if name == "sid":
+-        return "enc_p.emb.weight"
+-    if not name.startswith("onnx::Conv_"):
+-        return name
+-    node = consumers.get(name, "")
+-    if not node.startswith("/flow/flows.") or not node.endswith("/Conv"):
+-        raise RuntimeError(f"cannot name anonymous initializer {name}: {node}")
+-    return node.removeprefix("/").removesuffix("/Conv").replace("/", ".") + ".weight"
++def initializer_names(model: onnx.ModelProto) -> dict[str, str]:
++    """Names for the initializers the export left anonymous."""
++    renames = {"sid": "enc_p.emb.weight"}
++    anonymous = {
++        item.name for item in model.graph.initializer if item.name.startswith("onnx::")
++    }
++    for node in model.graph.node:
++        if node.op_type != "Conv" or len(node.input) < 2 or node.input[1] not in anonymous:
++            continue
++        # The weight-normalised convolutions lose their name; their bias keeps
++        # it, in the older exports too, whose nodes have no scoped names.
++        if len(node.input) > 2 and node.input[2].endswith(".bias"):
++            renames[node.input[1]] = node.input[2].removesuffix(".bias") + ".weight"
++        elif node.name.startswith("/flow/flows.") and node.name.endswith("/Conv"):
++            renames[node.input[1]] = (
++                node.name.removeprefix("/").removesuffix("/Conv").replace("/", ".") + ".weight"
++            )
++        else:
++            raise RuntimeError(f"cannot name anonymous initializer {node.input[1]}: {node.name}")
++    return renames
++
++
++def duration_scale(model: onnx.ModelProto) -> np.ndarray:
++    """exp(-logs) of the first duration flow, which the export folds or computes."""
++    initializers = {item.name: item for item in model.graph.initializer}
++    for node in model.graph.node:
++        if node.name == "/dp/flows.0/Exp" and node.input[0] in initializers:
++            return np.exp(numpy_helper.to_array(initializers[node.input[0]]).astype(np.float32))
++    found = [
++        initializers[value]
++        for node in model.graph.node
++        if node.op_type == "Mul"
++        for value in node.input
++        if value in initializers and list(initializers[value].dims) == [2, 1]
++    ]
++    if len(found) != 1:
++        raise RuntimeError("cannot find the scale of the first duration flow")
++    return numpy_helper.to_array(found[0]).astype(np.float32)
+ 
+ 
+ def main() -> None:
+     args = parse_args()
+     model = onnx.load(args.onnx, load_external_data=True)
+-    consumers = {value: node.name for node in model.graph.node for value in node.input}
++    renames = initializer_names(model)
+     tensors: dict[str, np.ndarray] = {}
+     for initializer in model.graph.initializer:
+         value = numpy_helper.to_array(initializer)
+         if not np.issubdtype(value.dtype, np.floating):
+             continue
+-        if (
+-            initializer.name.startswith("/")
++        if initializer.name.startswith(("/", "onnx::", "_v_")) and (
++            initializer.name not in renames
+             and initializer.name != "/dp/flows.0/Exp_output_0"
+         ):
+             continue
+-        name = semantic_name(initializer.name, consumers)
++        name = renames.get(initializer.name, initializer.name)
++        if name.isdigit():
++            continue
+         tensors[name] = np.ascontiguousarray(value.astype(np.float32, copy=False))
++    if "/dp/flows.0/Exp_output_0" not in tensors:
++        tensors["/dp/flows.0/Exp_output_0"] = np.ascontiguousarray(duration_scale(model))
+ 
+     args.output_dir.mkdir(parents=True, exist_ok=True)
+     save_file(tensors, args.output_dir / "model.safetensors")

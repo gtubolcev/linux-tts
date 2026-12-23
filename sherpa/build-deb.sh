@@ -61,7 +61,7 @@ install -m755 "$HERE/sd_sherpa" "$W/$MOD/sd_sherpa-onnx"
 strip "$W/$MOD/sd_sherpa-onnx"
 ln -s sd_sherpa-onnx "$W/$MOD/sd_sherpa-onnx-vulkan-rs"
 install -m644 "$HERE/sherpa-onnx.conf" "$W/$CONF/sherpa-onnx.conf"
-vulkan_conf sherpa-onnx "Piper voices and VITS models on characters (MMS)" Sherpa "piper vits" \
+vulkan_conf sherpa-onnx "Piper voices and Supertonic" Sherpa "piper" \
     "$W/$CONF/sherpa-onnx-vulkan-rs.conf"
 printf '/%s\n' "$CONF/sherpa-onnx.conf" "$CONF/sherpa-onnx-vulkan-rs.conf" \
     > "$W/DEBIAN/conffiles"
@@ -75,7 +75,7 @@ Maintainer: Grigory Tuboltsev <gtubolcev@gmail.com>
 Section: sound
 Priority: optional
 Depends: libc6, libglib2.0-0t64, libespeak-ng1, speech-dispatcher (>= 0.12), libsherpa-onnx-tts
-Recommends: sherpa-onnx-tts-supertonic-3 | sherpa-onnx-tts-pocket | sherpa-onnx-tts-mms-ru
+Recommends: sherpa-onnx-tts-supertonic-3 | sherpa-onnx-tts-pocket
 Suggests: onnxruntime-ep-vulkan, speech-dispatcher-piper-sherpa-onnx
 Replaces: speech-dispatcher-sherpa
 Breaks: speech-dispatcher-sherpa
@@ -85,12 +85,12 @@ Description: Speech Dispatcher module for sherpa-onnx voices
  Speaks with neural voices through sherpa-onnx: Supertonic 3 (31 languages,
  among them Russian and English, 5 female and 5 male voices), Piper voices
  (speech-dispatcher-piper-sherpa-onnx brings the packaged ones), Pocket TTS
- (English) and MMS (one language per model). Models are loaded into the
+ (English). Models are loaded into the
  module once and stay loaded, two at a time, so only the first message
  waits for them.
  .
  With onnxruntime-ep-vulkan installed, the synthesizer
- "sherpa-onnx-vulkan-rs" speaks the Piper and MMS voices on the graphics
+ "sherpa-onnx-vulkan-rs" speaks the Piper and Supertonic voices on the graphics
  card.
 X
 dpkg-deb --root-owner-group -b "$W" "$HERE/${P}_${VER}_amd64.deb"

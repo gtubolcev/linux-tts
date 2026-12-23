@@ -156,6 +156,8 @@ tts_stress_new (const TtsStressConfig *c)
 #ifdef HAVE_AUDIOCPP
       s->silero = silero_stress_new (c->silero_model, c->homographs_threads);
       tts_stress_set_resolver (s, silero_stress_resolve, s->silero);
+      /* our rules on top: they need no model files */
+      s->homograph = ru_homograph_new ("", "rules", 1, 0);
 #else
       g_printerr ("tts-stress: built without Silero Stress support (libaudiocpp-tts-dev); "
                   "homographs keep the dictionary reading\n");
@@ -214,6 +216,22 @@ tts_stress_marks (const gchar *text, const gchar *lang, RuStressMark mark)
   return ru_stress_marks (text, mark);
 }
 
+/* the resolver, then the rules over its result; NULL: nothing changed */
+static gchar *
+resolve (TtsStress *s, const gchar *text, const gchar *marked, RuStressMark mark)
+{
+  gchar *first = s->resolver (text, marked, mark, s->resolver_data);
+  gchar *ruled;
+
+  if (first != NULL && !g_utf8_validate (first, -1, NULL))
+    g_clear_pointer (&first, g_free);
+  ruled = ru_homograph_resolve (s->homograph, text, first != NULL ? first : marked, mark);
+  if (ruled == NULL)
+    return first;
+  g_free (first);
+  return ruled;
+}
+
 gchar *
 tts_stress_apply (TtsStress *s, const gchar *text, const gchar *lang)
 {
@@ -257,7 +275,7 @@ tts_stress_apply_mark (TtsStress *s, const gchar *text, const gchar *lang,
        * "+" form and the result goes back to the plain one (only ё stays) */
       gchar *plus = ru_stress_apply (s->dict, text, RU_STRESS_PLUS);
 
-      resolved = s->resolver (text, plus, RU_STRESS_PLUS, s->resolver_data);
+      resolved = resolve (s, text, plus, RU_STRESS_PLUS);
       if (resolved == NULL)
         resolved = plus, plus = NULL;
       g_free (plus);
@@ -267,7 +285,7 @@ tts_stress_apply_mark (TtsStress *s, const gchar *text, const gchar *lang,
     }
   marked = ru_stress_apply (s->dict, text, mark);
   if (s->resolver != NULL)
-    resolved = s->resolver (text, marked, mark, s->resolver_data);
+    resolved = resolve (s, text, marked, mark);
   else if (s->homograph != NULL)
     resolved = ru_homograph_resolve (s->homograph, text, marked, mark);
   else

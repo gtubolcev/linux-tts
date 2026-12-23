@@ -1,0 +1,75 @@
+piper_tts: the voices' own phonemes and inference values: decompose the
+espeak phonemes (NFD), as piper-phonemize, and take noise_scale and noise_w
+from the config of the voice.
+
+diff -ruN a/include/engine/community_models/piper_tts/assets.h b/include/engine/community_models/piper_tts/assets.h
+--- a/include/engine/community_models/piper_tts/assets.h
++++ b/include/engine/community_models/piper_tts/assets.h
+@@ -28,6 +28,9 @@
+     std::vector<int64_t> resblock_kernel_sizes{3, 5, 7};
+     std::vector<std::vector<int64_t>> resblock_dilations{{1, 2}, {2, 6}, {3, 12}};
+     std::string espeak_voice;
++    // the voice's own values, from the "inference" block of its config
++    float noise_scale = 0.667F;
++    float noise_w = 0.8F;
+     std::unordered_map<std::string, int32_t> phoneme_id_map;
+ };
+ 
+diff -ruN a/src/community_models/piper_tts/assets.cpp b/src/community_models/piper_tts/assets.cpp
+--- a/src/community_models/piper_tts/assets.cpp
++++ b/src/community_models/piper_tts/assets.cpp
+@@ -4,6 +4,7 @@
+ #include "engine/framework/io/json.h"
+ #include "engine/framework/model_spec/package.h"
+ 
++#include <algorithm>
+ #include <stdexcept>
+ #include <utility>
+ 
+@@ -21,6 +22,10 @@
+     out.vocab_size = json::require_i64(root, "num_symbols");
+     out.sample_rate = json::require_i64(root.require("audio"), "sample_rate");
+     out.espeak_voice = json::require_string(root.require("espeak"), "voice");
++    if (const auto * inference = root.find("inference"); inference != nullptr && inference->is_object()) {
++        out.noise_scale = std::clamp(json::optional_f32(*inference, "noise_scale", out.noise_scale), 0.0F, 1.0F);
++        out.noise_w = std::clamp(json::optional_f32(*inference, "noise_w", out.noise_w), 0.0F, 2.0F);
++    }
+     for (const auto & [symbol, ids] : root.require("phoneme_id_map").as_object()) {
+         const auto values = json::number_array_as<int32_t>(ids);
+         if (values.size() != 1) {
+diff -ruN a/src/community_models/piper_tts/frontend.cpp b/src/community_models/piper_tts/frontend.cpp
+--- a/src/community_models/piper_tts/frontend.cpp
++++ b/src/community_models/piper_tts/frontend.cpp
+@@ -1,6 +1,7 @@
+ #include "engine/community_models/piper_tts/frontend.h"
+ #include "engine/framework/text/codepoints.h"
+ #include "engine/framework/text/espeak_phonemizer.h"
++#include "engine/framework/text/preparation.h"
+ 
+ #include <algorithm>
+ #include <stdexcept>
+@@ -41,7 +42,11 @@
+ 
+     PiperTtsEncoded output;
+     output.token_ids = {1, 0};
+-    for (const auto & symbol : engine::text::split_codepoints(restored)) {
++    // The voices are trained on decomposed phonemes, as piper-phonemize gives
++    // them: the German "ç" is "c" and a combining cedilla.
++    const std::string decomposed = engine::text::normalization::normalize_unicode(
++        restored, engine::text::normalization::UnicodeForm::NFD);
++    for (const auto & symbol : engine::text::split_codepoints(decomposed)) {
+         const auto found = id_map_.find(symbol);
+         if (found == id_map_.end()) {
+             continue;
+diff -ruN a/src/community_models/piper_tts/session.cpp b/src/community_models/piper_tts/session.cpp
+--- a/src/community_models/piper_tts/session.cpp
++++ b/src/community_models/piper_tts/session.cpp
+@@ -163,6 +163,8 @@
+ PiperTtsGenerationOptions PiperTtsSession::generation_options(
+     const runtime::TaskRequest & request) const {
+     PiperTtsGenerationOptions out;
++    out.variation = assets_->config.noise_scale;
++    out.duration_variation = assets_->config.noise_w;
+     if (const auto value = runtime::parse_positive_finite_float_option(
+             request.options,
+             {"speed"})) {

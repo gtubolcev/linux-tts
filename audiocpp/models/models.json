@@ -6,7 +6,37 @@
    "label": "Supertonic 3",
    "model": "supertonic",
    "languages": [
-    "ru"
+    "ar",
+    "bg",
+    "cs",
+    "da",
+    "de",
+    "el",
+    "en",
+    "es",
+    "et",
+    "fi",
+    "fr",
+    "hi",
+    "hr",
+    "hu",
+    "id",
+    "it",
+    "ja",
+    "ko",
+    "lt",
+    "lv",
+    "nl",
+    "pl",
+    "pt",
+    "ro",
+    "ru",
+    "sk",
+    "sl",
+    "sv",
+    "tr",
+    "uk",
+    "vi"
    ],
    "homepage": "https://huggingface.co/Supertone/supertonic-3",
    "licence": {
@@ -1443,6 +1473,54 @@
     "pocket-pt.ini": "audiocpp.ini"
    },
    "note": "Kyutai's Pocket TTS (Portuguese) as GGUF (q8_0) from the audio.cpp project, unchanged, with 19 of Kyutai's voice embeddings under free licences (the English-speaking ones read Portuguese with their timbre)."
+  },
+  {
+   "id": "silero",
+   "label": "Silero TTS v5_6 (Russian)",
+   "model": "silero",
+   "languages": [
+    "ru"
+   ],
+   "homepage": "https://github.com/snakers4/silero-models",
+   "licence": {
+    "spdx": "CC-BY-NC-SA-4.0",
+    "summary": "CC BY-NC-SA 4.0: non-commercial use only, with attribution (Silero Team), share alike",
+    "url": "https://github.com/snakers4/silero-models/blob/e382298387332f2bf461fe6eadfde99104611b0c/LICENSE"
+   },
+   "disk": 81000000,
+   "requires": [
+    "numpy"
+   ],
+   "downloads": [
+    {
+     "url": "https://raw.githubusercontent.com/snakers4/silero-models/e382298387332f2bf461fe6eadfde99104611b0c/LICENSE",
+     "to": "LICENSE-silero-models",
+     "size": 20849,
+     "sha256": "1349a4b6148492b44f629e64eed676612e234fe9a839e4f3b277c1482c8849f1",
+     "keep": true
+    },
+    {
+     "url": "https://models.silero.ai/models/tts/ru/v5_6_ru.pt",
+     "to": "v5_6_ru.pt",
+     "size": 147664410,
+     "sha256": "04cc9b1d08ce38bcaa9d02c488d80d3e6806d17f7eaa7c95982f36a3cbf50b2e",
+     "keep": false
+    }
+   ],
+   "convert": [
+    "silero-convert.py",
+    "{src}/v5_6_ru.pt",
+    "{out}"
+   ],
+   "copy": {
+    "silero.ini": "audiocpp.ini",
+    "silero-model_spec.json": "model_spec.json"
+   },
+   "result": {
+    "model.safetensors": "0c839b7ef31bd654345aa0534156e3898863e56e6c02ab0dbfca2129fdc18dfa",
+    "config.json": "08479a7a8690583ba0dccd8d2a4bd563c967a16a694d576384496c6b242e7483"
+   },
+   "note": "The official v5_6_ru.pt weights renamed into one safetensors file by silero-convert.py on this computer (values unchanged)."
   }
  ]
 }

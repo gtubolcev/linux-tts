@@ -9,6 +9,9 @@
 
 #include "rn-dic.h"
 #include "rn-lat.h"
+#include "rn-morph.h"
+#include "rn-num.h"
+#include "rn.h"
 #include "rn-pass.h"
 #include "rn-pat.h"
 #include "rn-pystr.h"
@@ -282,6 +285,28 @@ static int dic_fallback(rn_str *w)
 	return r;
 }
 
+static int surname_letters(const uint32_t *w, size_t n, rn_str *ru);
+static int known_surname(const rn_str *ru);
+
+int rn_lat_known(const uint32_t *w, size_t n)
+{
+	char a[40];
+	if (!ipa_line || !n || n >= sizeof a)
+		return 0;
+	for (size_t i = 0; i < n; i++) {
+		if (w[i] >= 0x80)
+			return 0;
+		a[i] = (char)w[i];
+	}
+	a[n] = 0;
+	if (ipa_get(a) != NULL)
+		return 1;
+	rn_str ru = {0};
+	int yes = surname_letters(w, n, &ru) > 0 && known_surname(&ru);
+	rn_str_free(&ru);
+	return yes;
+}
+
 /* ---- apply_latinization ---- */
 
 static int neighbour_letter(uint32_t c)
@@ -333,8 +358,139 @@ static int letter_repl(const rn_match *m, rn_str *out, void *ctx)
 	return name ? rn_str_utf8(out, name) : rn_str_put(out, l, n);
 }
 
+static rn_g2p_fn g2p;
+
+void rn_set_g2p(rn_g2p_fn fn)
+{
+	g2p = fn;
+}
+
+/* R48: a Russian surname in Latin letters, letter for letter in Cyrillic (the stress stage
+ * then finds it in the dictionaries).  0 not such a word, 1 written to ru, -1 out of memory. */
+static int surname_letters(const uint32_t *w, size_t n, rn_str *ru)
+{
+	static const char *const END[] = {"ov", "ova", "ev", "eva", "enko", "chuk", "sky", "skiy", "skaya"};
+	/* longest first */
+	static const struct {
+		const char *from;
+		const char32_t *to;
+	} MAP[] = {
+		{"shch", U"щ"}, {"skiy", U"ский"}, {"sky", U"ский"}, {"tch", U"ч"}, {"iev", U"ьев"}, {"vyov", U"вьёв"},
+		{"zh", U"ж"}, {"kh", U"х"}, {"ts", U"ц"}, {"ch", U"ч"}, {"sh", U"ш"}, {"ya", U"я"},
+		{"yu", U"ю"}, {"yo", U"ё"}, {"ye", U"е"}, {"ai", U"ай"}, {"ei", U"ей"}, {"oi", U"ой"},
+		{"ay", U"ай"}, {"ey", U"ей"}, {"oy", U"ой"}, {"a", U"а"}, {"b", U"б"}, {"c", U"к"},
+		{"d", U"д"}, {"e", U"е"}, {"f", U"ф"}, {"g", U"г"}, {"h", U"х"}, {"i", U"и"},
+		{"j", U"й"}, {"k", U"к"}, {"l", U"л"}, {"m", U"м"}, {"n", U"н"}, {"o", U"о"},
+		{"p", U"п"}, {"q", U"к"}, {"r", U"р"}, {"s", U"с"}, {"t", U"т"}, {"u", U"у"},
+		{"v", U"в"}, {"w", U"в"}, {"x", U"кс"}, {"y", U"ы"}, {"z", U"з"},
+	};
+	char a[41];
+	if (!(rn_fixes & RN_FIX_LAT_SURNAME) || n >= sizeof a)
+		return 0;
+	for (size_t i = 0; i < n; i++) {
+		if (w[i] < 'a' || w[i] > 'z')
+			return 0;
+		a[i] = (char)w[i];
+	}
+	a[n] = 0;
+	int ours = 0;
+	for (size_t i = 0; i < sizeof END / sizeof *END; i++) {
+		size_t k = strlen(END[i]);
+		ours |= n >= k + 2 && !strcmp(a + n - k, END[i]);
+	}
+	for (size_t i = 0; ours && i < n;) {
+		size_t m = 0;
+		while (m < sizeof MAP / sizeof *MAP && strncmp(a + i, MAP[m].from, strlen(MAP[m].from)))
+			m++;
+		if (m == sizeof MAP / sizeof *MAP)
+			return 0;
+		if (rn_str_put(ru, (const uint32_t *)MAP[m].to,
+		               MAP[m].to[1] == 0 ? 1 : MAP[m].to[2] == 0 ? 2 : MAP[m].to[3] == 0 ? 3 : 4) < 0)
+			return -1;
+		i += strlen(MAP[m].from);
+	}
+	return ours;
+}
+
+/* the Russian dictionary has it as a surname */
+static int known_surname(const rn_str *ru)
+{
+	cmorphy3_arena *a = cmorphy3_arena_new();
+	cmorphy3_form *f = NULL;
+	int yes = 0;
+	if (a && rn_word_is_known(ru->s, ru->n)) {
+		int k = rn_parse(a, ru->s, ru->n, &f);
+		for (int i = 0; i < k; i++)
+			yes |= rn_tag_has(f[i].tag, "Surn") != 0;
+	}
+	cmorphy3_arena_free(a);
+	return yes;
+}
+
+/* R47 (the user's choice, 2026-12-22): a word the table lacks is read as espeak-ng says it.
+ * 1 and appended to out, 0 not ours, -1 out of memory. */
+static int guess_reading(const rn_str *w, rn_str *out)
+{
+	/* espeak symbols that _ipa_to_russian does not have; θ is "т" ("тандерберд") */
+	static const char32_t *const ESPEAK[][2] = {
+		{U"ɐ", U"a"}, {U"ᵻ", U"ɪ"}, {U"ɹ", U"r"}, {U"ɡ", U"g"}, {U"ɫ", U"l"}, {U"o", U"ɔ"},
+		{U"x", U"h"}, {U"θ", U"t"}, {U"\u200d", U""}, {U"\u02d0", U""}, {U"\u0329", U""}, {U"\u0303", U""},
+	};
+	char a[41], ipa[256];
+	if (!g2p || !(rn_fixes & RN_FIX_LAT_G2P) || w->n < 3 || w->n >= sizeof a)
+		return 0;
+	for (size_t i = 0; i < w->n; i++) {
+		if (w->s[i] < 'a' || w->s[i] > 'z')
+			return 0;
+		a[i] = (char)w->s[i];
+	}
+	a[w->n] = 0;
+	if (g2p(a, ipa, sizeof ipa) < 0 || !*ipa)
+		return 0;
+	rn_str t = {0};
+	int r = rn_str_utf8(&t, ipa) < 0 ? -1 : 0;
+	for (size_t i = 0; r == 0 && i < sizeof ESPEAK / sizeof *ESPEAK; i++)
+		if (rn_py_rereplace(&t, (const uint32_t *)ESPEAK[i][0], (const uint32_t *)ESPEAK[i][1]) < 0)
+			r = -1;
+	/* ipa_to_russian() drops the stress unless asked: keep it here */
+	int vowels = 0;
+	rn_str u = {0};
+	for (size_t i = 0; r == 0 && i < t.n; i++)
+		if (rn_str_putc(&u, t.s[i] == STRESS ? '\'' : t.s[i]) < 0)
+			r = -1;
+	if (r == 0 && ipa_to_russian(&u) < 0)
+		r = -1;
+	for (size_t i = 0; r == 0 && i < u.n; i++)
+		for (const uint32_t *v = RN_U("аеёиоуыэюя"); *v; v++)
+			vowels += u.s[i] == *v;
+	/* "'" stands before the syllable: the mark goes before its vowel, in words of two or more */
+	int pending = 0;
+	for (size_t i = 0; r == 0 && i < u.n; i++) {
+		uint32_t c = u.s[i];
+		int vowel = 0;
+		for (const uint32_t *v = RN_U("аеёиоуыэюя"); *v; v++)
+			vowel |= c == *v;
+		if (c == '\'') {
+			pending = 1;
+			continue;
+		}
+		if (pending && vowel) {
+			if (vowels > 1 && rn_str_putc(out, '+') < 0)
+				r = -1;
+			pending = 0;
+		}
+		/* only Russian letters and spaces may come out */
+		if (r == 0 && (c == ' ' || (c >= 0x430 && c <= 0x44F) || c == 0x451) &&
+		    rn_str_putc(out, c) < 0)
+			r = -1;
+	}
+	rn_str_free(&u);
+	rn_str_free(&t);
+	return r < 0 ? -1 : 1;
+}
+
 /* the reading of one lowered token ("’" already "'") */
-static int word_reading(const rn_str *w, rn_str *out)
+static int english_reading(const rn_str *w, rn_str *out)
 {
 	rn_str t = {0};
 	int k = convert(w->s, w->n, &t);
@@ -347,6 +503,12 @@ static int word_reading(const rn_str *w, rn_str *out)
 		if (k == 0 && fused.n != w->n)
 			k = convert(fused.s, fused.n, &t);
 		if (k == 0) {
+			int g = guess_reading(w, out);
+			if (g) {
+				rn_str_free(&fused);
+				rn_str_free(&t);
+				return g < 0 ? -1 : 0;
+			}
 			if (!fused.s && rn_str_put(&fused, RN_U(""), 0) < 0)
 				k = -1;
 			else if (dic_fallback(&fused) < 0 || rn_str_put(out, fused.s, fused.n) < 0)
@@ -362,6 +524,39 @@ static int word_reading(const rn_str *w, rn_str *out)
 		return -1;
 	}
 	rn_str_free(&t);
+	return 0;
+}
+
+/* R48: a surname the Russian dictionary knows, or one the English table lacks, is read in
+ * Russian; R49: "-ing" keeps its "г" */
+static int word_reading(const rn_str *w, rn_str *out)
+{
+	rn_str ru = {0};
+	int s = surname_letters(w->s, w->n, &ru);
+	if (s > 0 && !known_surname(&ru)) {
+		rn_str t = {0};
+		int k = convert(w->s, w->n, &t);
+		s = k < 0 ? -1 : k == 0;
+		rn_str_free(&t);
+	}
+	int r = s < 0 ? -1 : s > 0 ? rn_str_put(out, ru.s, ru.n) : 0;
+	rn_str_free(&ru);
+	if (s)
+		return r < 0 ? -1 : 0;
+	if (english_reading(w, out) < 0)
+		return -1;
+	size_t n = w->n, m = out->n;
+	int plural = n > 4 && w->s[n - 1] == 's';
+	size_t e = n - plural;
+	if ((rn_fixes & RN_FIX_LAT_ING) && e > 3 && w->s[e - 3] == 'i' && w->s[e - 2] == 'n' && w->s[e - 1] == 'g') {
+		size_t at = m - (plural && m && (out->s[m - 1] == 0x437 || out->s[m - 1] == 0x441));   /* з, с */
+		if (at >= 2 && out->s[at - 1] == 0x43D && out->s[at - 2] == 0x438) {   /* "ин" */
+			uint32_t last = at < m ? out->s[m - 1] : 0;
+			out->n = at;
+			if (rn_str_putc(out, 0x433) < 0 || (last && rn_str_putc(out, last) < 0))
+				return -1;
+		}
+	}
 	return 0;
 }
 

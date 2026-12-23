@@ -1,6 +1,6 @@
 #!/usr/bin/make -f
 export DEB_BUILD_MAINT_OPTIONS = hardening=+all
-# vosk, kokoro and teratts are built against the private onnxruntime of
+# the modules are built against the private onnxruntime of
 # libonnxruntime-tts (the one sherpa-onnx and the Vulkan plugin EP use),
 # not the distribution's: its .pc, and a RUNPATH to find it at run time
 ORTDIR = /usr/lib/$(DEB_HOST_MULTIARCH)/linux-tts
@@ -14,8 +14,7 @@ export DEB_LDFLAGS_MAINT_APPEND = -Wl,-rpath,$(ORTDIR) -Wl,-rpath,$(ESPEAKDIR)
 	dh $@ --buildsystem=meson
 
 override_dh_auto_configure:
-	dh_auto_configure -- -Dvosk=enabled -Dkokoro=enabled -Dteratts=enabled \
-	  -Dsilero=enabled -Dsherpa=enabled -Dsherpa_vulkan=enabled -Dkokoro_vulkan=enabled \
+	dh_auto_configure -- -Dsherpa=enabled -Dsherpa_vulkan=enabled \
 	  -Daudiocpp=enabled
 
 # a private library (dlopen), no shlibs file

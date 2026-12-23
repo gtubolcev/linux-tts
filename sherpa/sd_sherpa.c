@@ -72,6 +72,7 @@ typedef struct
   Family family;
   int speakers;
   gchar *espeak_voice;  /* Piper: "ru", "en-us" (from the .onnx.json) */
+  float noise_scale, noise_w, length_scale;  /* Piper: its "inference" block */
   gboolean letters;     /* Piper "phoneme_type": "text": fed letters, not phonemes */
   gint reads_acute;     /* Piper: its espeak-ng-data honours U+0301; -1 unknown */
   const SherpaOnnxOfflineTts *tts;  /* set by the loader */
@@ -102,7 +103,9 @@ static float cfg_silence_scale = 1.0f;
 #error "VULKAN_EP_LIBRARY comes from meson"
 #endif
 static gboolean cfg_vulkan = FALSE;      /* Provider "vulkan" */
-static guint cfg_families = ~0u;          /* Families, a bit per Family */
+/* Families, a bit per Family; MMS ("vits") reads badly and is off unless
+ * the configuration names it */
+static guint cfg_families = ~(1u << FAMILY_VITS);
 
 static GPtrArray *models = NULL;
 static GPtrArray *voices = NULL;          /* Voice, sorted */
@@ -331,6 +334,28 @@ piper_espeak_voice (const gchar *onnx)
   g_free (text);
   g_free (json);
   return voice;
+}
+
+/* A number of the voice's "inference" block; fallback if the .onnx.json has
+ * none or it is out of range */
+static float
+piper_inference (const gchar *json, const gchar *key, float fallback)
+{
+  gchar *pattern = g_strdup_printf ("\"inference\"\\s*:\\s*\\{[^}]*\"%s\"\\s*:\\s*([0-9.]+)", key);
+  GRegex *re = g_regex_new (pattern, 0, 0, NULL);
+  GMatchInfo *mi = NULL;
+  double v = fallback;
+
+  if (json != NULL && g_regex_match (re, json, 0, &mi))
+    {
+      gchar *number = g_match_info_fetch (mi, 1);
+      v = g_ascii_strtod (number, NULL);
+      g_free (number);
+    }
+  g_match_info_free (mi);
+  g_regex_unref (re);
+  g_free (pattern);
+  return v > 0 && v <= 4 ? (float) v : fallback;
 }
 
 /* "phoneme_type": "text" voices (ukrainian_tts) are fed letters, not espeak-ng
@@ -648,8 +673,11 @@ piper_phonemize (const Model *m, const gchar *text, GArray *cps, GArray *lens)
 
       if ((terminator & CLAUSE_TYPE_SENTENCE) == CLAUSE_TYPE_SENTENCE || ptr == NULL)
         {
+          /* decomposed, as piper-phonemize gives them to training: the
+           * German ç is c + U+0327, one symbol of its own is not known */
+          gchar *nfd = g_utf8_normalize (sentence->str, -1, G_NORMALIZE_NFD);
           glong n = 0;
-          gunichar *u = g_utf8_to_ucs4_fast (sentence->str, -1, &n);
+          gunichar *u = g_utf8_to_ucs4_fast (nfd != NULL ? nfd : sentence->str, -1, &n);
           if (n > 0)
             {
               gint32 len = (gint32) n;
@@ -661,6 +689,7 @@ piper_phonemize (const Model *m, const gchar *text, GArray *cps, GArray *lens)
               g_array_append_val (lens, len);
             }
           g_free (u);
+          g_free (nfd);
           g_string_truncate (sentence, 0);
         }
     }
@@ -772,6 +801,11 @@ add_model (const gchar *parent, const gchar *name)
       g_free (path);
       m->espeak_voice = piper_espeak_voice (onnx);
       m->letters = piper_uses_text (json);
+      /* the values the voice was made with: most medium voices want
+       * 0.333-0.5, not the 0.667 / 0.8 of the old ones */
+      m->noise_scale = piper_inference (json, "noise_scale", 0.667f);
+      m->noise_w = piper_inference (json, "noise_w", 0.8f);
+      m->length_scale = piper_inference (json, "length_scale", 1.0f);
       g_free (onnx);
       m->family = FAMILY_PIPER;
       /* f is "<lang>\0<voice name>" */
@@ -986,9 +1020,9 @@ sherpa_load (gpointer model, GError **error)
     case FAMILY_PIPER:
       c.model.vits.model = FILE_ ("", ".onnx");
       c.model.vits.tokens = PATH_ ("tokens.txt");
-      c.model.vits.noise_scale = 0.667f;
-      c.model.vits.noise_scale_w = 0.8f;
-      c.model.vits.length_scale = 1.0f;
+      c.model.vits.noise_scale = m->noise_scale;
+      c.model.vits.noise_scale_w = m->noise_w;
+      c.model.vits.length_scale = m->length_scale;
       break;
     case FAMILY_VITS:
       c.model.vits.model = FILE_ ("", ".onnx");
@@ -1070,6 +1104,33 @@ send_pause (gunichar last, Voice *v)
 
 
 
+/* MMS Russian has no ё among its letters and drops it ("всё" -> "вс"): write
+ * the sound with the letters it has, всё -> всьо, ещё -> ещо, моё -> мойо */
+static gchar *
+mms_spell_yo (const gchar *text)
+{
+  GString *out = g_string_new (NULL);
+  gunichar prev = 0;
+
+  for (const gchar *p = text; *p != '\0'; p = g_utf8_next_char (p))
+    {
+      gunichar c = g_utf8_get_char (p);
+
+      if (c != 0x0451)   /* ё */
+        g_string_append_unichar (out, c);
+      else if (prev != 0 && g_utf8_strchr ("чшщж", -1, prev) != NULL)
+        g_string_append (out, "о");
+      else if (prev != 0 && g_utf8_strchr ("бвгдзклмнпрстфхц", -1, prev) != NULL)
+        g_string_append (out, "ьо");
+      else
+        g_string_append (out, "йо");
+      prev = c;
+    }
+  return g_string_free (out, FALSE);
+}
+
+
+
 /* TEXT in voice V at SPEED; the audio goes to speech-dispatcher if SEND */
 static gboolean
 synthesize (Voice *v, const gchar *text, float speed, gboolean send, GError **error)
@@ -1126,6 +1187,13 @@ synthesize (Voice *v, const gchar *text, float speed, gboolean send, GError **er
       g.speed = speed;
       /* MMS knows only lower case */
       text = lowered = g_utf8_strdown (text, -1);
+      if (g_strcmp0 (v->language, "ru") == 0)
+        {
+          gchar *spelled = mms_spell_yo (lowered);
+
+          g_free (lowered);
+          text = lowered = spelled;
+        }
       break;
     }
 
@@ -1163,6 +1231,9 @@ sherpa_text_profile (const TtsVoice *voice, TtsTextProfile *p)
   /* the Russian Piper voices read espeak-ng phonemes, as in audio.cpp: its word
    * exceptions need the respelling (consonant before e, see common/ru-respell.c) */
   p->respell = p->mark == RU_STRESS_ACUTE;
+  /* the dictionary of consonants hard before е; a voice with the respelling
+   * above has it there */
+  p->hard_e = TRUE;
   /* MMS knows only lower case (synthesize() lowers it too, for the test load) */
   p->lowercase = v->model->family == FAMILY_VITS;
 }

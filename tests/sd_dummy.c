@@ -123,10 +123,18 @@ dummy_speak (const TtsPiece *p, GError **error)
     }
   for (int t = 0; t < synth_ms && !tts_stopped (); t += 5)
     g_usleep (5000);
-  s = g_new (gint16, n);
+  /* "PAD": silence around the sound, as models have, given in two calls */
+  glong pad = strstr (p->text, "PAD") != NULL ? 4000 : 0;
+  s = g_new0 (gint16, n + 2 * pad);
   for (glong i = 0; i < n; i++)
-    s[i] = 0x7d0a;
-  tts_audio_s16 (s, n, 16000);
+    s[pad + i] = 0x7d0a;
+  if (pad == 0)
+    tts_audio_s16 (s, n, 16000);
+  else
+    {
+      tts_audio_s16 (s, pad + n / 2, 16000);
+      tts_audio_s16 (s + pad + n / 2, n - n / 2 + pad, 16000);
+    }
   g_free (s);
   return TRUE;
 }

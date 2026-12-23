@@ -21,69 +21,16 @@ Vcs-Browser: https://github.com/gtubolcev/linux-tts
 Vcs-Git: https://github.com/gtubolcev/linux-tts.git
 Rules-Requires-Root: no
 
-Package: speech-dispatcher-vosk
-Architecture: any
-Depends: speech-dispatcher (>= 0.12~), ${misc:Depends}, ${shlibs:Depends}
-Recommends: speech-dispatcher-text-normalizer, vosk-tts-model-ru-0.9-multi
-Description: Speech Dispatcher module for Vosk TTS voices
- Speaks with the neural voices of Vosk TTS (Alpha Cephei) through ONNX
- Runtime, without Python: the Russian multi-speaker model has 5 voices
- (3 female, 2 male) with stress marks from a large dictionary and the
- sentence intonation from a BERT model. The model is loaded into the
- module once and stays loaded.
- Settings in /etc/speech-dispatcher/modules/vosk.conf.
-
 Package: speech-dispatcher-kokoro-data
 Architecture: any
 Depends: linux-tts-espeak, ${misc:Depends}
 Breaks: speech-dispatcher-kokoro (<< ${source:Version})
 Replaces: speech-dispatcher-kokoro (<< ${source:Version})
 Description: phoneme data of the Kokoro voices (espeak-ng Russian dictionary, misaki)
- The data both speech-dispatcher-kokoro (ONNX) and speech-dispatcher-audiocpp
- (Kokoro models on ggml) need to turn text into Kokoro phonemes: the
- espeak-ng data with the dictionary that honours stress marks, and the
- misaki English dictionaries. Installed by those packages, not on its own.
-
-Package: speech-dispatcher-kokoro
-Architecture: any
-Depends: speech-dispatcher-kokoro-data (= ${binary:Version}), linux-tts-espeak, speech-dispatcher (>= 0.12~), ${misc:Depends}, ${shlibs:Depends}
-Recommends: speech-dispatcher-text-normalizer, kokoro-tts-model-ru, kokoro-tts-model-mul,
- vosk-tts-model-ru-0.9-multi
-Description: Speech Dispatcher module for Kokoro voices
- Speaks with Kokoro neural voices through ONNX Runtime, without Python.
- Russian (the kokoro-ru model): stress marks from the dictionary of Vosk
- TTS, phonemes from espeak-ng with a dictionary that honours them.
- English, Spanish, French, Hindi, Italian and Brazilian Portuguese (the
- Kokoro-82M v1.0 model): English with the dictionaries of misaki, the
- rest through espeak-ng.
- The model is loaded into the module once and stays loaded.
- Settings in /etc/speech-dispatcher/modules/kokoro.conf.
-
-Package: speech-dispatcher-kokoro-vulkan-rs
-Architecture: all
-Depends: speech-dispatcher-kokoro (>= ${source:Version}),
-         onnxruntime-ep-vulkan (>= 0.0.1~git8625ef9-2~),
-         ${misc:Depends}
-Description: Speech Dispatcher module for Kokoro voices on the graphics card
- The synthesizer "kokoro-vulkan-rs": sd_kokoro with the Vulkan plugin of
- onnxruntime (onnx-vulkan-rs), on any graphics card with a Vulkan driver.
- On a GTX 1060 a phrase takes a tenth of its duration and little CPU time
- (on four CPU threads about a third). Settings in
- /etc/speech-dispatcher/modules/kokoro-vulkan-rs.conf.
- .
- Experimental: the plugin is young and has one author; no other package
- recommends this one.
-
-Package: speech-dispatcher-teratts
-Architecture: any
-Depends: speech-dispatcher (>= 0.12~), ${misc:Depends}, ${shlibs:Depends}
-Recommends: speech-dispatcher-text-normalizer, teratts-model-v2, vosk-tts-model-ru-0.9-multi
-Description: Speech Dispatcher module for TeraTTSv2 voices
- Speaks with the TeraTTSv2 voices of TeraSpace (Russian and English, 44.1 kHz)
- through ONNX Runtime, without Python. Latin words in Russian text are read
- as English; numbers are spelt out; the Russian stress marks come from the
- dictionary of Vosk TTS. The model is loaded into the module once and stays
- loaded. Settings in /etc/speech-dispatcher/modules/teratts.conf.
+ The data speech-dispatcher-audiocpp needs to turn text into Kokoro
+ phonemes: the espeak-ng data with the dictionary that honours stress marks,
+ and the misaki English dictionaries. Installed by that package, not on
+ its own.
 
 Package: speech-dispatcher-sherpa-onnx
 Architecture: any
@@ -125,7 +72,7 @@ Architecture: any
 Depends: speech-dispatcher-kokoro-data (= ${binary:Version}), linux-tts-espeak, libaudiocpp-tts (= ${audiocpp:Version}), speech-dispatcher (>= 0.12~), ${misc:Depends}, ${shlibs:Depends}
 # python3: the model installer audiocpp-models.py (the settings app runs it)
 Recommends: speech-dispatcher-text-normalizer, python3
-# python3-numpy, python3-onnx: the installer converts Kokoro and TeraTTS with them
+# python3-numpy, python3-onnx: the installer converts Kokoro, TeraTTS (both) and Silero (numpy) with them
 Suggests: python3-numpy, python3-onnx
 Description: Speech Dispatcher module for audio.cpp voices (ggml)
  Speaks with the speech models of audio.cpp on ggml: Piper, Kokoro,
@@ -176,33 +123,13 @@ Depends: speech-dispatcher-sherpa-onnx, ${misc:Depends}
 Description: transitional package for speech-dispatcher-sherpa-onnx
  The module was renamed to sd_sherpa-onnx; this package can be removed.
 
-Package: speech-dispatcher-silero
-Architecture: any
-Depends: python3,
-         python3-num2words,
-         python3-numpy,
-         python3-onnxruntime-tts,
-         speech-dispatcher (>= 0.12~),
-         ${misc:Depends},
-         ${shlibs:Depends}
-Recommends: speech-dispatcher-text-normalizer
-Description: Speech Dispatcher module for Silero TTS (Russian)
- Speaks with the neural Silero voices (v5_6_ru: aidar, baya, eugene,
- kseniya, xenia). The model runs in a resident silero-server (ONNX Runtime,
- CPU), loaded once; it survives speech-dispatcher reloads and stops after an
- hour without speech. Settings in /etc/speech-dispatcher/modules/silero.conf.
- .
- The model and its runtime are licensed CC BY-NC-SA 4.0 (non-commercial use
- only) and are not part of this package; install them, with their licences,
- into ~/.local/share/silero-tts/v5_6_ru.
-
 Package: speech-dispatcher-text-normalizer
 Architecture: all
 Depends: python3, ${misc:Depends}
-Recommends: speech-dispatcher-ru-normalizr-data, libzyphra-textnorm-tts, ruaccent-model-tiny, ru-stress-dict, libaudiocpp-tts
+Recommends: speech-dispatcher-ru-normalizr-data, libzyphra-textnorm-tts, ruaccent-model-tiny, ru-stress-dict, libaudiocpp-tts, espeak-ng
 Suggests: speech-dispatcher-ru-normalizr, ruaccent-model-turbo
 Description: text normalization for the speech-dispatcher-modules voices
- The Vosk, Kokoro, TeraTTS, sherpa-onnx and Silero modules read numbers,
+ The audio.cpp and sherpa-onnx modules read numbers,
  dates, units and abbreviations in Russian text as words ("5 кг" -> "пять
  килограммов") before the voice speaks it, with rn, a C normalizer built into
  them, and its data from speech-dispatcher-ru-normalizr-data. This package

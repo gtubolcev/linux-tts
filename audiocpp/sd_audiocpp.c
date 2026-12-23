@@ -13,6 +13,12 @@
  *                                      (default: the family without "_tts")
  *   language=ru                        language of the voices
  *   text-language=                     passed with the text; default none
+ *   languages=en;ru                    the model speaks all of them: every
+ *                                      voice is listed once per language,
+ *                                      which is passed with the text
+ *                                      (Supertonic)
+ *   pitch=true                         the model takes the option "pitch",
+ *                                      0.75 to 1.25 (Silero)
  *   speed=false                        the model takes no "speed" option:
  *                                      the audio is sped up instead
  *   warmup=Привет.                     the text of the first run (load)
@@ -121,8 +127,10 @@ typedef struct
   gchar *path;               /* the model file */
   gchar *family;
   gchar *text_language;      /* NULL: none */
+  gboolean multilingual;     /* languages=: the voice's goes with the text */
   gchar *warmup;
   gboolean speed;            /* takes the request option "speed" */
+  gboolean pitch;            /* takes the request option "pitch" */
   gboolean kokoro;           /* phonemizer=kokoro */
   gboolean tera;             /* phonemizer=teratts */
   gchar *model_spec;         /* NULL: audio.cpp's */
@@ -139,6 +147,7 @@ typedef struct
   audiocpp_model *am;
   audiocpp_session *ses;
   gboolean streaming;
+  double sec_per_char;       /* of its speech, learned; 0: not yet */
 } Model;
 
 typedef struct
@@ -483,7 +492,7 @@ add_model_dir (const gchar *dir)
 #ifdef AUDIOCPP_TERATTS
   struct TeraText *tera_text = NULL;
 #endif
-  gchar **groups = NULL;
+  gchar **groups = NULL, **languages = NULL;
   Model *m;
   guint sections = 0;
 
@@ -543,6 +552,7 @@ add_model_dir (const gchar *dir)
     m->warmup = g_strdup (g_str_has_prefix (lang, "ru") ? "Привет." : "Hello.");
   m->speed = !g_key_file_has_key (kf, "model", "speed", NULL)
              || g_key_file_get_boolean (kf, "model", "speed", NULL);
+  m->pitch = g_key_file_get_boolean (kf, "model", "pitch", NULL);
   m->load_opts = read_options (kf, "load-options");
   m->session_opts = read_options (kf, "session-options");
   m->request_opts = read_options (kf, "request-options");
@@ -581,6 +591,8 @@ add_model_dir (const gchar *dir)
       m->stress = RU_STRESS_NONE;
     }
 
+  languages = g_key_file_get_string_list (kf, "model", "languages", NULL, NULL);
+  m->multilingual = languages != NULL;
   groups = g_key_file_get_groups (kf, NULL);
   for (gchar **g = groups; *g != NULL; g++)
     {
@@ -595,8 +607,12 @@ add_model_dir (const gchar *dir)
       vlang = key_string (kf, *g, "language");
       plang = key_string (kf, *g, "phoneme-language");
       refpath = ref != NULL ? model_file (dir, ref) : NULL;
-      add_voice (m, synth, vlang != NULL ? vlang : lang, g_strstrip (*g + 6), gender, refpath, vid,
-                 plang);
+      if (vlang == NULL && languages != NULL)
+        for (gchar **l = languages; *l != NULL; l++)
+          add_voice (m, synth, *l, g_strstrip (*g + 6), gender, refpath, vid, plang);
+      else
+        add_voice (m, synth, vlang != NULL ? vlang : lang, g_strstrip (*g + 6), gender, refpath,
+                   vid, plang);
       g_free (plang);
       g_free (gender);
       g_free (ref);
@@ -610,6 +626,7 @@ add_model_dir (const gchar *dir)
   g_ptr_array_add (models, m);
 
 out:
+  g_strfreev (languages);
   g_strfreev (groups);
   g_free (family);
   g_free (file);
@@ -758,7 +775,7 @@ api_failed (audiocpp_status st, const gchar *what, GError **error)
 }
 
 static gboolean synthesize (Model *m, TtsVoice *tv, const gchar *text, double speed,
-                            gboolean send, GError **error);
+                            double tempo, gboolean send, GError **error);
 
 /* in the loader thread */
 static gboolean
@@ -848,7 +865,7 @@ audiocpp_load (gpointer model, GError **error)
   /* the first run allocates the buffers (and builds the Vulkan pipelines,
    * prepares the first voice); pay it here, not on the first message.  A
    * model the back end accepts but cannot run fails here. */
-  if (first != NULL && !synthesize (m, first, m->warmup, 1.0, FALSE, error))
+  if (first != NULL && !synthesize (m, first, m->warmup, 1.0, 1.0, FALSE, error))
     goto fail;
   DBG ("loaded %s (%s, %s, %d threads) in %.2f s", m->path, m->family, cfg_backend,
        wanted_threads (), (g_get_monotonic_time () - t0) / 1e6);
@@ -978,6 +995,9 @@ model_text (Model *m, TtsVoice *tv, const gchar *text, GError **error)
 #endif
 }
 
+/* of the piece being spoken, -100..100 */
+static int request_pitch = 0;
+
 static audiocpp_request *
 make_request (Model *m, TtsVoice *tv, const gchar *text, double speed, GError **error)
 {
@@ -990,7 +1010,8 @@ make_request (Model *m, TtsVoice *tv, const gchar *text, double speed, GError **
   /* Kokoro takes a voice only with its own language: the model's
    * text-language would give every voice the same one */
   if (api_failed (audiocpp_request_set_text (rq, mt,
-                                             m->kokoro ? tv->language : m->text_language),
+                                             m->kokoro || m->multilingual
+                                             ? tv->language : m->text_language),
                   "text", error))
     goto fail;
   /* the prepared text has its tags: no preprocessing, no cut inside a tag
@@ -1017,6 +1038,13 @@ make_request (Model *m, TtsVoice *tv, const gchar *text, double speed, GError **
       gchar buf[G_ASCII_DTOSTR_BUF_SIZE];
       g_ascii_formatd (buf, sizeof buf, "%.3f", speed * m->speed_base);
       if (api_failed (audiocpp_request_set_option (rq, "speed", buf), "speed", error))
+        goto fail;
+    }
+  if (m->pitch && request_pitch != 0)
+    {
+      gchar buf[G_ASCII_DTOSTR_BUF_SIZE];
+      g_ascii_formatd (buf, sizeof buf, "%.3f", 1.0 + request_pitch / 400.0);
+      if (api_failed (audiocpp_request_set_option (rq, "pitch", buf), "pitch", error))
         goto fail;
     }
   g_free (mt);
@@ -1057,6 +1085,30 @@ result_audio (const audiocpp_result *r, const float **s, gsize *frames, int *rat
   return n > 0;
 }
 
+/* when the streamed audio sent for this message will have played */
+static gint64 play_end = 0;
+
+/* TRUE once the held-back start of a streamed piece may be sent without the
+ * sound server running dry later: what is still to be made has to take no
+ * longer than what there is to play.
+ *   made: seconds of speech so far, in producing seconds (0.75 of the
+ *   measured speed, as margin: a model slows down within a long piece); expected: seconds of the whole piece;
+ *   lead: seconds still playing from earlier pieces; tempo: how much faster
+ *   than made the audio plays (speech rate done by the frame) */
+static gboolean
+prebuffer_ready (double made, double producing, double expected,
+                 double lead, double tempo)
+{
+  double speed = 0.75 * made / MAX (producing, 0.001);
+
+  if (cfg_prebuffer <= 0.0)
+    return TRUE;
+  if (lead <= 0.0 && made < cfg_prebuffer)
+    return FALSE;
+  expected = MAX (expected, made * 1.25);
+  return (expected - made) / MAX (speed, 0.001) <= lead + expected / tempo;
+}
+
 /* sends audio unless warming up: FALSE once stopped */
 static gboolean
 send (Model *m, const float *s, gsize n, int rate, gboolean really)
@@ -1068,8 +1120,8 @@ send (Model *m, const float *s, gsize n, int rate, gboolean really)
 }
 
 static gboolean
-synthesize (Model *m, TtsVoice *tv, const gchar *text, double speed, gboolean really,
-            GError **error)
+synthesize (Model *m, TtsVoice *tv, const gchar *text, double speed, double tempo,
+            gboolean really, GError **error)
 {
   GError *nothing = NULL;
   audiocpp_request *rq = make_request (m, tv, text, speed, &nothing);
@@ -1121,9 +1173,18 @@ synthesize (Model *m, TtsVoice *tv, const gchar *text, double speed, gboolean re
   /* a streaming model delivers small pieces about as fast as they play;
    * the sound server starts with the first one and any delay is an
    * underrun (crackle all through the phrase, user 2026-12-21, CPU and GPU).
-   * The first cfg_prebuffer seconds are collected and sent together. */
+   * The first cfg_prebuffer seconds are collected and sent together, and
+   * more when the model is slower than the speech plays (see
+   * prebuffer_ready). */
   GArray *held = g_array_new (FALSE, FALSE, sizeof (float));
   int held_rate = 0;
+  glong chars = g_utf8_strlen (text, -1);
+  /* the speed is measured from the second piece on: the first one waits for
+   * the model to read the text */
+  gint64 t1 = 0;
+  gsize made1 = 0;
+  int pieces = 0;
+  gboolean complete = FALSE;
 
   for (;;)
     {
@@ -1149,10 +1210,29 @@ synthesize (Model *m, TtsVoice *tv, const gchar *text, double speed, gboolean re
             {
               g_array_append_vals (held, s, n);
               held_rate = rate;
-              if (held->len > 0 && held->len >= cfg_prebuffer * rate)
+              gint64 now = g_get_monotonic_time ();
+              double made = held->len / (double) rate, producing = (now - t0) / 1e6;
+              if (++pieces == 1)
+                {
+                  t1 = now;
+                  made1 = held->len;
+                }
+              double measured = pieces >= 3 ? (held->len - made1) / (double) rate : made;
+              if (pieces >= 3)
+                producing = (now - t1) / 1e6;
+              /* 0.08 s a character until a piece has been heard out */
+              double expected = chars * (m->sec_per_char > 0 ? m->sec_per_char : 0.08);
+              double lead = really ? MAX (play_end - now, 0) / 1e6 : 0.0;
+              if (held->len > 0
+                  && prebuffer_ready (made, producing * made / MAX (measured, 0.001),
+                                      expected, lead, tempo))
                 {
                   if (first == 0)
-                    first = g_get_monotonic_time ();
+                    first = now;
+                  DBG ("streaming at %.2f of real time, %.2f s held back",
+                       measured / MAX (producing, 0.001), made);
+                  if (really)
+                    play_end = MAX (play_end, now) + made / tempo * 1e6;
                   ok_send = send (m, (float *) held->data, held->len, rate, really);
                   g_array_free (held, TRUE);
                   held = NULL;
@@ -1165,6 +1245,8 @@ synthesize (Model *m, TtsVoice *tv, const gchar *text, double speed, gboolean re
             }
           else
             {
+              if (really)
+                play_end += n / (double) rate / tempo * 1e6;
               if (!send (m, s, n, rate, really))
                 {
                   audiocpp_event_free (ev);
@@ -1175,7 +1257,10 @@ synthesize (Model *m, TtsVoice *tv, const gchar *text, double speed, gboolean re
       final = audiocpp_event_is_final (ev);
       audiocpp_event_free (ev);
       if (final)
-        break;
+        {
+          complete = TRUE;
+          break;
+        }
     }
   /* a message shorter than the held-back time */
   if (held != NULL)
@@ -1185,11 +1270,19 @@ synthesize (Model *m, TtsVoice *tv, const gchar *text, double speed, gboolean re
         {
           if (first == 0)
             first = g_get_monotonic_time ();
+          if (really)
+            play_end = MAX (play_end, g_get_monotonic_time ())
+                       + held->len / (double) held_rate / tempo * 1e6;
           if (!send (m, (float *) held->data, held->len, held_rate, really)
               && !(really && tts_stopped ()))
             ok = FALSE;
         }
       g_array_free (held, TRUE);
+    }
+  if (ok && complete && rate > 0 && chars >= 20)
+    {
+      double one = total / (double) rate / chars;
+      m->sec_per_char = m->sec_per_char > 0 ? 0.7 * m->sec_per_char + 0.3 * one : one;
     }
   if (ok && total > 0 && !(really && tts_stopped ()))
     {
@@ -1241,8 +1334,12 @@ audiocpp_speak (const TtsPiece *p, GError **error)
 
   if (*p->text == '\0')
     return TRUE;
+  request_pitch = p->settings->pitch;
+  if (p->first)
+    play_end = 0;
   return synthesize (m, p->voice, p->text, m->speed ? tts_model_speed (p->settings) : 1.0,
-                     TRUE, error);
+                     tts_playback_speed (p->settings)
+                     / (m->speed ? tts_model_speed (p->settings) : 1.0), TRUE, error);
 }
 
 
@@ -1283,13 +1380,22 @@ audiocpp_text_profile (const TtsVoice *voice, TtsTextProfile *p)
 {
   const Model *m = voice->model;
 
+  /* many voices read "синтез" soft; those with the respelling below have the
+   * same dictionary there */
+  p->hard_e = TRUE;
   if (m->stress != RU_STRESS_NONE)
     {
       p->stress = TRUE;
       p->mark = m->stress;
-      /* espeak-ng reads the acute: its word exceptions need the respelling */
+      /* espeak-ng reads the acute: its word exceptions need the respelling.
+       * So does Supertonic 3, which reads a marked word letter by letter
+       * (listening test 2026-12-23); TeraTTS has a phonemizer of its own.
+       * Decided here, not in the ini: a downloaded model keeps its old copy */
       p->respell = m->stress == RU_STRESS_ACUTE && m->family != NULL
-                   && (strcmp (m->family, "piper_tts") == 0 || strcmp (m->family, "kokoro_tts") == 0);
+                   && (strcmp (m->family, "piper_tts") == 0 || strcmp (m->family, "kokoro_tts") == 0
+                       || (strcmp (m->family, "supertonic") == 0 && !m->tera));
+      /* Silero reads an unmarked "он" as "ан" (listening test 2026-12-23) */
+      p->mono_o = m->family != NULL && strcmp (m->family, "silero_tts") == 0;
       /* the Russian Kokoro was trained on lower-case text (misaki) */
       p->lowercase = m->family != NULL && strcmp (m->family, "kokoro_tts") == 0 && !m->kokoro;
     }

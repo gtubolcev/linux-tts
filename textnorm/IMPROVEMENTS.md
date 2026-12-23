@@ -66,6 +66,47 @@ same number. All of them are on in the normal mode; flags 0 give the original ou
 - R43: "8 (800) 555-35-35" → "восемь, восемьсот, пятьсот пятьдесят пять, тридцать пять, тридцать пять" (was: area code lost or "восемь миллионов…").
 - R44: "2024/25" → "две тысячи двадцать четвёртом — две тысячи двадцать пять" (was "…двадцати пятых"); case of the second year still open.
 - R3: "Сегодня 23 ноября 1999 г." → "Сегодня двадцать третье ноября тысяча девятьсот девяносто девятого года" (was "двадцать третьего"); "Наступило 1 сентября, праздник" → "первое сентября" (was "первого"); "Сейчас 01.06.2026г." → "первое июня". Unchanged: "Сегодня, 23 ноября, идёт дождь", "Сегодня 23 ноября идёт дождь", "Это было 17 мая" (genitive).
+- R45: "21 декабря (8 января) 1401" → "…тысяча четыреста первого года" (was "…четыреста один").
 
 ## User stress marks (common/user-stress.c, outside rn)
 - "В 2024 г. за́мок построили" → "…году за́мок построили" (was "з+амок", the mark before the consonant); "21 кни́га" → "двадцать одна кни́га" (was "двадцать одно кн+ига"); "XIV ве́к" → "четырнадцатый ве́к" (was "век+ек"); "к 5 дома́м" → "к пяти дома́м". The stress stage then writes the marks in the voice's form ("+", U+0301, or none for espeak).
+
+## Common Latin stage (common/tts-norm.c, TextNormalizationLatin)
+- After a Russian normalizer other than rn (ru_tn_prolog, normnorm, command), or when it failed, rn's latinization reads the Latin words left in the text: "Я установил Linux и запустил Firefox" → "Я установил линукс и запустил файрфокс" (was: Latin passed to the engine). Numbers and punctuation stay as that normalizer left them.
+- URLs after another normalizer: "https://example.com/Download" is read out as with rn (was "эйч ти ти пи эс://…").
+
+## Stress and pronunciation stages
+- "предстательной железы" → "желез+ы" (was "ж+елезы"); "щитовидные железы" → "ж+елезы" (rule in ru-homograph-rules.c).
+- "серотонинергическую" and 10 more -ергический adjectives are read with hard «нэ».
+- R46: addresses: known words are read, unknown ones spelled by English letter names; "https://" is not read (R33); Samsung → "самсунг" (was "сэмсэн").
+- R47: English words the table lacks are read as espeak-ng says them ("wireguard" → "в+айэргард", "nginx" → "+энджин экс"); xiaomi, huawei, grafana, systemd, redis in the word table.
+- R48: Russian surnames in Latin letters are read in Russian ("Ivanov" → "иванов", was "ивэнав").
+- R49: "-ing" is "-инг" ("meeting" → "митинг", was "митин").
+
+- 2026-12-22, Vosk: ударения из наших словарей и омографы (были только из словаря модели). Слово с «+» сохраняет произношение из словаря Vosk (коне+чно остаётся «конешно»), меняется только ударная гласная; слова не из словаря читаются по правилам с нашим ударением (модэ+ль вместо мо́дэль).
+- 2026-12-22, словарь твёрдого «э» теперь у всех русских голосов наших модулей (Vosk, Shtorm, MMS и др.).
+- 2026-12-22, MMS (sherpa): буквы «ё» в модели нет, она выпадала («всё» → «вс»); теперь пишется как «ьо»/«о»/«йо».
+- 2026-12-22, MMS (sherpa) по умолчанию выключен: читает плохо. Вернуть: добавить "vits" в SherpaFamilies.
+
+## sd_sherpa-onnx: Piper voices read as they were trained (2026-12-23)
+
+- German "ch" in "spricht", "ich": swallowed ("sprit") → pronounced. espeak-ng's ç is now
+  decomposed (NFD: c + U+0327) before it reaches the voice, as piper-phonemize does.
+- Voices made with noise_scale/noise_w 0.333-0.5 (most medium ones) were run with 0.667/0.8:
+  uneven, partly hurried sounds → the voice's own "inference" values are used.
+
+- audio.cpp, Supertonic 3: Russian voices only → all 31 languages of the model
+  (stress marks are not put into Ukrainian and Bulgarian text).
+- audio.cpp, Piper: espeak's precomposed "ç" (German "spricht") and the fixed
+  noise values → decomposed phonemes (NFD) and the voice's own values.
+- R30, table extended from a test of 146 brand and computer names: "Amazon,
+  Instagram, TikTok, Windows, Docker, Java" → "амазон, инстаграм, тикток, виндоус,
+  докер, джава" (was "эмэзан, инстэгрэм, тиктак, виндоуз, дакэр, джавэ");
+  "password, login, qwerty" → "пассворд, логин, кверти"; "to" → "ту" (was "ти"),
+  "of" → "ов".
+- 2026-12-23, омографы: после «обе/две/оба/два/три/четыре» форма род. п. ед. ч.: «обе стороны» → «сторон+ы» (было «ст+ороны»), «две чугунные доски» → «доск+и» (было «д+оски»), «два больших глаза» → «гл+аза».
+- 2026-12-23, «на горе стоит замок» → «з+амок» (кроме цены, замка на двери/воротах, «стоит поменять замок»).
+- 2026-12-23, режим Silero Stress: наши правила омографов применяются поверх (раньше не применялись).
+- 2026-12-23, омографы: множественное число по сказуемому («были» перед словом, сказуемое после слова в начале оборота): «цены растут» → «ц+ены», «окна были холодны» → «+окна» (кроме «дома»: «мы были дома»).
+- 2026-12-23, омографы: счётная форма после «два, три, четыре» (правило выше остальных): «два час+а», «три шаг+а», «два ряд+а»; иначе «около ч+аса» (было «час+а»), «два долгих ч+аса».
+- 2026-12-23, омографы: «два долгих час+а», «часа́ три»; «ни след+а», «ни одного шар+а», «два след+а»; цена в «ст+оит 500 рублей», «ст+оят под миллион»; «наличие вод+ы», «теряет острот+у», «продать на +органы», «в з+амке нет», «на которой ст+ороны сверили»; «ночное вид+ение» не срабатывает рядом с прибором, режимом, камерой.

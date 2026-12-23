@@ -568,6 +568,89 @@ typedef struct
   int stress;
 } G2pPhone;
 
+static void g2p_convert (const gchar *word, GPtrArray *out);
+
+/* phonemes: a dictionary entry of the word without its "+" marks.  Appends
+ * the entry's phonemes to out with the stress moved to the marked vowels, so
+ * that the word keeps its pronunciation (конечно: sh n) and takes the stress
+ * of the marks; FALSE when the vowels of the two do not pair up */
+static gboolean
+restress (const gchar *word, const gchar *phonemes, GPtrArray *out)
+{
+  GString *marks = g_string_new (NULL);        /* per vowel letter: '0', '1' */
+  gchar **parts = g_strsplit_set (phonemes, " \t", -1);
+  gboolean stress = FALSE, ok;
+  guint vowels = 0, n = 0;
+
+  for (const gchar *p = word; *p != '\0'; p = g_utf8_next_char (p))
+    {
+      gunichar c = g_utf8_get_char (p);
+
+      if (c == '+')
+        stress = TRUE;
+      else
+        {
+          if (vowel (c) != NULL)
+            g_string_append_c (marks, stress ? '1' : '0');
+          stress = FALSE;
+        }
+    }
+  for (gchar **x = parts; *x != NULL; x++)
+    if (**x != '\0' && g_ascii_isdigit ((*x)[strlen (*x) - 1]))
+      vowels++;
+  ok = vowels == marks->len && strchr (marks->str, '1') != NULL;
+  if (ok)
+    for (gchar **x = parts; *x != NULL; x++)
+      if (**x != '\0')
+        {
+          gchar *ph = g_strdup (*x);
+          gchar *last = ph + strlen (ph) - 1;
+
+          if (g_ascii_isdigit (*last))
+            *last = marks->str[n++];
+          g_ptr_array_add (out, ph);
+        }
+  g_strfreev (parts);
+  g_string_free (marks, TRUE);
+  return ok;
+}
+
+/* the phonemes of one word, appended to out; TRUE when the dictionary had it */
+static gboolean
+word_phonemes (VoskModel *m, const gchar *word, GPtrArray *out)
+{
+  gchar *phonemes = dict_lookup (m, word);
+  gboolean found = phonemes != NULL;
+
+  if (found)
+    {
+      gchar **parts = g_strsplit_set (phonemes, " \t", -1);
+
+      for (gchar **x = parts; *x != NULL; x++)
+        if (**x != '\0')
+          g_ptr_array_add (out, g_strdup (*x));
+      g_strfreev (parts);
+      g_free (phonemes);
+      return TRUE;
+    }
+  if (strchr (word, '+') != NULL)
+    {
+      GString *bare = g_string_new (NULL);
+
+      for (const gchar *p = word; *p != '\0'; p++)
+        if (*p != '+')
+          g_string_append_c (bare, *p);
+      phonemes = dict_lookup (m, bare->str);
+      g_string_free (bare, TRUE);
+      found = phonemes != NULL && restress (word, phonemes, out);
+      g_free (phonemes);
+      if (found)
+        return TRUE;
+    }
+  g2p_convert (word, out);
+  return FALSE;
+}
+
 /* appends the phonemes of word to out (space separated) */
 static void
 g2p_convert (const gchar *word, GPtrArray *out)
@@ -1158,22 +1241,12 @@ g2p_multistream (VoskModel *m, const gchar *text, GArray *bert_index, GString *t
           g_ptr_array_add (cur_punc, g_strdup ("-"));
         else
           {
-            gchar *phonemes = dict_lookup (m, word);
             GPtrArray *list = g_ptr_array_new_with_free_func (g_free);
+            gboolean found = word_phonemes (m, word, list);
 
-            if (phonemes != NULL)
-              {
-                gchar **parts = g_strsplit_set (phonemes, " \t", -1);
-                for (gchar **x = parts; *x != NULL; x++)
-                  if (**x != '\0')
-                    g_ptr_array_add (list, g_strdup (*x));
-                g_strfreev (parts);
-              }
-            else
-              g2p_convert (word, list);
             if (trace != NULL)
               {
-                g_string_append_printf (trace, "word: %s%s:", word, phonemes != NULL ? "" : " (g2p)");
+                g_string_append_printf (trace, "word: %s%s:", word, found ? "" : " (g2p)");
                 for (guint i = 0; i < list->len; i++)
                   g_string_append_printf (trace, " %s", (gchar *) g_ptr_array_index (list, i));
                 g_string_append_c (trace, '\n');
@@ -1181,7 +1254,6 @@ g2p_multistream (VoskModel *m, const gchar *text, GArray *bert_index, GString *t
             for (guint i = 0; i < list->len; i++)
               ms_add (ph, g_ptr_array_index (list, i), NULL, in_quote, word_index);
             g_ptr_array_free (list, TRUE);
-            g_free (phonemes);
             FLUSH_PUNC ();
             word_index++;
           }

@@ -69,4 +69,9 @@ gchar *ru_stress_apply_e (RuStress *s, const gchar *text, RuStressMark mark);
  * RU_STRESS_NONE; no dictionary */
 gchar *ru_stress_marks (const gchar *text, RuStressMark mark);
 
+/* marks the "о" of the one-syllable words that have no mark, except the
+ * unstressed ones (по, до, под ...).  The stress stage leaves one-syllable
+ * words bare; Silero then reads "он" as "ан" */
+gchar *ru_stress_mono_o (const gchar *text, RuStressMark mark);
+
 #endif

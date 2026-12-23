@@ -49,6 +49,8 @@ main (int argc, char **argv)
         tts_norm_config_parse (&cfg, "TextNormalizationHelper", argv[i + 1]);
       else if (strcmp (argv[i], "--zt") == 0)
         tts_norm_config_parse (&cfg, "TextNormalizationLibrary", argv[i + 1]);
+      else if (strcmp (argv[i], "--latin") == 0)
+        tts_norm_config_parse (&cfg, "TextNormalizationLatin", argv[i + 1]);
       else if (strcmp (argv[i], "--prolog") == 0)
         tts_norm_config_parse (&cfg, "TextNormalizationProlog", argv[i + 1]);
       else if (strcmp (argv[i], "--command") == 0)
