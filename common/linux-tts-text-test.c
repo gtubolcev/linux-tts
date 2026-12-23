@@ -49,6 +49,10 @@ main (void)
       }
     linux_tts_text_string_free (got);
   }
+  /* the respelling, with the "+" marks kept; words with [г] stay readable */
+  check (t, "Сег+одня кон+ечно.", 0, "Сев+одня кон+ешно.");
+  check (t, "Мн+ого, стр+ого, ог+о.", 0, "Мн+ога, стр+ога, ого.");
+  check (t, "много и 2+2", 0, "(null)");
   linux_tts_text_free (t);
   linux_tts_text_free (NULL);
   g_unlink (conf);
