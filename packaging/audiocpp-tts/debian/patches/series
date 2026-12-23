@@ -6,3 +6,4 @@ silero-stress.patch
 kokoro-ru.patch
 silero-tts.patch
 piper-phonemes.patch
+piper-architectures.patch
