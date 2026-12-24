@@ -146,6 +146,11 @@ static const char32_t *const LETTERS[26] = {
 	U"эн", U"оу", U"пи", U"кью", U"ар", U"эс", U"ти", U"ю", U"ви", U"дабл ю", U"экс", U"уай", U"зэд",
 };
 
+static int is_cyr(uint32_t c)
+{
+	return (c >= 0x410 && c <= 0x44F) || c == 0x401 || c == 0x451;
+}
+
 static int url_word(struct join *j, const uint32_t *s, size_t n)
 {
 	uint32_t low[40];
@@ -212,6 +217,14 @@ static int normalize_url(const uint32_t *url, size_t n, rn_str *out)
 			i = k;
 			continue;
 		}
+		if ((rn_fixes & RN_FIX_URL_READ) && is_cyr(c)) {
+			size_t k = i;
+			while (k < n && is_cyr(url[k]))
+				k++;
+			r = join_put(&j, url + i, k - i);
+			i = k;
+			continue;
+		}
 		/* any other single character: an alphanumeric one stays itself (isalpha, or a
 		 * digit outside ASCII that MIXED_CHUNK_PATTERN skips), the rest via the table */
 		const uint32_t *w = &url[i];
@@ -244,6 +257,15 @@ static int normalize_url(const uint32_t *url, size_t n, rn_str *out)
 	return r;
 }
 
+/* the spoken address runs into the words after it: a comma there */
+static int pause_after(const rn_match *m, rn_str *out)
+{
+	size_t e = m->end[0];
+	if ((rn_fixes & RN_FIX_URL_READ) && e + 1 < m->n && m->s[e] == ' ' && is_cyr(m->s[e + 1]))
+		return rn_str_putc(out, ',');
+	return 0;
+}
+
 static int repl_url(const rn_match *m, rn_str *out, void *ctx)
 {
 	(void)ctx;
@@ -254,6 +276,8 @@ static int repl_url(const rn_match *m, rn_str *out, void *ctx)
 		return rn_str_put(out, raw, n);   /* return raw_url */
 	if (normalize_url(raw, k, out) < 0)
 		return -1;
+	if (k == n)
+		return pause_after(m, out);
 	return rn_str_put(out, raw + k, n - k);
 }
 
@@ -267,6 +291,8 @@ static int repl_bare(const rn_match *m, rn_str *out, void *ctx)
 		return rn_str_put(out, m->s + m->start[0], m->end[0] - m->start[0]);
 	if (normalize_url(raw, k, out) < 0)
 		return -1;
+	if (k == n)
+		return pause_after(m, out);
 	return rn_str_put(out, raw + k, n - k);
 }
 
@@ -301,11 +327,6 @@ static int repl_handle(const rn_match *m, rn_str *out, void *ctx)
 		i = k;
 	}
 	return 0;
-}
-
-static int is_cyr(uint32_t c)
-{
-	return (c >= 0x410 && c <= 0x44F) || c == 0x401 || c == 0x451;
 }
 
 static int repl_hashtag(const rn_match *m, rn_str *out, void *ctx)

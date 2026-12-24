@@ -71,6 +71,7 @@ Examples marked "core" are from the oracle output `tests/golden/core.jsonl.zst`.
 | R48 | a Russian surname in Latin letters is read the English way | "Ivanov" → "ивэнав" | fixed, `RN_FIX_LAT_SURNAME`: letter for letter ("иванов") when the Russian dictionary has the surname, or the English table lacks the word (-ov, -ev, -enko, -chuk, -sky) |
 | R49 | "-ing" is read "-ин" | "meeting" → "митин" | fixed, `RN_FIX_LAT_ING`: "-инг" |
 | R46 | an address is read as if its words were English text | "qwzkit.com" → unknown names guessed by transcription; now a known word is read, an unknown one spelled ("кью дабл ю зэд…") (the user's rule) | fixed, `RN_FIX_URL_READ` |
+| R46a | an address runs into the next words, and a Cyrillic word in a URL is spelled letter by letter | "wiki/Замок и" → "вики слэш З а м о к и" | fixed, `RN_FIX_URL_READ` |
 
 ## pymorphy3 (`cmorphy3/`)
 
