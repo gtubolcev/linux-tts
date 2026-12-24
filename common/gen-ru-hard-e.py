@@ -35,7 +35,9 @@ def classify(w):
     """-> (stem length, class name)"""
     if w.endswith(("овать", "евать")):
         return len(w) - 5, "VERB"
-    if w.endswith(("ый", "ой")):
+    # "-кий", "-гий" and after a hushing consonant: adjectives (энергетический);
+    # the other "-ий" are nouns (критерий)
+    if w.endswith(("ый", "ой", "кий", "гий", "хий", "жий", "чий", "ший", "щий")):
         return len(w) - 2, "ADJ"
     if w.endswith("ий"):
         return len(w) - 2, "IY"
