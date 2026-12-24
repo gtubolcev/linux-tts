@@ -79,7 +79,7 @@ same number. All of them are on in the normal mode; flags 0 give the original ou
 - "предстательной железы" → "желез+ы" (was "ж+елезы"); "щитовидные железы" → "ж+елезы" (rule in ru-homograph-rules.c).
 - "серотонинергическую" and 10 more -ергический adjectives are read with hard «нэ».
 - R46: addresses: known words are read, unknown ones spelled by English letter names; "https://" is not read (R33); Samsung → "самсунг" (was "сэмсэн").
-- Addresses, by ear (2026-12-24): a comma after an address the sentence goes on from ("example.com и" → "…точка ком, и"); "к+ом" in "точка ком" gets its own stress; a Cyrillic word of a URL is read as a word (was "З а м о к").
+- Addresses, by ear (2026-12-24): a comma after an address the sentence goes on from ("example.com и" → "…точка ком, и"); "к+ом" in "точка ком" gets its own stress; a Cyrillic word of a URL is read as a word (was "З а м о к"). "орг" in "точка орг" gets its own stress too (tiny-voca said "точка арг").
 - R47: English words the table lacks are read as espeak-ng says them ("wireguard" → "в+айэргард", "nginx" → "+энджин экс"); xiaomi, huawei, grafana, systemd, redis in the word table.
 - R48: Russian surnames in Latin letters are read in Russian ("Ivanov" → "иванов", was "ивэнав").
 - R49: "-ing" is "-инг" ("meeting" → "митинг", was "митин").

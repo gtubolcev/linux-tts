@@ -508,10 +508,11 @@ apply (RuStress *s, const gchar *text, RuStressMark mark, gboolean no_yo)
           for (; j < k; j++)
             nv += is_ru_vowel (t[j]);
         }
-      /* "точка ком" of an address: two words, or the engine says one with the
-       * stress on "точка" and reduces "ком" */
-      if (!marked && s != NULL && mark != RU_STRESS_NONE && j - i == 3 && t[i] == 0x043A
-          && t[i + 1] == 0x043E && t[i + 2] == 0x043C && i >= 6)
+      /* "точка ком", "точка орг" of an address: two words, or the engine says one
+       * with the stress on "точка" and reduces the о ("арг") */
+      if (!marked && s != NULL && mark != RU_STRESS_NONE && j - i == 3 && i >= 6
+          && ((t[i] == 0x043A && t[i + 1] == 0x043E && t[i + 2] == 0x043C)
+              || (t[i] == 0x043E && t[i + 1] == 0x0440 && t[i + 2] == 0x0433)))
         {
           gchar *prev = g_ucs4_to_utf8 (t + i - 6, 6, NULL, NULL, NULL);
           gboolean dot = strcmp (prev, "точка ") == 0;
@@ -519,7 +520,10 @@ apply (RuStress *s, const gchar *text, RuStressMark mark, gboolean no_yo)
           g_free (prev);
           if (dot)
             {
-              g_string_append (out, mark == RU_STRESS_PLUS ? "к+ом" : "ко\xcc\x81м");
+              if (t[i] == 0x043A)
+                g_string_append (out, mark == RU_STRESS_PLUS ? "к+ом" : "ко\xcc\x81м");
+              else
+                g_string_append (out, mark == RU_STRESS_PLUS ? "+орг" : "о\xcc\x81рг");
               i = j;
               sentence_start = FALSE;
               continue;
