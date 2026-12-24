@@ -81,6 +81,7 @@ same number. All of them are on in the normal mode; flags 0 give the original ou
 - R46: addresses: known words are read, unknown ones spelled by English letter names; "https://" is not read (R33); Samsung → "самсунг" (was "сэмсэн").
 - Addresses, by ear (2026-12-24): a comma after an address the sentence goes on from ("example.com и" → "…точка ком, и"); "к+ом" in "точка ком" gets its own stress; a Cyrillic word of a URL is read as a word (was "З а м о к"). "орг" in "точка орг" gets its own stress too (tiny-voca said "точка арг").
 - R47: English words the table lacks are read as espeak-ng says them ("wireguard" → "в+айэргард", "nginx" → "+энджин экс"); xiaomi, huawei, grafana, systemd, redis in the word table.
+- "gmail.com" was spelled letter by letter ("джи эм эй ай эл точка ком"); now "джиме́йл точка ком", and "хотме́йл" for hotmail
 - R48: Russian surnames in Latin letters are read in Russian ("Ivanov" → "иванов", was "ивэнав"). A capital is kept, so "Petrova" is stressed as the surname Петро́ва (was "петрова́").
 - A line that is only a date is read in the nominative: "21 декабря 1401" → "двадцать первое декабря …" (was "двадцать первого").
 - R49: "-ing" is "-инг" ("meeting" → "митинг", was "митин").

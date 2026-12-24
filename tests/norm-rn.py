@@ -62,6 +62,7 @@ KNOWN = [
     ("Он умер 21 декабря.", "Он умер двадцать первого декабря."),
     # R46: known words read, unknown ones spelled
     ("Сайт qwzkit.com тут", "Сайт кью дабл ю зэд кей ай ти точка ком тут"),
+    ("Пиши на gmail.com или hotmail.com", "Пиши на джим+ейл точка ком или хотм+ейл точка ком"),
     # R48: surnames in Latin letters; R49: -ing
     ("Ivanov, Petrov и Dostoevsky, а не whisky.", "Иванов, Петров и Достоевский, а не виски."),
     ("Это meeting.", "Это митинг."),
