@@ -611,17 +611,32 @@ numeral_before (const gchar *const *list, gchar **words, const gboolean *punct, 
 }
 
 /* a "!" word of the sense up to FAR words from i */
+/* a "!" word in the window [lo, hi) the trigger was looked for in: "на горе
+ * стоит замок, этот замок стоит 500 рублей" prices the second one only */
 static gboolean
-vetoed (const Sense *s, gchar **words, guint n, guint i)
+vetoed (const Sense *s, gchar **words, guint lo, guint hi, guint i)
 {
-  guint lo = i > FAR ? i - FAR : 0, hi = MIN (n, i + FAR + 1);
-
   for (gchar **t = s->trig; *t != NULL; t++)
     if (**t == '!')
       for (guint w = lo; w < hi; w++)
         if (w != i && trig_match (*t + 1, words[w]))
           return TRUE;
   return FALSE;
+}
+
+/* "пятьсот рублей": a numeral in words */
+static gboolean
+numeral_word (const gchar *w)
+{
+  static const gchar *const names[] = {
+    "один", "одну", "одна", "два", "две", "три", "четыре", "пять", "шесть", "семь", "восемь",
+    "девять", "десять", "одиннадцать", "двенадцать", "тринадцать", "четырнадцать", "пятнадцать",
+    "шестнадцать", "семнадцать", "восемнадцать", "девятнадцать", "двадцать", "тридцать", "сорок",
+    "пятьдесят", "шестьдесят", "семьдесят", "восемьдесят", "девяносто", "сто", "двести", "триста",
+    "четыреста", "пятьсот", "шестьсот", "семьсот", "восемьсот", "девятьсот", "полтора",
+    "несколько", NULL };
+
+  return g_strv_contains (names, w);
 }
 
 /* a sum of money, or "cheaper" / "dearer", in the clause around i */
@@ -639,7 +654,7 @@ price_near (gchar **words, const gboolean *punct, guint n, guint i)
         return x;
       if (prev != NULL
           && (g_str_has_prefix (x, "рубл") || g_str_has_prefix (x, "доллар") || strcmp (x, "евро") == 0)
-          && (class_match ("num", prev) || g_str_has_prefix (prev, "тысяч")
+          && (class_match ("num", prev) || numeral_word (prev) || g_str_has_prefix (prev, "тысяч")
               || g_str_has_prefix (prev, "миллион") || g_str_has_prefix (prev, "миллиард")))
         return x;
     }
@@ -769,7 +784,7 @@ ru_homo_rules_decide (RuHomoRules *r, gchar **words, const gboolean *punct, guin
                     {
                       for (guint w = lo; w < hi && !ok; w++)
                         ok = w != i && trig_match (*t + 1, words[w]);
-                      ok = ok && !vetoed (s, words, n, i);
+                      ok = ok && !vetoed (s, words, lo, hi, i);
                     }
                   else if (**t == '<')
                     ok = i > 0 && !punct[i] && trig_match (*t + 1, words[i - 1])
