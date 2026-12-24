@@ -59,7 +59,7 @@ KNOWN = [
     # R46: known words read, unknown ones spelled
     ("Сайт qwzkit.com тут", "Сайт кью дабл ю зэд кей ай ти точка ком тут"),
     # R48: surnames in Latin letters; R49: -ing
-    ("Ivanov, Petrov и Dostoevsky, а не whisky.", "иванов, петров и достоевский, а не виски."),
+    ("Ivanov, Petrov и Dostoevsky, а не whisky.", "Иванов, Петров и Достоевский, а не виски."),
     ("Это meeting.", "Это митинг."),
     ("2+она", "два +она"),    # a sum, not a mark (rn reads no "+")
 ]

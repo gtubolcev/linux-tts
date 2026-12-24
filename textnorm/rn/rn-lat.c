@@ -529,7 +529,7 @@ static int english_reading(const rn_str *w, rn_str *out)
 
 /* R48: a surname the Russian dictionary knows, or one the English table lacks, is read in
  * Russian; R49: "-ing" keeps its "г" */
-static int word_reading(const rn_str *w, rn_str *out)
+static int word_reading(const rn_str *w, int capital, rn_str *out)
 {
 	rn_str ru = {0};
 	int s = surname_letters(w->s, w->n, &ru);
@@ -539,6 +539,9 @@ static int word_reading(const rn_str *w, rn_str *out)
 		s = k < 0 ? -1 : k == 0;
 		rn_str_free(&t);
 	}
+	/* a surname keeps its capital: the stress stage reads "петрова" and "Петрова" apart */
+	if (s > 0 && capital && ru.s[0] >= 0x430 && ru.s[0] <= 0x44F)
+		ru.s[0] -= 0x20;
 	int r = s < 0 ? -1 : s > 0 ? rn_str_put(out, ru.s, ru.n) : 0;
 	rn_str_free(&ru);
 	if (s)
@@ -572,7 +575,7 @@ static int token_repl(const rn_match *m, rn_str *out, void *ctx)
 	if (own)
 		r = rn_puts(out, own);
 	else if (r >= 0)
-		r = word_reading(&w, out);
+		r = word_reading(&w, m->s[m->start[0]] >= 'A' && m->s[m->start[0]] <= 'Z', out);
 	rn_str_free(&w);
 	return r;
 }
