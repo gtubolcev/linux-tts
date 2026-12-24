@@ -341,10 +341,46 @@ static int names_the_day(const rn_match *m)
 	return e == m->n || !(rn_py_islower(s[e]) || rn_py_isdigit(s[e]));
 }
 
+/* R3 too (the user, 2026-12-24): a line that is nothing but a date (a heading, a table
+ * cell) names it: "21 декабря 1401" → "двадцать первое". Numbers, month names, brackets,
+ * punctuation and "г"/"года" may stand in such a line. */
+static int stands_alone(const rn_match *m)
+{
+	static const char32_t *const W[] = {
+		U"января", U"февраля", U"марта", U"апреля", U"мая", U"июня", U"июля", U"августа",
+		U"сентября", U"октября", U"ноября", U"декабря", U"г", U"года",
+	};
+	const uint32_t *s = m->s;
+	size_t a = m->start[0], e = m->end[0];
+	while (a && s[a - 1] != '\n')
+		a--;
+	while (e < m->n && s[e] != '\n')
+		e++;
+	for (size_t i = a; i < e;) {
+		if (!rn_py_isalpha(s[i])) {
+			i++;
+			continue;
+		}
+		size_t k = i;
+		while (k < e && rn_py_isalpha(s[k]))
+			k++;
+		rn_str t = {0};
+		lower(s + i, k - i, &t);
+		int known = 0;
+		for (size_t w = 0; w < sizeof W / sizeof *W && !known; w++)
+			known = eq(t.s, t.n, W[w]);
+		rn_str_free(&t);
+		if (!known)
+			return 0;
+		i = k;
+	}
+	return 1;
+}
+
 /* R10: a date without its own preposition takes the case of the one before it */
 static enum n2w_case outer_case(const rn_match *m, enum n2w_case dflt)
 {
-	if ((rn_fixes & RN_FIX_DATE_NOMN) && names_the_day(m))
+	if ((rn_fixes & RN_FIX_DATE_NOMN) && (names_the_day(m) || stands_alone(m)))
 		return N2W_NOMN;
 	if (!(rn_fixes & RN_FIX_DATE_PREP_CASE))
 		return dflt;
