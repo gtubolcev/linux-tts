@@ -611,11 +611,21 @@ numeral_before (const gchar *const *list, gchar **words, const gboolean *punct, 
 }
 
 /* a "!" word of the sense up to FAR words from i */
-/* a "!" word in the window [lo, hi) the trigger was looked for in: "на горе
- * стоит замок, этот замок стоит 500 рублей" prices the second one only */
+/* a "!" word near i, but not beyond another occurrence of the word: in "на
+ * горе стоит замок, этот замок стоит пятьсот рублей" the price is the second
+ * one's */
 static gboolean
-vetoed (const Sense *s, gchar **words, guint lo, guint hi, guint i)
+vetoed (const Sense *s, gchar **words, guint n, guint i)
 {
+  guint lo = i > FAR ? i - FAR : 0, hi = MIN (n, i + FAR + 1);
+
+  for (guint w = lo; w < i; w++)
+    if (strcmp (words[w], words[i]) == 0)
+      lo = w + 1;
+  for (guint w = i + 1; w < hi; w++)
+    if (strcmp (words[w], words[i]) == 0)
+      hi = w;
+
   for (gchar **t = s->trig; *t != NULL; t++)
     if (**t == '!')
       for (guint w = lo; w < hi; w++)
@@ -784,7 +794,7 @@ ru_homo_rules_decide (RuHomoRules *r, gchar **words, const gboolean *punct, guin
                     {
                       for (guint w = lo; w < hi && !ok; w++)
                         ok = w != i && trig_match (*t + 1, words[w]);
-                      ok = ok && !vetoed (s, words, lo, hi, i);
+                      ok = ok && !vetoed (s, words, n, i);
                     }
                   else if (**t == '<')
                     ok = i > 0 && !punct[i] && trig_match (*t + 1, words[i - 1])
