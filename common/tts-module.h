@@ -92,6 +92,8 @@ typedef struct
   gboolean mono_o;       /* one-syllable words with "о" get a mark too
                           * (ru_stress_mono_o), for a model that reduces
                           * an unmarked "он" to "ан" */
+  gboolean double_o;     /* a stressed "о" before "й" and a consonant is
+                          * written twice (ru_stress_double_o) */
 } TtsTextProfile;
 
 typedef struct

@@ -283,5 +283,24 @@ main (void)
       }
   }
 
+  /* "о́й" before a consonant (Supertonic) */
+  {
+    static const char *const two[][2] = {
+      { "Закро́йте, Постро́йте, Успоко́йтесь.", "Закро́ойте, Постро́ойте, Успоко́ойтесь." },
+      { "Како́й мо́е бо́йня стойте.", "Како́й мо́е бо́ойня стойте." },
+    };
+
+    for (guint k = 0; k < G_N_ELEMENTS (two); k++)
+      {
+        g_autofree gchar *r = ru_stress_double_o (two[k][0]);
+
+        if (strcmp (r, two[k][1]) != 0)
+          {
+            g_printerr ("double_o: %s -> %s, want %s\n", two[k][0], r, two[k][1]);
+            failed++;
+          }
+      }
+  }
+
   return failed > 0;
 }

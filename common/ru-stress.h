@@ -74,4 +74,8 @@ gchar *ru_stress_marks (const gchar *text, RuStressMark mark);
  * words bare; Silero then reads "он" as "ан" */
 gchar *ru_stress_mono_o (const gchar *text, RuStressMark mark);
 
+/* "о́й" before a consonant gets its "о" twice, for Supertonic, which says
+ * "откро́йте" as "аткрайте" */
+gchar *ru_stress_double_o (const gchar *text);
+
 #endif

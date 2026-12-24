@@ -1394,6 +1394,8 @@ audiocpp_text_profile (const TtsVoice *voice, TtsTextProfile *p)
       p->respell = m->stress == RU_STRESS_ACUTE && m->family != NULL
                    && (strcmp (m->family, "piper_tts") == 0 || strcmp (m->family, "kokoro_tts") == 0
                        || (strcmp (m->family, "supertonic") == 0 && !m->tera));
+      /* Supertonic says "откро́йте" as "аткрайте" (listening test 2026-12-24) */
+      p->double_o = p->respell && strcmp (m->family, "supertonic") == 0;
       /* Silero reads an unmarked "он" as "ан" (listening test 2026-12-23) */
       p->mono_o = m->family != NULL && strcmp (m->family, "silero_tts") == 0;
       /* the Russian Kokoro was trained on lower-case text (misaki) */

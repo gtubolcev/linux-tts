@@ -1803,6 +1803,12 @@ profile_text (const TtsTextProfile *prof, const gchar *text, const gchar *lang,
 
       g_free (s);
       s = r;
+      if (prof->double_o)
+        {
+          r = ru_stress_double_o (s);
+          g_free (s);
+          s = r;
+        }
     }
   else if (prof->hard_e && lang != NULL && g_str_has_prefix (lang, "ru"))
     {

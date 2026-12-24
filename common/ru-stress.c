@@ -718,3 +718,34 @@ ru_stress_mono_o (const gchar *text, RuStressMark mark)
     }
   return g_string_free (out, FALSE);
 }
+
+gchar *
+ru_stress_double_o (const gchar *text)
+{
+  GString *out = g_string_new (NULL);
+
+  for (const gchar *p = text; *p != '\0'; p = g_utf8_next_char (p))
+    {
+      gunichar c = g_utf8_get_char (p);
+      const gchar *q = g_utf8_next_char (p);
+
+      g_string_append_len (out, p, q - p);
+      /* о, its acute, й and a consonant */
+      if (g_unichar_tolower (c) == 0x043E && g_utf8_get_char (q) == 0x0301)
+        {
+          const gchar *j = g_utf8_next_char (q);
+          gunichar next = 0;
+
+          if (g_utf8_get_char (j) == 0x0439)
+            next = g_utf8_get_char (g_utf8_next_char (j));
+          if (next >= 0x0431 && next <= 0x0449
+              && g_utf8_strchr ("еиоуы", -1, next) == NULL)
+            {
+              g_string_append_unichar (out, 0x0301);
+              g_string_append_unichar (out, 0x043E);
+              p = q;
+            }
+        }
+    }
+  return g_string_free (out, FALSE);
+}
