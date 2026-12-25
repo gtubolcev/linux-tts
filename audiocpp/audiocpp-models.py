@@ -45,6 +45,18 @@ class Failure(Exception):
         self.code = code
 
 
+def convert_end(status, tail):
+    """why a converter failed: what it printed last, and how it ended if it
+    printed nothing or was killed (the kernel does that when memory runs out)"""
+    text = " / ".join(tail)
+    if status >= 0:
+        return text or "exit status %d" % status
+    how = "stopped by signal %d" % -status
+    if -status == signal.SIGKILL:
+        how += ", probably not enough free memory"
+    return "%s (%s)" % (how, text) if text else how
+
+
 def emit(**kw):
     sys.stdout.write(json.dumps(kw, ensure_ascii=False) + "\n")
     sys.stdout.flush()
@@ -259,7 +271,8 @@ def cmd_install(models, mid, force):
                                    stdout=lf, stderr=subprocess.STDOUT)
             if r.returncode != 0:
                 tail = log.read_text(errors="replace").strip().splitlines()[-3:]
-                raise Failure("convert", "conversion failed: " + " / ".join(tail))
+                raise Failure("convert", "conversion failed: "
+                              + convert_end(r.returncode, tail))
 
         for d in m["downloads"]:
             if d.get("keep"):
