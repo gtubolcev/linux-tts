@@ -4,7 +4,7 @@
 pkgname=libaudiocpp-tts
 _ver=0.9.8+git20261217.7c0253d
 pkgver=0.9.8.git20261217.7c0253d
-pkgrel=1
+pkgrel=2
 pkgdesc='audio.cpp speech synthesis library (ggml), private to the linux-tts modules'
 arch=(x86_64)
 url='https://github.com/0xShug0/audio.cpp'

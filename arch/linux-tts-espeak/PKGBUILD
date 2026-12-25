@@ -1,11 +1,12 @@
 # Maintainer: Grigory Tuboltsev <gtubolcev@gmail.com>
 # espeak-ng master (the Russian phonemes and U+0301 stress marks the stock 1.52 lacks), private:
 # everything under /usr/lib/linux-tts/espeak-ng, so it never touches the system espeak-ng.
-# The source tarball is the one of packaging/linux-tts-espeak/make-source.sh.
+# The source tarball is the one of packaging/linux-tts-espeak/make-source.sh, the patch the one of
+# packaging/linux-tts-espeak/debian/patches (put both next to this file).
 pkgname=linux-tts-espeak
 _ver=1.53.0~git20261215.fe4ad0a
 pkgver=1.53.0.git20261215.fe4ad0a
-pkgrel=1
+pkgrel=2
 pkgdesc='espeak-ng master for the linux-tts speech modules (private)'
 arch=(x86_64 aarch64)
 url='https://github.com/espeak-ng/espeak-ng'
@@ -13,13 +14,18 @@ license=(GPL-3.0-or-later)
 depends=(glibc)
 makedepends=(cmake)
 options=(!debug !strip)
-source=("linux-tts-espeak_$_ver.orig.tar.xz")
-sha256sums=(SKIP)
+source=("linux-tts-espeak_$_ver.orig.tar.xz" "piper-ipa.patch")
+sha256sums=(SKIP SKIP)
 
 _P=/usr/lib/linux-tts/espeak-ng
 
+prepare() {
+  cd "$srcdir/linux-tts-espeak-$_ver"
+  patch -p1 < "$srcdir/piper-ipa.patch"
+}
+
 build() {
-  cd "$srcdir/$(ls "$srcdir" | head -1)"
+  cd "$srcdir/linux-tts-espeak-$_ver"
   cmake -B build -DCMAKE_BUILD_TYPE=Release \
     -DCMAKE_INSTALL_PREFIX=$_P -DCMAKE_INSTALL_LIBDIR=lib \
     -DBUILD_SHARED_LIBS=ON -DENABLE_TESTS=OFF \
@@ -30,6 +36,6 @@ build() {
 }
 
 package() {
-  cd "$srcdir/$(ls "$srcdir" | head -1)"
+  cd "$srcdir/linux-tts-espeak-$_ver"
   DESTDIR="$pkgdir" cmake --install build
 }
