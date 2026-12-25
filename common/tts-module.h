@@ -94,9 +94,8 @@ typedef struct
                           * an unmarked "он" to "ан" */
   gboolean unmark_oj;    /* a stressed "о" before "й" and a consonant
                           * loses its mark (ru_stress_unmark_oj) */
-  gboolean mono_final;   /* a one-syllable word at the end of a phrase gets a
-                          * mark (ru_stress_mono_final), for a model that
-                          * all but drops its vowel */
+  gboolean mono;         /* one-syllable words get a mark (ru_stress_mono),
+                          * for a model that all but drops their vowel */
 } TtsTextProfile;
 
 typedef struct

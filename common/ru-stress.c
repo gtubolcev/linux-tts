@@ -753,13 +753,17 @@ phrase_ends (const gchar *p, gboolean *comma)
 }
 
 gchar *
-ru_stress_mono_final (const gchar *text, RuStressMark mark)
+ru_stress_mono (const gchar *text, RuStressMark mark)
 {
+  /* unstressed before the next word: prepositions, "не", "ни" and the like */
+  static const char *const clitics[] = { "без", "ведь", "во", "да", "для", "до", "за", "из", "ко",
+                                         "на", "над", "не", "ни", "о", "об", "от", "по", "под",
+                                         "при", "про", "со", "у", "уж", NULL };
   /* unstressed at the end of a phrase too */
   static const char *const particles[] = { "б", "бы", "де", "ж", "же", "ка", "ли", "ль",
                                            "мол", "то", NULL };
-  /* unstressed before a comma ("и, как всегда"), stressed as a letter's
-   * name at the end of a sentence */
+  /* unstressed before the next word and before a comma ("и, как всегда"),
+   * stressed as a letter's name at the end of a sentence */
   static const char *const conjunctions[] = { "а", "и", "но", NULL };
   GString *out = g_string_new (NULL);
   gunichar before = 0;          /* the character before the word */
@@ -802,14 +806,15 @@ ru_stress_mono_final (const gchar *text, RuStressMark mark)
           continue;
         }
       /* not an ending written after a hyphen or a number: "2-я" */
-      gboolean mark_it = vowels == 1 && !marked && before != '-'
-                         && !g_unichar_isdigit (before) && phrase_ends (q, &comma);
+      gboolean mark_it = vowels == 1 && !marked && before != '-' && !g_unichar_isdigit (before);
       if (mark_it)
         {
           g_autofree gchar *low = g_utf8_strdown (p, q - p);
+          gboolean end = phrase_ends (q, &comma);
 
           mark_it = !g_strv_contains (particles, low)
-                    && !(comma && g_strv_contains (conjunctions, low));
+                    && !((comma || !end) && g_strv_contains (conjunctions, low))
+                    && (end || !g_strv_contains (clitics, low));
         }
       for (const gchar *k = p; k < q; k = g_utf8_next_char (k))
         {

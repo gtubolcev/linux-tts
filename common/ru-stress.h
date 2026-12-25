@@ -75,11 +75,10 @@ gchar *ru_stress_marks (const gchar *text, RuStressMark mark);
  * stress_single_vowel): bare, "он" sounds as "ан", "врач" as "врч" */
 gchar *ru_stress_mono_o (const gchar *text, RuStressMark mark);
 
-/* marks the vowel of a one-syllable word at the end of a phrase (before
- * punctuation or the end of the text), for tiny-voca-ru: unmarked, the vowel
- * gets so short that "в парк" sounds as "в прк".  Unstressed particles
- * ("же", "ли", "бы" ...) stay bare */
-gchar *ru_stress_mono_final (const gchar *text, RuStressMark mark);
+/* A mark in every one-syllable word that has none, for a model that all but
+ * drops an unmarked vowel: "парк" as "прк".  Prepositions, particles and
+ * conjunctions stay without one */
+gchar *ru_stress_mono (const gchar *text, RuStressMark mark);
 
 /* "о́й" before a consonant loses its mark, for Supertonic: it says the marked
  * "откро́йте" as "аткрайте" (and with "о" written twice "закраойте"), the

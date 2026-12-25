@@ -1736,9 +1736,9 @@ audiocpp_text_profile (const TtsVoice *voice, TtsTextProfile *p)
       p->unmark_oj = p->respell && strcmp (m->family, "supertonic") == 0;
       /* Silero reads an unmarked "он" as "ан" (listening test 2026-12-23) */
       p->mono_o = m->family != NULL && strcmp (m->family, "silero_tts") == 0;
-      /* tiny-voca says "в парк." as "в прк": unmarked, the vowel is a third
-       * shorter (measured 2026-12-25; "прк" heard by ear) */
-      p->mono_final = m->family != NULL && strcmp (m->family, "tiny_voca_ru") == 0;
+      /* tiny-voca says "в парк" as "в прк": unmarked, the vowel is shorter by a
+       * third to a half (measured 2026-12-25; "прк" heard by ear) */
+      p->mono = m->family != NULL && strcmp (m->family, "tiny_voca_ru") == 0;
       /* the Russian Kokoro was trained on lower-case text (misaki) */
       p->lowercase = m->family != NULL && strcmp (m->family, "kokoro_tts") == 0 && !m->kokoro;
     }

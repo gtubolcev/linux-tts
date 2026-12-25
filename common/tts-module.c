@@ -1828,10 +1828,10 @@ profile_text (const TtsTextProfile *prof, const gchar *text, const gchar *lang,
       g_free (s);
       s = r;
     }
-  if (prof->mono_final && prof->stress && stress_cfg.enabled && lang != NULL
+  if (prof->mono && prof->stress && stress_cfg.enabled && lang != NULL
       && g_str_has_prefix (lang, "ru"))
     {
-      gchar *r = ru_stress_mono_final (s, prof->mark);
+      gchar *r = ru_stress_mono (s, prof->mark);
 
       g_free (s);
       s = r;
