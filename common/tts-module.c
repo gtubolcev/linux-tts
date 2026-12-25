@@ -1868,7 +1868,7 @@ speak_text (Msg *m)
   const gchar *lang = E->text_language != NULL ? E->text_language (&m->s, m->voice)
                                               : m->voice->language;
   gboolean first = TRUE;
-  TtsTextProfile prof = { TRUE, FALSE, RU_STRESS_NONE, FALSE, FALSE, FALSE, FALSE };
+  TtsTextProfile prof = { .normalize = TRUE };   /* the rest: off */
 
   /* the helper starts while the model loads */
   tts_norm_start (get_norm ());
