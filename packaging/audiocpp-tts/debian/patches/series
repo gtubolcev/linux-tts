@@ -7,3 +7,4 @@ kokoro-ru.patch
 silero-tts.patch
 piper-phonemes.patch
 piper-architectures.patch
+piper-espeak-ipa.patch

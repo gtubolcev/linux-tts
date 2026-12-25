@@ -1,3 +1,10 @@
+linux-tts-espeak (1.53.0~git20261215.fe4ad0a-2) noble; urgency=medium
+
+  * piper-ipa.patch: a phoneme mode bit for the IPA output piper voices were
+    trained on (German "drei" with r, not with a flap).
+
+ -- Grigory Tuboltsev <gtubolcev@gmail.com>  Fri, 25 Dec 2026 16:00:00 +0100
+
 linux-tts-espeak (1.53.0~git20261215.fe4ad0a-1) noble; urgency=medium
 
   * espeak-ng master fe4ad0a (1.53.0-dev) for the speech modules, private

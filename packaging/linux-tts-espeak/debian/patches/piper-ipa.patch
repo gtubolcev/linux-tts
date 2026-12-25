@@ -1,0 +1,71 @@
+Description: espeakPHONEMES_PIPER_IPA: the IPA output piper voices were trained on
+ Commit a631c224 (July 2026) made espeak_TextToPhonemes() apply the conditions
+ on the previous phoneme again, as the synthesis does. Piper voices made with
+ piper1-gpl (piper_version 1.3 and later) were trained while it did not: a
+ German r after a stop was "r", today it prints as a flap, which those voices
+ never saw ("Brötchen" is heard as "Bötchen"). The new mode bit restores that
+ output for a caller that asks for it.
+Forwarded: not-needed
+
+diff --git a/src/include/espeak-ng/speak_lib.h b/src/include/espeak-ng/speak_lib.h
+index 4391550a..357ffe76 100644
+--- a/src/include/espeak-ng/speak_lib.h
++++ b/src/include/espeak-ng/speak_lib.h
+@@ -496,6 +496,11 @@ ESPEAK_API espeak_ERROR espeak_SetPunctuationList(const wchar_t *punctlist);
+ #define espeakPHONEMES_TRACE   0x08
+ #define espeakPHONEMES_MBROLA  0x10
+ #define espeakPHONEMES_TIE     0x80
++/* linux-tts, for espeak_TextToPhonemes(): print IPA as espeak-ng did from
++   December 2024 to July 2026, with every condition on the previous phoneme
++   false (no flap after a stop, [j] glides written). Piper voices made with
++   piper1-gpl were trained on that output. An unpatched library ignores it. */
++#define espeakPHONEMES_PIPER_IPA 0x20
+ 
+ #ifdef __cplusplus
+ extern "C"
+diff --git a/src/libespeak-ng/dictionary.c b/src/libespeak-ng/dictionary.c
+index 9eaac672..8b137a40 100644
+--- a/src/libespeak-ng/dictionary.c
++++ b/src/libespeak-ng/dictionary.c
+@@ -510,6 +510,7 @@ static const unsigned short ipa1[96] = {
+ #define N_PHON_OUT  500  // realloc increment
+ static char *phon_out_buf = NULL;   // passes the result of GetTranslatedPhonemeString()
+ static unsigned int phon_out_size = 0;
++static int piper_ipa = 0;           // espeakPHONEMES_PIPER_IPA, while printing
+ 
+ char *WritePhMnemonic(char *phon_out, PHONEME_TAB *ph, PHONEME_LIST *plist, int use_ipa, int *flags)
+ {
+@@ -541,7 +542,7 @@ char *WritePhMnemonic(char *phon_out, PHONEME_TAB *ph, PHONEME_LIST *plist, int
+ 		if (plist == NULL)
+ 			InterpretPhoneme2(ph->code, &phdata);
+ 		else if (ph == plist->ph)
+-			InterpretPhoneme(NULL, 0, plist, phoneme_list, &phdata, NULL);
++			InterpretPhoneme(NULL, 0, plist, piper_ipa ? plist : phoneme_list, &phdata, NULL);
+ 		else
+ 			InterpretPhoneme2WithData(ph->code, ph, &phdata);
+ 
+@@ -679,6 +680,8 @@ const char *GetTranslatedPhonemeString(int phoneme_mode)
+ 		use_tie = 0;
+ 	}
+ 
++	piper_ipa = phoneme_mode & espeakPHONEMES_PIPER_IPA;
++
+ 	for (ix = 1; ix < (n_phoneme_list-2); ix++) {
+ 		buf = phon_buf;
+ 
+@@ -747,6 +750,7 @@ const char *GetTranslatedPhonemeString(int phoneme_mode)
+ 			char *new_phon_out_buf = (char *)realloc(phon_out_buf, phon_out_size);
+ 			if (new_phon_out_buf == NULL) {
+ 				phon_out_size = 0;
++				piper_ipa = 0;
+ 				return "";
+ 			} else
+ 				phon_out_buf = new_phon_out_buf;
+@@ -756,6 +760,7 @@ const char *GetTranslatedPhonemeString(int phoneme_mode)
+ 		strcpy(&phon_out_buf[phon_out_ix], phon_buf);
+ 		phon_out_ix += len;
+ 	}
++	piper_ipa = 0;
+ 
+ 	if (!phon_out_buf)
+ 		return "";

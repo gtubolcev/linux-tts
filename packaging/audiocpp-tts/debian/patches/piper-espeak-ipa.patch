@@ -1,0 +1,157 @@
+piper_tts: phonemes as piper1-gpl printed them
+
+The voices of piper1-gpl (piper_version 1.3 and later) were trained with an
+espeak-ng whose espeak_TextToPhonemes did not apply the conditions on the
+previous phoneme; espeak-ng a631c224 applies them again, and a German r after
+a stop became a flap those voices do not know ("Brötchen" sounded "Bötchen").
+For these voices ask espeak-ng of linux-tts for the old output (phoneme mode
+bit 0x20, linux-tts-espeak 1.53.0~git20261215.fe4ad0a-2). Older voices stay.
+
+diff --git a/include/engine/community_models/piper_tts/assets.h b/include/engine/community_models/piper_tts/assets.h
+index cf8a683..57caefd 100644
+--- a/include/engine/community_models/piper_tts/assets.h
++++ b/include/engine/community_models/piper_tts/assets.h
+@@ -35,6 +35,8 @@ struct PiperTtsConfig {
+     int64_t speaker_channels = 0;
+     std::unordered_map<std::string, int64_t> speaker_id_map;
+     std::string espeak_voice;
++    // made by piper1-gpl (piper_version 1.3 and later)
++    bool piper1 = false;
+     // the voice's own values, from the "inference" block of its config
+     float noise_scale = 0.667F;
+     float noise_w = 0.8F;
+diff --git a/include/engine/community_models/piper_tts/frontend.h b/include/engine/community_models/piper_tts/frontend.h
+index 88408d0..2a28f1c 100644
+--- a/include/engine/community_models/piper_tts/frontend.h
++++ b/include/engine/community_models/piper_tts/frontend.h
+@@ -20,6 +20,7 @@ public:
+         std::filesystem::path espeak_library_path,
+         std::filesystem::path espeak_data_path,
+         std::string espeak_voice,
++        bool piper1,
+         std::unordered_map<std::string, int32_t> phoneme_id_map,
+         const std::vector<std::vector<std::string>> & vowel_clusters,
+         int64_t max_tokens);
+@@ -34,6 +35,7 @@ private:
+     std::unordered_set<std::string> clusters_;
+     size_t longest_cluster_ = 0;
+     int64_t max_tokens_;
++    int espeak_mode_ = 0;
+ };
+ 
+ }  // namespace engine::models::piper_tts
+diff --git a/include/engine/framework/text/espeak_phonemizer.h b/include/engine/framework/text/espeak_phonemizer.h
+index 25624bf..95e44ff 100644
+--- a/include/engine/framework/text/espeak_phonemizer.h
++++ b/include/engine/framework/text/espeak_phonemizer.h
+@@ -22,6 +22,7 @@ struct EspeakOptions {
+     std::string_view phone_separator{};
+     std::string_view word_separator = " ";
+     bool keep_stress = true;
++    int extra_mode = 0;  // Further espeakPHONEMES_* bits of the library.
+ };
+ 
+ // Convert IPA syllabic consonants to the Misaki alphabet after model-specific substitutions.
+diff --git a/src/community_models/piper_tts/assets.cpp b/src/community_models/piper_tts/assets.cpp
+index 6eca8a1..0bc842c 100644
+--- a/src/community_models/piper_tts/assets.cpp
++++ b/src/community_models/piper_tts/assets.cpp
+@@ -5,6 +5,7 @@
+ #include "engine/framework/model_spec/package.h"
+ 
+ #include <algorithm>
++#include <cstdio>
+ #include <stdexcept>
+ #include <utility>
+ 
+@@ -22,6 +23,12 @@ PiperTtsConfig parse_config(const assets::ResourceBundle & resources) {
+     out.vocab_size = json::require_i64(root, "num_symbols");
+     out.sample_rate = json::require_i64(root.require("audio"), "sample_rate");
+     out.espeak_voice = json::require_string(root.require("espeak"), "voice");
++    int major = 0;
++    int minor = 0;
++    const auto version = json::optional_string(root, "piper_version", "");
++    if (std::sscanf(version.c_str(), "%d.%d", &major, &minor) == 2) {
++        out.piper1 = major > 1 || (major == 1 && minor >= 3);
++    }
+     if (const auto * inference = root.find("inference"); inference != nullptr && inference->is_object()) {
+         out.noise_scale = std::clamp(json::optional_f32(*inference, "noise_scale", out.noise_scale), 0.0F, 1.0F);
+         out.noise_w = std::clamp(json::optional_f32(*inference, "noise_w", out.noise_w), 0.0F, 2.0F);
+diff --git a/src/community_models/piper_tts/frontend.cpp b/src/community_models/piper_tts/frontend.cpp
+index ab5fbdc..fe193d0 100644
+--- a/src/community_models/piper_tts/frontend.cpp
++++ b/src/community_models/piper_tts/frontend.cpp
+@@ -8,6 +8,17 @@
+ #include <utility>
+ 
+ namespace engine::models::piper_tts {
++namespace {
++
++// espeakPHONEMES_PIPER_IPA of the espeak-ng of linux-tts (another library
++// ignores the bit). The piper1-gpl voices were trained on IPA printed without
++// the conditions on the previous phoneme, which espeak-ng applies again since
++// a631c224: without the bit a German r after a stop is a flap the voice never
++// saw. Older voices (piper-phonemize) had the conditions applied. A future
++// piper1-gpl with a newer espeak-ng would need an upper version limit here.
++constexpr int kEspeakPiperIpa = 0x20;
++
++}  // namespace
+ 
+ struct PiperTtsFrontend::Impl {
+     audio::EspeakPhonemizer phonemizer;
+@@ -26,6 +37,7 @@ PiperTtsFrontend::PiperTtsFrontend(
+     std::filesystem::path espeak_library_path,
+     std::filesystem::path espeak_data_path,
+     std::string espeak_voice,
++    bool piper1,
+     std::unordered_map<std::string, int32_t> phoneme_id_map,
+     const std::vector<std::vector<std::string>> & vowel_clusters,
+     int64_t max_tokens)
+@@ -34,7 +46,8 @@ PiperTtsFrontend::PiperTtsFrontend(
+           std::move(espeak_data_path),
+           std::move(espeak_voice))),
+       id_map_(std::move(phoneme_id_map)),
+-      max_tokens_(std::max<int64_t>(max_tokens, 3)) {
++      max_tokens_(std::max<int64_t>(max_tokens, 3)),
++      espeak_mode_(piper1 ? kEspeakPiperIpa : 0) {
+     for (const auto & cluster : vowel_clusters) {
+         std::string joined;
+         for (const auto & symbol : cluster) {
+@@ -48,7 +61,9 @@ PiperTtsFrontend::PiperTtsFrontend(
+ PiperTtsFrontend::~PiperTtsFrontend() = default;
+ 
+ PiperTtsEncoded PiperTtsFrontend::encode(const std::string & text) const {
+-    const auto restored = impl_->phonemizer.phonemize(text, {"!'(),-.:;?\""});
++    audio::EspeakOptions options{"!'(),-.:;?\""};
++    options.extra_mode = espeak_mode_;
++    const auto restored = impl_->phonemizer.phonemize(text, options);
+ 
+     PiperTtsEncoded output;
+     output.token_ids = {1, 0};
+diff --git a/src/community_models/piper_tts/session.cpp b/src/community_models/piper_tts/session.cpp
+index 5d45dee..55c7c41 100644
+--- a/src/community_models/piper_tts/session.cpp
++++ b/src/community_models/piper_tts/session.cpp
+@@ -114,6 +114,7 @@ PiperTtsSession::PiperTtsSession(
+         session_path(options, "piper_tts.espeak_library_path"),
+         session_path(options, "piper_tts.espeak_data_path"),
+         assets_->config.espeak_voice,
++        assets_->config.piper1,
+         assets_->config.phoneme_id_map,
+         assets_->config.vowel_clusters,
+         1000);
+diff --git a/src/framework/text/espeak_phonemizer.cpp b/src/framework/text/espeak_phonemizer.cpp
+index 727455d..186e37f 100644
+--- a/src/framework/text/espeak_phonemizer.cpp
++++ b/src/framework/text/espeak_phonemizer.cpp
+@@ -224,8 +224,8 @@ std::string EspeakPhonemizer::phonemize(const std::string & text, const EspeakOp
+     };
+     if (options.ipa == EspeakIpa::Tied && options.tie > 0xffff)
+         throw std::invalid_argument("eSpeak tie must fit in 16 bits");
+-    const int mode = options.ipa == EspeakIpa::Tied
+-        ? 2 | (1 << 7) | (static_cast<int>(options.tie) << 8) : 2 | ('_' << 8);
++    const int mode = options.extra_mode | (options.ipa == EspeakIpa::Tied
++        ? 2 | (1 << 7) | (static_cast<int>(options.tie) << 8) : 2 | ('_' << 8));
+     std::string out;
+     out.reserve(text.size());
+     bool attach_initial = false;

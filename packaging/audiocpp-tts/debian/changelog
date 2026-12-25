@@ -1,3 +1,10 @@
+audiocpp-tts (0.9.8+git20261217.7c0253d+ds-5) noble; urgency=medium
+
+  * piper-espeak-ipa.patch: the piper1-gpl voices get the phonemes they were
+    trained on (German r after a stop).
+
+ -- Grigory Tuboltsev <gtubolcev@gmail.com>  Fri, 25 Dec 2026 16:30:00 +0100
+
 audiocpp-tts (0.9.8+git20261217.7c0253d+ds-4) noble; urgency=medium
 
   * piper-architectures.patch: Piper x_low, low, high and multi-speaker
