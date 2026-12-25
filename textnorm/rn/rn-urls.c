@@ -173,7 +173,9 @@ static int url_word(struct join *j, const uint32_t *s, size_t n)
 			return join_put(j, s, k) < 0 ? -1 : join_put(j, s + k, n - k);
 	for (size_t i = 0; i < n; i++) {
 		const uint32_t *l = (const uint32_t *)LETTERS[low[i] - 'a'];
-		if (join_put(j, l, rn_u32len(l)) < 0)
+		/* a short pause between the letters: too fast to note down
+		 * otherwise (the user's rule, 2026-12-25) */
+		if ((i && rn_str_putc(j->out, ',') < 0) || join_put(j, l, rn_u32len(l)) < 0)
 			return -1;
 	}
 	return 0;
@@ -234,7 +236,12 @@ static int normalize_url(const uint32_t *url, size_t n, rn_str *out)
 				w = (const uint32_t *)SEPARATOR_WORDS[s].w;
 				wn = rn_u32len(w);
 			}
-		r = join_put(&j, w, wn);
+		/* and one before "точка", "собака", "слэш" after a word */
+		if ((rn_fixes & RN_FIX_URL_READ) && (c == '.' || c == '@' || c == '/') && i > 0 &&
+		    (rn_is_ascii_alpha(url[i - 1]) || rn_is_ascii_digit(url[i - 1]) || is_cyr(url[i - 1])))
+			r = rn_str_putc(&t, ',');
+		if (r == 0)
+			r = join_put(&j, w, wn);
 		i++;
 	}
 	if (r == 0) {

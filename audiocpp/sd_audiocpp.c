@@ -1119,6 +1119,79 @@ send (Model *m, const float *s, gsize n, int rate, gboolean really)
   return m->speed ? tts_audio_float (s, n, rate) : tts_audio_float_at (s, n, rate, 1.0);
 }
 
+/* Piper's pauses at the commas between spelled letters are too long
+ * (listening test 2026-12-25): in a text with an address spelled out, every
+ * silence inside the audio is cut to PAUSE_CAP_MS */
+#define PAUSE_CAP_MS 120
+
+static gboolean
+has_spelled_letters (const gchar *text)
+{
+  static GRegex *re;
+
+  if (g_once_init_enter_pointer (&re))
+    {
+      /* two letter names with a comma between them; the stress marks may
+       * stand anywhere in them */
+      const gchar *name = "(?:эй|би|си|ди|и|эф|джи|эйч|ай|джей|кей|эл|эм|эн|оу|пи|кью|ар|эс|ти|ю|ви|дабл ю|экс|уай|зэд)";
+      g_autofree gchar *pattern = g_strdup_printf ("(?<![а-яё])%s, %s(?![а-яё])", name, name);
+
+      g_once_init_leave_pointer (&re, g_regex_new (pattern, G_REGEX_CASELESS, 0, NULL));
+    }
+  g_auto (GStrv) parts = g_strsplit (text, "+", -1);
+  g_autofree gchar *unplussed = g_strjoinv ("", parts);
+  g_auto (GStrv) parts2 = g_strsplit (unplussed, "\xcc\x81", -1);
+  g_autofree gchar *plain = g_strjoinv ("", parts2);
+
+  return re != NULL && g_regex_match (re, plain, 0, NULL);
+}
+
+/* @s without the middle of every silence longer than PAUSE_CAP_MS */
+static GArray *
+cap_pauses (const float *s, gsize n, int rate)
+{
+  GArray *out = g_array_sized_new (FALSE, FALSE, sizeof (float), n);
+  gsize hop = rate / 100, cap = (gsize) rate * PAUSE_CAP_MS / 1000, i = 0;
+  float peak = 0, quiet;
+
+  for (gsize k = 0; k < n; k++)
+    peak = MAX (peak, ABS (s[k]));
+  quiet = peak / 40;
+  while (i < n)
+    {
+      gsize e = i;
+
+      /* [i, e): the run of quiet 10 ms frames */
+      while (e < n)
+        {
+          gsize k = e;
+
+          while (k < MIN (e + hop, n) && ABS (s[k]) <= quiet)
+            k++;
+          if (k < MIN (e + hop, n))
+            break;
+          e = k;
+        }
+      if (e == i)
+        {
+          g_array_append_vals (out, s + i, MIN (hop, n - i));
+          i += MIN (hop, n - i);
+        }
+      else if (e - i > cap && i > 0 && e < n)
+        {
+          g_array_append_vals (out, s + i, cap / 2);
+          g_array_append_vals (out, s + e - cap / 2, cap / 2);
+          i = e;
+        }
+      else
+        {
+          g_array_append_vals (out, s + i, e - i);
+          i = e;
+        }
+    }
+  return out;
+}
+
 static gboolean
 synthesize (Model *m, TtsVoice *tv, const gchar *text, double speed, double tempo,
             gboolean really, GError **error)
@@ -1155,7 +1228,15 @@ synthesize (Model *m, TtsVoice *tv, const gchar *text, double speed, double temp
         {
           first = g_get_monotonic_time ();
           total = n;
-          send (m, s, n, rate, really);
+          if (strcmp (m->family, "piper_tts") == 0 && has_spelled_letters (text))
+            {
+              g_autoptr (GArray) capped = cap_pauses (s, n, rate);
+
+              total = capped->len;
+              send (m, (const float *) capped->data, capped->len, rate, really);
+            }
+          else
+            send (m, s, n, rate, really);
         }
       if (res != NULL)
         audiocpp_result_free (res);
