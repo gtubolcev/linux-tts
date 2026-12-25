@@ -1303,6 +1303,8 @@ tts_ssml_parse (const char *data, gsize bytes)
                 }
               if (name != NULL)
                 segment_add (out, text, name);
+              else
+                g_string_append_c (text, ' ');
             }
           else
             g_string_append_c (text, ' ');
@@ -1371,6 +1373,8 @@ wrapped_line (const gchar *text, const gchar *nl)
   return FALSE;
 }
 
+#define SENTENCE_MAX 4000       /* bytes */
+
 GPtrArray *
 tts_split_sentences (const gchar *text, int first)
 {
@@ -1395,6 +1399,11 @@ tts_split_sentences (const gchar *text, int first)
           c = ' ';
         }
       g_string_append_unichar (cur, c);
+      /* a table, a log or base64 without sentence marks: not whole through
+       * the normalizer and the stress stages, which are not linear */
+      if (cur->len > 2 * SENTENCE_MAX
+          || (cur->len > SENTENCE_MAX && (next == ' ' || next == '\n')))
+        end_here = TRUE;
       if (!end_here && (next == ' ' || next == '\n' || next == '\0'))
         {
           if (c == '.' || c == '!' || c == '?' || c == 0x2026 || c == ';')

@@ -120,6 +120,20 @@ scan_next (const gchar *dir)
   return (guint) max + 1;
 }
 
+/* two modules may write to one directory: each takes its number with one of
+ * the two files and then looks for the other, so one of them steps back */
+static gboolean
+has_file (const gchar *dir, guint number, const gchar *type)
+{
+  gchar *name = g_strdup_printf ("output%u.%s", number, type);
+  gchar *path = g_build_filename (dir, name, NULL);
+  gboolean there = g_file_test (path, G_FILE_TEST_EXISTS);
+
+  g_free (path);
+  g_free (name);
+  return there;
+}
+
 static void
 put_le32 (guint8 *p, guint32 v)
 {
@@ -234,6 +248,14 @@ open_wav (TtsCopy *t, gint rate, gint channels)
           g_free (path);
           return FALSE;
         }
+      /* the text of this number is another's (or its audio was removed) */
+      if (has_file (t->dir, t->next, "txt"))
+        {
+          close (fd);
+          g_unlink (path);
+          g_free (path);
+          continue;
+        }
       t->wav = fdopen (fd, "wb");
       if (t->wav == NULL)
         {
@@ -323,14 +345,21 @@ tts_copy_end (TtsCopy *t)
           int fd = g_open (path, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0600);
 
           g_free (name);
-          g_free (path);
           if (fd < 0)
             {
+              g_free (path);
               if (errno == EEXIST)
                 continue;
               break;
             }
           close (fd);
+          if (has_file (t->dir, t->next, "wav"))
+            {
+              g_unlink (path);
+              g_free (path);
+              continue;
+            }
+          g_free (path);
           t->number = t->next++;
           write_text (t);
           break;

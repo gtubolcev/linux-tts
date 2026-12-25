@@ -393,7 +393,8 @@ silero_stress_resolve (const gchar *orig, const gchar *marked, RuStressMark mark
       return NULL;
     }
   rq = s->api.audiocpp_request_create ();
-  if (s->api.audiocpp_request_set_text (rq, orig, "ru") != AUDIOCPP_OK
+  if (rq == NULL
+      || s->api.audiocpp_request_set_text (rq, orig, "ru") != AUDIOCPP_OK
       || s->api.audiocpp_request_set_option (rq, "stress_single_vowel", "false") != AUDIOCPP_OK
       || s->api.audiocpp_session_run (s->session, rq, &res) != AUDIOCPP_OK)
     {

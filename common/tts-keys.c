@@ -265,13 +265,20 @@ tts_key_text (const gchar *data, SPDMessageType type, const gchar *language)
   GString *out = g_string_new (NULL);
   gchar *t = g_strdup (data);
 
+  /* append_key reads it character by character */
+  if (!g_utf8_validate (t, -1, NULL))
+    {
+      gchar *valid = g_utf8_make_valid (t, -1);
+      g_free (t);
+      t = valid;
+    }
   /* the server ends the data with a line break */
   g_strchomp (t);
   if (type == SPD_MSGTYPE_CHAR)
     {
       if (strcmp (t, "space") == 0 || *t == '\0')
         append_char (out, ' ', l);
-      else if (g_utf8_validate (t, -1, NULL) && g_utf8_strlen (t, -1) == 1)
+      else if (g_utf8_strlen (t, -1) == 1)
         append_char (out, g_utf8_get_char (t), l);
       else
         g_string_append (out, t);

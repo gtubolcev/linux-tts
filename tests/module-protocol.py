@@ -218,6 +218,15 @@ def t_long_piece(m):
     check(any(x.endswith("w700,") for x in said), [x[-8:] for x in said])
 
 
+def t_long_word(m):
+    """no space and no sentence mark at all: cut anyway, nothing lost"""
+    m.speak("<speak>%s</speak>" % ("x" * 20000))
+    m.expect("702 END", 20)
+    said = [l.split("|", 1)[1] for l in m.said()]
+    check(max(len(x) for x in said) <= 400 and "".join(said) == "x" * 20000,
+          [len(x) for x in said][:30])
+
+
 def t_bad_utf8(m):
     """invalid UTF-8 is split into sentences as well, not given as one piece"""
     body = b"<speak>One \xff two. Three \xfe four. " + b"x " * 300 + b"</speak>"
@@ -255,11 +264,14 @@ def t_comma_join(m):
 
 def t_bad_mark(m):
     """a mark name with a newline would fake "702 END"; it is dropped"""
-    m.speak('<speak>One.<mark name="a\n702 END"/> Two.<mark name="ok"/></speak>')
+    m.speak('<speak>One.<mark name="a\n702 END"/>Two<mark/>three.<mark name="ok"/></speak>')
     m.expect("702 END")
     evs = m.events()
     check("700-ok" in evs and not any(e.startswith("700-a") for e in evs), evs)
     check(evs.count("702 END") == 1, evs)
+    # a dropped mark still separates the words around it
+    said = " ".join(l.split("|", 1)[1] for l in m.said())
+    check(said == "One. Two three.", said)
 
 
 def t_entities_utf8(m):
@@ -540,6 +552,16 @@ def t_char_key(m):
                        "dummy-ru-female-1|шифт би", "dummy-ru-female-1|ё"], m.said())
 
 
+def t_bad_key(m):
+    """a key name that is not UTF-8 is read, not taken apart byte by byte"""
+    m.send("KEY\n")
+    m.expect("202 ")
+    m.p.stdin.write(b"control_\xff\xfe\n.\n")
+    m.p.stdin.flush()
+    m.expect("702 END")
+    check(m.said() and m.said()[0].split("|", 1)[1].startswith("control"), m.said())
+
+
 def t_settings_snapshot(m):
     m.set(synthesis_voice="dummy-en-male-1")
     m.speak(LONG)
@@ -816,12 +838,22 @@ def t_config_reload(m):
     m.speak("Two.")
     m.expect("702 END")
     check(os.path.exists(os.path.join(copies, "output1.wav")), "no copy after the change")
+    # another module took the next number, with a text only
+    with open(os.path.join(copies, "output2.txt"), "w") as f:
+        f.write("another module's\n")
+    m.speak("Two.")
+    m.expect("702 END")
+    check(os.path.exists(os.path.join(copies, "output3.wav"))
+          and not os.path.exists(os.path.join(copies, "output2.wav")), os.listdir(copies))
     write("")
     m.speak("Three.")
     m.expect("702 END")
     check([s.split("|")[0] for s in m.said()] == ["dummy-en-female-1", "dummy-en-male-1",
-                                                  "dummy-en-female-1"], m.said())
-    check(not os.path.exists(os.path.join(copies, "output2.wav")), "copy still on")
+                                                  "dummy-en-male-1", "dummy-en-female-1"],
+          m.said())
+    check(not os.path.exists(os.path.join(copies, "output4.wav")), "copy still on")
+    with open(os.path.join(copies, "output2.txt")) as f:
+        check(f.read() == "another module's\n", "text overwritten")
     # without a message: the main thread looks every 2 s
     check("loaded ru" not in m.stderr(), "ru loaded early")
     write("DummyPreload dummy-ru-female-1\n")
@@ -837,6 +869,7 @@ TESTS = [
     (t_marks, ""),
     (t_bad_mark, ""),
     (t_long_piece, ""),
+    (t_long_word, ""),
     (t_bad_utf8, ""),
     (t_wrapped_lines, ""),
     (t_comma_join, ""),
@@ -848,6 +881,7 @@ TESTS = [
     (t_synth_failure, ""),
     (t_pause, "DummySynthMs 50\n"),
     (t_char_key, ""),
+    (t_bad_key, ""),
     (t_settings_snapshot, "DummySynthMs 50\n"),
     (t_voice_choice, ""),
     (t_one_model, ""),
