@@ -54,6 +54,8 @@
  *   reference=voices/sup1.wav          a speaker reference (16-bit or
  *                                      float WAV), for cloning families
  *   voice-id=                          or a voice the model has itself
+ *   speaker=                           a speaker of a multi-speaker voice
+ *                                      (Piper), a name or a number
  *   language=                          another language than the model's
  *   phoneme-language=                  the phonemizer's language (default
  *                                      the voice's: ru, en-US, en-GB, ...)
@@ -154,6 +156,7 @@ typedef struct
 {
   gchar *reference;          /* path; NULL: none */
   gchar *voice_id;           /* NULL: none */
+  gchar *speaker;            /* NULL: none */
   gchar *phoneme_lang;       /* with phonemizer=kokoro */
   /* the reference while the model is loaded */
   float *samples;
@@ -437,7 +440,7 @@ kokoro_ready (const gchar *dir, const gchar *lang)
 static void
 add_voice (Model *m, const gchar *synth, const gchar *lang, const gchar *id,
            const gchar *gender, const gchar *reference, const gchar *voice_id,
-           const gchar *phoneme_lang)
+           const gchar *phoneme_lang, const gchar *speaker)
 {
   gchar *full = id != NULL ? g_strdup_printf ("%s-%s-%s", synth, lang, id)
                            : g_strdup_printf ("%s-%s", synth, lang);
@@ -473,6 +476,7 @@ add_voice (Model *m, const gchar *synth, const gchar *lang, const gchar *id,
   v = g_new0 (Voice, 1);
   v->reference = g_strdup (reference);
   v->voice_id = g_strdup (voice_id);
+  v->speaker = g_strdup (speaker);
   v->phoneme_lang = m->kokoro ? g_strdup (phoneme_lang) : NULL;
   if (gender != NULL && strcmp (gender, "male") != 0 && strcmp (gender, "female") != 0)
     gender = NULL;
@@ -596,7 +600,7 @@ add_model_dir (const gchar *dir)
   groups = g_key_file_get_groups (kf, NULL);
   for (gchar **g = groups; *g != NULL; g++)
     {
-      gchar *gender, *ref, *vid, *vlang, *refpath, *plang;
+      gchar *gender, *ref, *vid, *vlang, *refpath, *plang, *speaker;
 
       if (!g_str_has_prefix (*g, "voice "))
         continue;
@@ -606,13 +610,16 @@ add_model_dir (const gchar *dir)
       vid = key_string (kf, *g, "voice-id");
       vlang = key_string (kf, *g, "language");
       plang = key_string (kf, *g, "phoneme-language");
+      speaker = key_string (kf, *g, "speaker");
       refpath = ref != NULL ? model_file (dir, ref) : NULL;
       if (vlang == NULL && languages != NULL)
         for (gchar **l = languages; *l != NULL; l++)
-          add_voice (m, synth, *l, g_strstrip (*g + 6), gender, refpath, vid, plang);
+          add_voice (m, synth, *l, g_strstrip (*g + 6), gender, refpath, vid, plang,
+                     speaker);
       else
         add_voice (m, synth, vlang != NULL ? vlang : lang, g_strstrip (*g + 6), gender, refpath,
-                   vid, plang);
+                   vid, plang, speaker);
+      g_free (speaker);
       g_free (plang);
       g_free (gender);
       g_free (ref);
@@ -621,7 +628,7 @@ add_model_dir (const gchar *dir)
       g_free (refpath);
     }
   if (sections == 0)
-    add_voice (m, synth, lang, NULL, NULL, NULL, NULL, NULL);
+    add_voice (m, synth, lang, NULL, NULL, NULL, NULL, NULL, NULL);
   /* the model stays known even without voices: they point at it */
   g_ptr_array_add (models, m);
 
@@ -1025,6 +1032,9 @@ make_request (Model *m, TtsVoice *tv, const gchar *text, double speed, GError **
     goto fail;
   if (v->voice_id != NULL
       && api_failed (audiocpp_request_set_voice_id (rq, v->voice_id), "voice-id", error))
+    goto fail;
+  if (v->speaker != NULL
+      && api_failed (audiocpp_request_set_option (rq, "speaker", v->speaker), "speaker", error))
     goto fail;
   if (v->samples != NULL
       && api_failed (audiocpp_request_set_voice_audio (rq, v->samples, v->frames, v->rate,

@@ -158,7 +158,8 @@ def download(d, dest, prog):
     start = prog.done
     for attempt in range(RETRIES):
         prog.done = start
-        h = hashlib.sha256()
+        # the Piper voice collection publishes MD5 sums only
+        h = hashlib.sha256() if "sha256" in d else hashlib.md5()
         size = 0
         try:
             req = urllib.request.Request(d["url"], headers={"User-Agent": USER_AGENT})
@@ -175,8 +176,8 @@ def download(d, dest, prog):
                     h.update(buf)
                     f.write(buf)
                     prog.add(name, len(buf))
-            if size != d["size"] or h.hexdigest() != d["sha256"]:
-                raise Failure("checksum", "%s is not the expected file (size %d, sha256 %s)"
+            if size != d["size"] or h.hexdigest() != d.get("sha256", d.get("md5")):
+                raise Failure("checksum", "%s is not the expected file (size %d, sum %s)"
                               % (name, size, h.hexdigest()))
             prog.add(name, 0, force=True)
             return
@@ -282,7 +283,7 @@ def cmd_install(models, mid, force):
             json.dump({"id": mid, "label": m["label"], "homepage": m["homepage"],
                        "licence": m["licence"], "note": m.get("note", ""),
                        "installed": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
-                       "downloads": [{k: d[k] for k in ("url", "size", "sha256")}
+                       "downloads": [{k: d[k] for k in ("url", "size", "sha256", "md5") if k in d}
                                      for d in m["downloads"]]},
                       f, ensure_ascii=False, indent=1)
         for p in out.rglob("*"):

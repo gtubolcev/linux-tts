@@ -216,6 +216,8 @@ test('ru-homograph-rules', executable('ru-homograph-rules-test', 'tests/ru-homog
 sd_dummy = executable('sd_dummy', 'tests/sd_dummy.c', module_src,
   include_directories: [speechd_inc, shim_inc, common_inc],
   dependencies: module_deps)
+test('piper-convert', find_program('tests/piper-convert.py'),
+  args: [files('audiocpp/piper-convert.py')])
 test('module-protocol', find_program('tests/module-protocol.py'), args: [sd_dummy],
   timeout: 180)
 
@@ -357,7 +359,8 @@ if get_option('audiocpp').require(audiocpp_ok,
   # runs it): the catalogue, the converters and the model files
   acpp_share = get_option('datadir') / 'speech-dispatcher-audiocpp'
   install_data('audiocpp/audiocpp-models.py', 'audiocpp/kokoro-convert.py',
-    'audiocpp/tera-convert.py', 'audiocpp/silero-convert.py', install_dir: acpp_share, install_mode: 'rwxr-xr-x')
+    'audiocpp/tera-convert.py', 'audiocpp/silero-convert.py',
+    'audiocpp/piper-voices.py', 'audiocpp/piper-convert.py', install_dir: acpp_share, install_mode: 'rwxr-xr-x')
   install_data('audiocpp/models/models.json', 'audiocpp/models/kokoro_tts.json',
     'audiocpp/models/kokoro-ru.ini', 'audiocpp/models/supertonic3.ini',
     'audiocpp/models/teratts.ini', 'audiocpp/models/teratts-model_spec.json',
@@ -365,5 +368,6 @@ if get_option('audiocpp').require(audiocpp_ok,
     'audiocpp/models/pocket-en.ini', 'audiocpp/models/pocket-fr.ini',
     'audiocpp/models/pocket-de.ini', 'audiocpp/models/pocket-it.ini',
     'audiocpp/models/pocket-es.ini', 'audiocpp/models/pocket-pt.ini',
+    'audiocpp/models/piper-gguf-spec.json',
     install_dir: acpp_share / 'models')
 endif

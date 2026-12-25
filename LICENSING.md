@@ -99,7 +99,7 @@ this repository from upstream data; *consulted* = upstream read for behaviour on
 | sherpa-onnx-tts | k2-fsa/sherpa-onnx v2.0.1 + deps | Apache-2.0, BSD, Expat, MPL-2.0 | yes | |
 | sherpa-onnx (old source) | k2-fsa/sherpa-onnx 2.0.1 | Apache-2.0 | stale | no packaging in this repository |
 | piper-tts | OHF-Voice/piper1-gpl v1.8.0 (639388b) + espeak-ng 212928b | GPL-3.0-only, espeak-ng GPL-3.0-or-later | yes | |
-| piper-voices | rhasspy/piper-voices (sherpa-onnx conversions) | CC0 / CC-BY-4.0 / public domain as labelled | yes, **under review** | 9 of 12 voices are fine-tuned from lessac (Blizzard 2013, research only) |
+| piper-voices | rhasspy/piper-voices 97f2183 (converted to GGUF) | CC0 / CC-BY-4.0 / public domain as labelled | yes | 11 voices; none derives from lessac or another research-only voice (`packaging/piper-voices/voices.list`) |
 | kokoro-tts-model-mul | hexgrad/Kokoro-82M v1.0 via onnx-community | Apache-2.0 | yes | training data not checked |
 | speech-dispatcher-ru-normalizr | ru_normalizr 5f3a016 + PyPI deps | MIT, Apache-2.0; dictionary CC-BY-SA-3.0 (OpenCorpora); CMU dict BSD-2-Clause | yes | |
 | speech-dispatcher (patched) | Ubuntu speech-dispatcher 0.12.1 / 0.12.0~rc2 | GPL-2+, LGPL-2.1+, BSD-2-Clause | yes | |
@@ -153,8 +153,8 @@ data.
 
 1. The rhvoice orig tarballs in the PPA (1.14.0 and 1.8.0+dfsg) contain all RHVoice voices,
    including CC-BY-NC-ND-4.0 and custom-licence voices.
-2. Nine PPA Piper voices are fine-tuned from the lessac voice, whose data is licensed for
-   research only.
+2. The PPA still serves the earlier Piper voice packages, nine of them fine-tuned from the
+   lessac voice (research only), until the new ones are uploaded.
 3. debian/copyright lacks the textnorm ports (MIT, LGPL-2.1+, Apache-2.0 metadata, Unicode
    data), `sherpa/espeak-ru`, `firefox/` (MPL-2.0) and `common/num-words.c`.
 4. Most source files have no SPDX line; textnorm files have no copyright or upstream notice.

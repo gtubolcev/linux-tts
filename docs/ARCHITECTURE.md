@@ -30,12 +30,12 @@ models of the stress stage.
 
 Not packaged: `extra/zonos3` (ZONOS3-Mini on ggml/Vulkan, until its model
 stops inventing words). Pied's `piper-generic` (the `piper` command) is
-replaced by the Piper voices of `sherpa-onnx`.
+replaced by the Piper voices of `audiocpp`.
 
 | Module | Models | Front end | Runtime | Graphics card |
 |---|---|---|---|---|
-| `sd_sherpa-onnx` (synthesizers `sherpa-onnx`, `sherpa-onnx-vulkan-rs`) | Supertonic 3, Piper voices (`vits-piper-*`: piper-voice-* packages, the downloader), MMS, Pocket TTS | sherpa-onnx; for Piper espeak-ng in `sd_sherpa.c`, as piper-phonemize | ONNX Runtime | Piper, MMS, Supertonic: `-vulkan-rs`; Pocket: no |
-| `sd_audiocpp` (synthesizers `audiocpp`, `audiocpp-vulkan-rs`) | GGUF models of audio.cpp (`libaudiocpp-tts`): Piper (the Russian voices Irina, Denis, Ruslan), Supertonic, Pocket TTS, Kitten TTS, TeraTTS; Kokoro-ru; Silero TTS (Russian, non-commercial, downloaded by the user); Silero Stress (stress, not a voice) | inside the library: espeak-ng (the private `linux-tts-espeak`) for Piper, the Kokoro-ru mapping (patch `kokoro-ru`) for Kokoro-ru; the module only prepares the text (stress, respell, lower case) | audio.cpp (ggml) | Vulkan: `-vulkan-rs` |
+| `sd_sherpa-onnx` (synthesizers `sherpa-onnx`, `sherpa-onnx-vulkan-rs`) | Supertonic 3, Piper voices (`vits-piper-*`, the downloader), MMS, Pocket TTS | sherpa-onnx; for Piper espeak-ng in `sd_sherpa.c`, as piper-phonemize | ONNX Runtime | Piper, MMS, Supertonic: `-vulkan-rs`; Pocket: no |
+| `sd_audiocpp` (synthesizers `audiocpp`, `audiocpp-vulkan-rs`) | GGUF models of audio.cpp (`libaudiocpp-tts`): Piper (the piper-voice-* packages), Supertonic, Pocket TTS, Kitten TTS, TeraTTS; Kokoro-ru; Silero TTS (Russian, non-commercial, downloaded by the user); Silero Stress (stress, not a voice) | inside the library: espeak-ng (the private `linux-tts-espeak`) for Piper, the Kokoro-ru mapping (patch `kokoro-ru`) for Kokoro-ru; the module only prepares the text (stress, respell, lower case) | audio.cpp (ggml) | Vulkan: `-vulkan-rs` |
 | `sd_zonos3` (`extra/`, not packaged) | ZONOS3-Mini | zonos3.cpp | ggml | Vulkan (`Zonos3Gpu`) |
 | (none yet) | kokoro.cpp | kokoro.cpp | ggml | Vulkan; a candidate, not tested |
 | `sd_rhvoice`, espeak-ng | RHVoice voices, espeak-ng | built in | no neural network | not needed |
@@ -100,8 +100,8 @@ installed once; `sd_sherpa-onnx-vulkan-rs` is a link to it:
 
 The first is in speech-dispatcher-sherpa-onnx, the second (link and config,
 meson option `sherpa_vulkan`) in speech-dispatcher-sherpa-onnx-vulkan-rs,
-which depends on onnxruntime-ep-vulkan; speech-dispatcher-piper-sherpa-onnx
-only brings the packaged Piper voices. Until 2026-11-16 Piper was a
+which depends on onnxruntime-ep-vulkan. The packaged Piper voices
+(piper-voice-*) are GGUF models of `sd_audiocpp`. Until 2026-11-16 Piper was a
 synthesizer of its own, `piper-sherpa-onnx` (a further link with
 `PiperFamilies "piper"`); the module still reads options with the prefix
 `Piper` (`PiperVoice`), so such a config keeps working. A `-vulkan-rs`
