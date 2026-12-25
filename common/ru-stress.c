@@ -659,6 +659,25 @@ ru_stress_marks (const gchar *text, RuStressMark mark)
   return apply (NULL, text, mark, FALSE);
 }
 
+/* the word at p opens the text or a sentence: nothing but spaces, quotes,
+ * brackets and dashes between it and the start or the previous full stop */
+static gboolean
+opens_sentence (const gchar *text, const gchar *p)
+{
+  while (p > text)
+    {
+      gunichar c;
+
+      p = g_utf8_prev_char (p);
+      c = g_utf8_get_char (p);
+      if (c == '\n' || c == '.' || c == '!' || c == '?' || c == 0x2026)
+        return TRUE;
+      if (!g_unichar_isspace (c) && g_utf8_strchr ("\"'()[]«»„“”-–—", -1, c) == NULL)
+        return FALSE;
+    }
+  return TRUE;
+}
+
 gchar *
 ru_stress_mono_o (const gchar *text, RuStressMark mark)
 {
@@ -675,7 +694,7 @@ ru_stress_mono_o (const gchar *text, RuStressMark mark)
     {
       const gchar *q = p;
       int vowels = 0;
-      gboolean marked = FALSE, o = FALSE;
+      gboolean marked = FALSE, o = FALSE, ya;
 
       while (*q != '\0')
         {
@@ -707,10 +726,14 @@ ru_stress_mono_o (const gchar *text, RuStressMark mark)
           marked = g_strv_contains (clitics, low)
                    || (strcmp (low, "то") == 0 && p > text && p[-1] == '-');
         }
+      /* Silero drops an unmarked "я" that opens a sentence */
+      ya = !marked && q - p == strlen ("я")
+           && (strncmp (p, "я", q - p) == 0 || strncmp (p, "Я", q - p) == 0)
+           && opens_sentence (text, p);
       for (const gchar *k = p; k < q; k = g_utf8_next_char (k))
         {
           gunichar c = g_utf8_get_char (k);
-          gboolean st = vowels == 1 && o && !marked && g_unichar_tolower (c) == 0x043E;
+          gboolean st = ya || (vowels == 1 && o && !marked && g_unichar_tolower (c) == 0x043E);
 
           if (st && mark == RU_STRESS_PLUS)
             g_string_append_c (out, '+');
