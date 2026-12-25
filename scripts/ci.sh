@@ -1,9 +1,8 @@
 #!/bin/sh
 # ci.sh [full|minimal|sanitize] - build and run the tests on Ubuntu, as root or
 # with sudo.  full: the engine from ppa:gtubolcev/linux-tts (audio.cpp, with
-# its espeak-ng), sd_audiocpp too (sd_sherpa stays off: the ONNX packages
-# have left the PPA); minimal: distribution packages only, the frame and its
-# tests; sanitize: minimal under AddressSanitizer and UBSan (the protocol
+# its espeak-ng), sd_audiocpp too; minimal: distribution packages only, the
+# frame and its tests; sanitize: minimal under AddressSanitizer and UBSan (the protocol
 # tests look for their reports in the module's stderr).
 # Used by .github/workflows/ci.yml; runs the same in a plain ubuntu container.
 set -eu
@@ -25,9 +24,9 @@ if [ "$mode" = full ]; then
     sleep 60
   done
   pkgs="$pkgs libaudiocpp-tts-dev linux-tts-espeak-dev libpcre2-dev"
-  opts="-Dsherpa=disabled -Daudiocpp=enabled"
+  opts="-Daudiocpp=enabled"
 else
-  opts="-Dsherpa=disabled"
+  opts=""
 fi
 if [ "$mode" = sanitize ]; then
   opts="$opts -Db_sanitize=address,undefined -Db_lundef=false"

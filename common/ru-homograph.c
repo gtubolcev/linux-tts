@@ -32,7 +32,10 @@
 #define RETRY_US (300 * G_USEC_PER_SEC)  /* after a failed load */
 
 #ifndef TTS_ORT_LIB
-#define TTS_ORT_LIB "libonnxruntime.so.1"
+#define TTS_ORT_LIB ""
+#endif
+#ifndef TTS_ORT_SONAME
+#define TTS_ORT_SONAME "libonnxruntime.so.1"
 #endif
 
 struct RuHomograph
@@ -99,22 +102,24 @@ ort_init (GError **error)
   if (!tried)
     {
       const OrtApiBase *(*get_base) (void) = NULL;
-      void *lib = dlopen (TTS_ORT_LIB, RTLD_NOW | RTLD_LOCAL);
+      /* meson's ort_lib, the library of the headers (Debian names it
+       * libonnxruntime.so.1.23), then any */
+      static const char *const names[] = { TTS_ORT_LIB, TTS_ORT_SONAME, "libonnxruntime.so.1",
+                                           "libonnxruntime.so" };
+      void *lib = NULL;
       GError *e = NULL;
 
       tried = TRUE;
-      /* then the distribution's: Debian names it libonnxruntime.so.1.23 */
-      if (lib == NULL)
-        lib = dlopen ("libonnxruntime.so.1", RTLD_NOW | RTLD_LOCAL);
-      if (lib == NULL)
-        lib = dlopen ("libonnxruntime.so", RTLD_NOW | RTLD_LOCAL);
+      for (guint i = 0; i < G_N_ELEMENTS (names) && lib == NULL; i++)
+        if (names[i][0] != '\0')
+          lib = dlopen (names[i], RTLD_NOW | RTLD_LOCAL);
       if (lib != NULL)
         get_base = (const OrtApiBase *(*) (void)) dlsym (lib, "OrtGetApiBase");
       if (get_base != NULL)
         for (int v = ORT_API_VERSION; v >= 16 && ort == NULL; v--)
           ort = get_base ()->GetApi (v);
       if (ort == NULL)
-        why = g_strdup_printf ("cannot load %s", TTS_ORT_LIB);
+        why = g_strdup_printf ("cannot load onnxruntime (%s)", TTS_ORT_SONAME);
       else if (!ort_ok (ort->CreateEnv (ORT_LOGGING_LEVEL_ERROR, "ru-homograph", &ort_env), &e)
                || !ort_ok (ort->CreateCpuMemoryInfo (OrtArenaAllocator, OrtMemTypeDefault, &ort_mem), &e))
         {

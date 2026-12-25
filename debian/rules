@@ -1,32 +1,33 @@
 #!/usr/bin/make -f
 export DEB_BUILD_MAINT_OPTIONS = hardening=+all
-# the modules are built against the private onnxruntime of
-# libonnxruntime-tts (the one sherpa-onnx and the Vulkan plugin EP use),
-# not the distribution's: its .pc, and a RUNPATH to find it at run time
-ORTDIR = /usr/lib/$(DEB_HOST_MULTIARCH)/linux-tts
-# and against the private espeak-ng master of linux-tts-espeak (the Russian
-# phonemes with the soft sign at the end of a word), also by RUNPATH
+# libaudiocpp-tts, private to the PPA: its .pc and the library are here
+LINUXTTSDIR = /usr/lib/$(DEB_HOST_MULTIARCH)/linux-tts
+# and the private espeak-ng master of linux-tts-espeak (the Russian phonemes
+# with the soft sign at the end of a word), found by RUNPATH
 ESPEAKDIR = /usr/lib/linux-tts/espeak-ng/lib
-export PKG_CONFIG_PATH = $(ORTDIR)/pkgconfig:$(ESPEAKDIR)/pkgconfig
-export DEB_LDFLAGS_MAINT_APPEND = -Wl,-rpath,$(ORTDIR) -Wl,-rpath,$(ESPEAKDIR)
+export PKG_CONFIG_PATH = $(LINUXTTSDIR)/pkgconfig:$(ESPEAKDIR)/pkgconfig
+export DEB_LDFLAGS_MAINT_APPEND = -Wl,-rpath,$(ESPEAKDIR)
 
 %:
 	dh $@ --buildsystem=meson
 
 override_dh_auto_configure:
-	dh_auto_configure -- -Dsherpa=enabled -Dsherpa_vulkan=enabled \
-	  -Daudiocpp=enabled
+	dh_auto_configure -- -Daudiocpp=enabled
 
 # a private library (dlopen), no shlibs file
 override_dh_makeshlibs:
 	dh_makeshlibs -Xlinux-tts/liblinux-tts-text
 
 override_dh_shlibdeps:
-	dh_shlibdeps -l$(ORTDIR) -l$(ORTDIR)/audiocpp -l$(ESPEAKDIR)
+	dh_shlibdeps -l$(LINUXTTSDIR)/audiocpp -l$(ESPEAKDIR)
 
-# the exact versions of the private sherpa-onnx and audio.cpp (no stable
-# ABI), for Depends: libsherpa-onnx-tts (= ${sherpa:Version}) etc.
-SHERPA_VERSION := $(shell dpkg-query -W -f='$${Version}' libsherpa-onnx-tts-dev)
+# the exact version of the private audio.cpp (no stable ABI), for
+# Depends: libaudiocpp-tts (= ${audiocpp:Version})
 AUDIOCPP_VERSION := $(shell dpkg-query -W -f='$${Version}' libaudiocpp-tts-dev)
+# the distribution's ONNX Runtime, which the stress stage loads with dlopen
+# for the RUAccent homograph models, so dh_shlibdeps does not see it: the
+# library of the headers it is built with; empty on a series without them
+ORT_PACKAGE := $(shell dpkg-query -W -f='$${Depends}' libonnxruntime-dev 2>/dev/null \
+  | sed -n 's/.*\(libonnxruntime[0-9][^ ,]*\).*/\1/p')
 override_dh_gencontrol:
-	dh_gencontrol -- -Vsherpa:Version=$(SHERPA_VERSION) -Vaudiocpp:Version=$(AUDIOCPP_VERSION)
+	dh_gencontrol -- -Vaudiocpp:Version=$(AUDIOCPP_VERSION) -Vort:Recommends=$(ORT_PACKAGE)

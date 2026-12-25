@@ -8,13 +8,13 @@ Build-Depends: debhelper-compat (= 13),
                libjson-glib-dev,
                libpcre2-dev,
                libsonic-dev,
-               libsherpa-onnx-tts-dev,
                libaudiocpp-tts-dev,
-               libonnxruntime-tts-dev,
+               libonnxruntime-dev,
                libspeechd-dev (>= 0.12~),
                meson,
                pkgconf,
-               python3:any
+               python3:any,
+               zlib1g-dev
 Standards-Version: 4.7.0
 Homepage: https://github.com/gtubolcev/linux-tts
 Vcs-Browser: https://github.com/gtubolcev/linux-tts
@@ -32,44 +32,13 @@ Description: phoneme data of the Kokoro voices (espeak-ng Russian dictionary, mi
  and the misaki English dictionaries. Installed by that package, not on
  its own.
 
-Package: speech-dispatcher-sherpa-onnx
-Architecture: any
-# the C API of sherpa-onnx has no stable ABI (its config structs grow with
-# each release): exactly the version built against, from debian/rules
-Depends: libsherpa-onnx-tts (= ${sherpa:Version}), speech-dispatcher (>= 0.12~), ${misc:Depends}, ${shlibs:Depends}
-Recommends: speech-dispatcher-text-normalizer, sherpa-onnx-tts-supertonic-3 | sherpa-onnx-tts-pocket
-Breaks: speech-dispatcher-sherpa (<< 0.1.0+git20261114~)
-Replaces: speech-dispatcher-sherpa (<< 0.1.0+git20261114~)
-Description: Speech Dispatcher module for sherpa-onnx voices
- Speaks with neural voices through sherpa-onnx: Supertonic 3 (31 languages,
- among them Russian and English), Piper voices installed by the speech
- settings app, Pocket TTS (English) and VITS models on characters (MMS). Models are looked up in /usr/share/sherpa-onnx/tts and
- ~/.local/share/sherpa-onnx/tts; the model is loaded with the first message
- and freed after some minutes without speech; two models stay loaded at
- once, so a text in two languages does not reload them.
- Settings in /etc/speech-dispatcher/modules/sherpa-onnx.conf.
-
-Package: speech-dispatcher-sherpa-onnx-vulkan-rs
-Architecture: all
-Depends: speech-dispatcher-sherpa-onnx (>= ${source:Version}),
-         libsherpa-onnx-tts (= ${sherpa:Version}),
-         onnxruntime-ep-vulkan (>= 0.0.1~git8625ef9),
-         ${misc:Depends}
-Description: Speech Dispatcher module for sherpa-onnx voices on the graphics card
- The synthesizer "sherpa-onnx-vulkan-rs": sd_sherpa-onnx with the Vulkan
- plugin of onnxruntime (onnx-vulkan-rs), for Piper voices, MMS models and
- Supertonic on any graphics card with a Vulkan driver. Settings in
- /etc/speech-dispatcher/modules/sherpa-onnx-vulkan-rs.conf.
- .
- Experimental: the plugin is young and has one author; no other package
- recommends this one.
-
 Package: speech-dispatcher-audiocpp
 Architecture: any
 # the C API of audio.cpp is young (0.x): exactly the version built against
 Depends: speech-dispatcher-kokoro-data (= ${binary:Version}), linux-tts-espeak (>= 1.53.0~git20261215.fe4ad0a-2~), libaudiocpp-tts (= ${audiocpp:Version}), speech-dispatcher (>= 0.12~), ${misc:Depends}, ${shlibs:Depends}
-# python3: the model installer audiocpp-models.py (the settings app runs it)
-Recommends: speech-dispatcher-text-normalizer, python3
+# python3: the model installer audiocpp-models.py (the settings app runs it);
+# ${ort:Recommends}: the distribution's ONNX Runtime (debian/rules)
+Recommends: speech-dispatcher-text-normalizer, python3, ${ort:Recommends}
 # python3-numpy, python3-onnx: the installer converts Kokoro, TeraTTS (both) and Silero (numpy) with them
 Suggests: python3-numpy, python3-onnx
 Description: Speech Dispatcher module for audio.cpp voices (ggml)
@@ -95,23 +64,16 @@ Description: transitional package for speech-dispatcher-audiocpp
  The packaged Piper voices (piper-voice-*) are now GGUF models of the
  audio.cpp synthesizer; this package can be removed.
 
-Package: speech-dispatcher-sherpa
-Architecture: all
-Section: oldlibs
-Depends: speech-dispatcher-sherpa-onnx, ${misc:Depends}
-Description: transitional package for speech-dispatcher-sherpa-onnx
- The module was renamed to sd_sherpa-onnx; this package can be removed.
-
 Package: speech-dispatcher-text-normalizer
 Architecture: all
 Depends: python3, ${misc:Depends}
 Recommends: speech-dispatcher-ru-normalizr-data, libzyphra-textnorm-tts, ruaccent-model-tiny, ru-stress-dict, libaudiocpp-tts, espeak-ng
 Suggests: speech-dispatcher-ru-normalizr, ruaccent-model-turbo
 Description: text normalization for the speech-dispatcher-modules voices
- The audio.cpp and sherpa-onnx modules read numbers,
- dates, units and abbreviations in Russian text as words ("5 кг" -> "пять
- килограммов") before the voice speaks it, with rn, a C normalizer built into
- them, and its data from speech-dispatcher-ru-normalizr-data. This package
+ The audio.cpp module reads numbers, dates, units and abbreviations in
+ Russian text as words ("5 кг" -> "пять килограммов") before the voice
+ speaks it, with rn, a C normalizer built into it, and its data from
+ speech-dispatcher-ru-normalizr-data. This package
  holds the older Python helper they use when that data is missing or with
  "TextNormalizationEngine ru_normalizr" (it needs speech-dispatcher-ru-normalizr);
  with "TextNormalization no" in a module's .conf the text is spoken as it is.
@@ -131,7 +93,7 @@ Description: ru-tn-prolog, a second Russian text normalizer for the voices
 Package: linux-tts-text
 Architecture: any
 Depends: ${misc:Depends}, ${shlibs:Depends}
-Recommends: speech-dispatcher-ru-normalizr-data, libzyphra-textnorm-tts, ruaccent-model-tiny, ru-stress-dict, libaudiocpp-tts
+Recommends: speech-dispatcher-ru-normalizr-data, libzyphra-textnorm-tts, ruaccent-model-tiny, ru-stress-dict, libaudiocpp-tts, ${ort:Recommends}
 Suggests: speech-dispatcher-ru-normalizr, ruaccent-model-turbo, vosk-tts-model-ru-0.9-multi
 Description: text normalization and stress marks for other speech-dispatcher modules
  A private library (liblinux-tts-text.so.0 in /usr/lib/<arch>/linux-tts) with

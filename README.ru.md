@@ -55,8 +55,8 @@ speech-dispatcher.
 | [TeraTTS v2](https://huggingface.co/TeraSpace/TeraTTSv2) | ru, en | OpenRAIL-M |
 | [Silero TTS v5_6](https://github.com/snakers4/silero-models) | ru | CC BY-NC-SA 4.0 (некоммерческая; скачивает пользователь) |
 
-Устаревшие модули на ONNX — запасной вариант для машин без подходящего бэкенда ggml; новые
-движки в них не добавляются, и они переносятся на audio.cpp: `sd_sherpa-onnx`.
+Прежние модули на ONNX Runtime (`sd_sherpa-onnx` и другие) сняты: их голоса работают на
+audio.cpp, исходники сохранены в `onnx-modules/`.
 
 В PPA также есть RHVoice и espeak-ng (`linux-tts-espeak`) с нашими исправлениями и
 speech-dispatcher с исправлениями перезагрузки настроек (они приняты в основной проект, но

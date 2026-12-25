@@ -4,7 +4,7 @@
  *
  * A private library (<libdir>/linux-tts/liblinux-tts-text.so.0) that a
  * module loads with dlopen; the PPA's sd_rhvoice uses it.  The same code as
- * in sd_sherpa-onnx and the others: rn for Russian, zyphra-textnorm for the
+ * in sd_audiocpp and the others: rn for Russian, zyphra-textnorm for the
  * other languages, the stress dictionaries for Russian.
  *
  * Copyright (C) 2026 Grigory Tuboltsev

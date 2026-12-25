@@ -32,12 +32,15 @@ if zt_lib == ''
   zt_lib = get_option('prefix') / get_option('libdir') / 'linux-tts' / 'libzyphra_textnorm.so.0'
 endif
 add_project_arguments('-DTTS_NORM_ZT_LIB="@0@"'.format(zt_lib), language: 'c')
-# onnxruntime for the homograph models of the stress stage, loaded with dlopen
-ort_lib = get_option('ort_lib')
-if ort_lib == ''
-  ort_lib = get_option('prefix') / get_option('libdir') / 'linux-tts' / 'libonnxruntime.so.1'
+# onnxruntime for the homograph models of the stress stage, loaded with dlopen:
+# the ort_lib option first, then the library of the headers it is built with
+# (Debian and Ubuntu name it libonnxruntime.so.1.23)
+add_project_arguments('-DTTS_ORT_LIB="@0@"'.format(get_option('ort_lib')), language: 'c')
+if onnxruntime.found()
+  ort_version = onnxruntime.version().split('.')
+  add_project_arguments('-DTTS_ORT_SONAME="libonnxruntime.so.@0@.@1@"'.format(
+    ort_version[0], ort_version[1]), language: 'c')
 endif
-add_project_arguments('-DTTS_ORT_LIB="@0@"'.format(ort_lib), language: 'c')
 # the user's module file is read on top of the system one (common/tts-config.c)
 add_project_arguments('-DTTS_SYS_CONF_DIR="@0@"'.format(get_option('prefix') / conf_dir), language: 'c')
 
@@ -221,8 +224,6 @@ test('piper-convert', find_program('tests/piper-convert.py'),
 test('module-protocol', find_program('tests/module-protocol.py'), args: [sd_dummy],
   timeout: 180)
 
-onnx_ok = json_glib.found() and onnxruntime.found()
-
 # -------------------------------------------------------------- kokoro
 espeak = dependency('espeak-ng', required: false)
 # the private espeak-ng master of linux-tts-espeak (prefix /usr/lib/linux-tts/espeak-ng:
@@ -266,43 +267,6 @@ if audiocpp_ok and espeak.found() and espeak_prog.found()
     'kokoro/misaki/en-tagger-rules.tsv', 'kokoro/misaki/en-tagger-symbols.tsv',
     'kokoro/misaki/en-tagger-tokenizer.txt',
     install_dir: get_option('datadir') / 'speech-dispatcher-kokoro' / 'misaki')
-endif
-
-# -------------------------------------------------------------- sherpa
-# the private build of sherpa-onnx-tts (its .pc is under
-# /usr/lib/<triplet>/linux-tts/pkgconfig, on PKG_CONFIG_PATH in debian/rules);
-# a plain library in the default paths for local builds
-sherpa = dependency('sherpa-onnx', required: false)
-if not sherpa.found()
-  sherpa = cc.find_library('sherpa-onnx-c-api', has_headers: ['sherpa-onnx/c-api/c-api.h'], required: false)
-endif
-# Supertonic, Piper, Pocket TTS and MMS in one module; espeak-ng turns the
-# text of Piper voices into phonemes
-if get_option('sherpa').require(sherpa.found() and espeak.found(),
-    error_message: 'sd_sherpa-onnx needs the sherpa-onnx C API and espeak-ng').allowed()
-  # espeak-ng < 1.52 (Ubuntu 24.04) has no espeak_TextToPhonemesWithTerminator
-  # the Vulkan plugin sits next to the private libonnxruntime (onnxruntime-tts)
-  sherpa_args = ['-DVULKAN_EP_LIBRARY="@0@"'.format(get_option('prefix') / get_option('libdir')
-                 / 'linux-tts' / 'libonnxruntime_ep_vulkan.so')]
-  if cc.has_function('espeak_TextToPhonemesWithTerminator', dependencies: espeak,
-                     prefix: '#include <espeak-ng/speak_lib.h>')
-    sherpa_args += '-DHAVE_ESPEAK_TERMINATOR'
-  endif
-  executable('sd_sherpa-onnx', 'sherpa/sd_sherpa.c', module_src,
-    c_args: sherpa_args,
-    include_directories: [speechd_inc, shim_inc, common_inc],
-    dependencies: module_deps + [sherpa, espeak],
-    install: true, install_dir: module_dir)
-  install_data('sherpa/sherpa-onnx.conf', install_dir: conf_dir)
-  # the same module on the graphics card: a link and its own settings
-  if get_option('sherpa_vulkan').allowed()
-    install_symlink('sd_sherpa-onnx-vulkan-rs', pointing_to: 'sd_sherpa-onnx',
-      install_dir: module_dir)
-    custom_target('sherpa-onnx-vulkan-rs.conf',
-      input: 'sherpa/sherpa-onnx.conf', output: 'sherpa-onnx-vulkan-rs.conf',
-      command: [find_program('sh'), files('sherpa/vulkan-conf.sh'), '@INPUT@', '@OUTPUT@'],
-      install: true, install_dir: conf_dir)
-  endif
 endif
 
 if audiocpp_ok

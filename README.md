@@ -55,8 +55,8 @@ The main module is `sd_audiocpp` (`audiocpp/`), on
 | [TeraTTS v2](https://huggingface.co/TeraSpace/TeraTTSv2) | ru, en | OpenRAIL-M |
 | [Silero TTS v5_6](https://github.com/snakers4/silero-models) | ru | CC BY-NC-SA 4.0 (non-commercial; downloaded by the user) |
 
-Legacy ONNX modules, a fallback for machines without a usable ggml back end; they get no
-new engines and are being moved to audio.cpp: `sd_sherpa-onnx`.
+The former modules on ONNX Runtime (`sd_sherpa-onnx` and others) are retired: their voices
+run on audio.cpp, and the sources are kept in `onnx-modules/`.
 
 The PPA also carries RHVoice and espeak-ng
 (`linux-tts-espeak`) with our fixes, and a speech-dispatcher with the reload fixes

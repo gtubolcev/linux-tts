@@ -1,5 +1,3 @@
-option('sherpa', type: 'feature', value: 'auto', description: 'sd_sherpa, sherpa-onnx models')
-option('sherpa_vulkan', type: 'feature', value: 'disabled', description: 'the synthesizer sherpa-onnx-vulkan-rs (needs onnxruntime-ep-vulkan at run time)')
 option('espeak_data', type: 'string', value: '', description: 'the system espeak-ng-data directory (default: <espeak-ng prefix>/lib/x86_64-linux-gnu/espeak-ng-data)')
 option('sonic', type: 'feature', value: 'auto', description: 'speed the audio up with libsonic above <Prefix>ModelMaxSpeed')
 option('textnorm', type: 'feature', value: 'auto', description: 'rn, the C text normalizer (needs libpcre2-dev); without it the modules use the Python ru-normalizr helper')
@@ -7,4 +5,4 @@ option('audiocpp', type: 'feature', value: 'auto', description: 'sd_audiocpp, th
 option('audiocpp_dir', type: 'string', value: '', description: 'where libaudiocpp is: <dir>/include/audiocpp.h, <dir>/lib or <dir>/bin/libaudiocpp.so')
 option('audiocpp_rpath', type: 'string', value: '', description: 'RUNPATH of sd_audiocpp, for a private libaudiocpp')
 option('zt_lib', type: 'string', value: '', description: 'zyphra-textnorm, loaded at run time for the languages other than Russian (default: <libdir>/linux-tts/libzyphra_textnorm.so.0)')
-option('ort_lib', type: 'string', value: '', description: 'onnxruntime for the homograph models of the stress stage, loaded at run time (default: <libdir>/linux-tts/libonnxruntime.so.1)')
+option('ort_lib', type: 'string', value: '', description: 'onnxruntime for the homograph models of the stress stage, tried before the one of the headers it is built with')

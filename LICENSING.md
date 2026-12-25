@@ -70,7 +70,7 @@ this repository from upstream data; *consulted* = upstream read for behaviour on
 | `kokoro/en-g2p.c`, `kokoro/misaki/*.tsv` | hexgrad/misaki fba1236 (en.py, us/gb gold/silver) | Apache-2.0 | hexgrad and misaki contributors | port / converted data | notice; dictionary provenance open (misaki issues 107, 113) |
 | `kokoro/en-tagger*`, `kokoro/misaki/en-tagger*` | spaCy 3.8, en_core_web_sm 3.8.0, spacy-lookups-data 1.0.5 | Expat | ExplosionAI GmbH | port + converted weights | notice; weights trained on OntoNotes 5 (LDC) |
 | `kokoro/espeak-g2p.c` | phonemizer (behaviour of its espeak backend) | GPL-3.0-or-later | Mathieu Bernard, CoML | port | — |
-| `kokoro/espeak-ru/*`, `sherpa/espeak-ru/ru_rules_stress` | espeak-ng master fe4ad0a (ru_rules, ru_list, ru_emoji) | GPL-3.0-or-later | espeak-ng contributors | copied / modified | notice |
+| `kokoro/espeak-ru/*`, `onnx-modules/sherpa/espeak-ru/ru_rules_stress` | espeak-ng master fe4ad0a (ru_rules, ru_list, ru_emoji) | GPL-3.0-or-later | espeak-ng contributors | copied / modified | notice |
 | `onnx-modules/teratts/teratts.c` | teratts.py of TeraSpace/TeraTTSv2 | not stated upstream (to check) | TeraSpace | port of the text preparation | — |
 | `common/num-words.c` | follows num2words (lang_RU) | GPL-3.0-or-later (own code); upstream LGPL-2.1-or-later | — | consulted / port (to decide) | num2words notice if port |
 | `textnorm/rn/` (`rn-*.c/.h`) | NickZaitsev/ru_normalizr 5f3a016 (1.3.0) | MIT | NickZaitsev and contributors | port | MIT notice |
@@ -92,7 +92,7 @@ this repository from upstream data; *consulted* = upstream read for behaviour on
 
 | Package (PPA source) | Upstream | Licence | PPA? | Notes |
 |---|---|---|---|---|
-| speech-dispatcher-modules | this repository | GPL-3.0-or-later + table above | yes | links libspeechd (LGPL-2.1+), onnxruntime (MIT), sherpa-onnx (Apache-2.0), pcre2 (BSD-3-Clause) |
+| speech-dispatcher-modules | this repository | GPL-3.0-or-later + table above | yes | links libspeechd (LGPL-2.1+), audio.cpp (MIT), pcre2 (BSD-3-Clause); loads onnxruntime (MIT) at run time |
 | onnxruntime-tts | microsoft/onnxruntime v1.32.0 fab30a46 (+ mirrored CMake deps) | MIT + Apache-2.0, BSD, BSL-1.0, MPL-2.0 (eigen) | yes | private path (RUNPATH); ThirdPartyNotices.txt installed |
 | onnxruntime (noble) | microsoft/onnxruntime 1.23.2 | same | superseded | |
 | onnxruntime-ep-vulkan | automataIA/onnx-vulkan-rs 8625ef9 + vendored crates | MIT OR Apache-2.0 (crates: see copyright) | yes | upstream NOTICE must be installed |
@@ -156,7 +156,7 @@ data.
 2. The PPA still serves the earlier Piper voice packages, nine of them fine-tuned from the
    lessac voice (research only), until the new ones are uploaded.
 3. debian/copyright lacks the textnorm ports (MIT, LGPL-2.1+, Apache-2.0 metadata, Unicode
-   data), `sherpa/espeak-ru`, `firefox/` (MPL-2.0) and `common/num-words.c`.
+   data), `onnx-modules/sherpa/espeak-ru`, `firefox/` (MPL-2.0) and `common/num-words.c`.
 4. Most source files have no SPDX line; textnorm files have no copyright or upstream notice.
 5. debian/control recommends model packages that are non-free (OpenRAIL-M).
 6. The local build-deb.sh scripts say libspeechd_module is LGPL-2.1+; it is BSD-2-Clause.
