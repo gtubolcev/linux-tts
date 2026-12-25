@@ -725,7 +725,7 @@ ru_stress_mono_o (const gchar *text, RuStressMark mark)
 }
 
 gchar *
-ru_stress_double_o (const gchar *text)
+ru_stress_unmark_oj (const gchar *text)
 {
   GString *out = g_string_new (NULL);
 
@@ -735,7 +735,7 @@ ru_stress_double_o (const gchar *text)
       const gchar *q = g_utf8_next_char (p);
 
       g_string_append_len (out, p, q - p);
-      /* о, its acute, й and a consonant */
+      /* о, its acute, й and a consonant: the acute is left out */
       if (g_unichar_tolower (c) == 0x043E && g_utf8_get_char (q) == 0x0301)
         {
           const gchar *j = g_utf8_next_char (q);
@@ -745,11 +745,7 @@ ru_stress_double_o (const gchar *text)
             next = g_utf8_get_char (g_utf8_next_char (j));
           if (next >= 0x0431 && next <= 0x0449
               && g_utf8_strchr ("еиоуы", -1, next) == NULL)
-            {
-              g_string_append_unichar (out, 0x0301);
-              g_string_append_unichar (out, 0x043E);
-              p = q;
-            }
+            p = q;
         }
     }
   return g_string_free (out, FALSE);

@@ -1834,9 +1834,9 @@ profile_text (const TtsTextProfile *prof, const gchar *text, const gchar *lang,
 
       g_free (s);
       s = r;
-      if (prof->double_o)
+      if (prof->unmark_oj)
         {
-          r = ru_stress_double_o (s);
+          r = ru_stress_unmark_oj (s);
           g_free (s);
           s = r;
         }

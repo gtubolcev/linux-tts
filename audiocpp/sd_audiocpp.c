@@ -138,6 +138,7 @@ typedef struct
   gchar *model_spec;         /* NULL: audio.cpp's */
   double speed_base;
   RuStressMark stress;       /* stress=: RU_STRESS_NONE without */
+  gboolean onset_quote;      /* a quotation mark goes before every text */
 #ifdef AUDIOCPP_TERATTS
   struct TeraText *tera_text;
 #endif
@@ -594,6 +595,15 @@ add_model_dir (const gchar *dir)
       ERR ("%s: unknown stress %s, the text gets no stress marks", ini, stress);
       m->stress = RU_STRESS_NONE;
     }
+
+  /* Piper's Russian "ruslan" loses the stop of a sound at the start of the
+   * audio ("джи" is heard as "жи", "дом" as "бом"); after a quotation mark,
+   * which the model reads as a moment of silence, it is there
+   * (2026-12-25) */
+  g_autofree gchar *base_name = g_path_get_basename (m->path);
+  g_autofree gchar *low_name = g_ascii_strdown (base_name, -1);
+  m->onset_quote = strcmp (m->family, "piper_tts") == 0 && g_str_has_prefix (lang, "ru")
+                   && strstr (low_name, "ruslan") != NULL;
 
   languages = g_key_file_get_string_list (kf, "model", "languages", NULL, NULL);
   m->multilingual = languages != NULL;
@@ -1325,7 +1335,8 @@ synthesize (Model *m, TtsVoice *tv, const gchar *text, double speed, double temp
             gboolean really, GError **error)
 {
   GError *nothing = NULL;
-  audiocpp_request *rq = make_request (m, tv, text, speed, &nothing);
+  g_autofree gchar *quoted = m->onset_quote && *text != '"' ? g_strconcat ("\"", text, NULL) : NULL;
+  audiocpp_request *rq = make_request (m, tv, quoted != NULL ? quoted : text, speed, &nothing);
   const float *s;
   gsize n = 0, total = 0;
   int rate = 0;
@@ -1662,7 +1673,7 @@ audiocpp_text_profile (const TtsVoice *voice, TtsTextProfile *p)
                    && (strcmp (m->family, "piper_tts") == 0 || strcmp (m->family, "kokoro_tts") == 0
                        || (strcmp (m->family, "supertonic") == 0 && !m->tera));
       /* Supertonic says "откро́йте" as "аткрайте" (listening test 2026-12-24) */
-      p->double_o = p->respell && strcmp (m->family, "supertonic") == 0;
+      p->unmark_oj = p->respell && strcmp (m->family, "supertonic") == 0;
       /* Silero reads an unmarked "он" as "ан" (listening test 2026-12-23) */
       p->mono_o = m->family != NULL && strcmp (m->family, "silero_tts") == 0;
       /* the Russian Kokoro was trained on lower-case text (misaki) */

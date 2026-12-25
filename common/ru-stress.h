@@ -75,8 +75,9 @@ gchar *ru_stress_marks (const gchar *text, RuStressMark mark);
  * stress_single_vowel): bare, "он" sounds as "ан", "врач" as "врч" */
 gchar *ru_stress_mono_o (const gchar *text, RuStressMark mark);
 
-/* "о́й" before a consonant gets its "о" twice, for Supertonic, which says
- * "откро́йте" as "аткрайте" */
-gchar *ru_stress_double_o (const gchar *text);
+/* "о́й" before a consonant loses its mark, for Supertonic: it says the marked
+ * "откро́йте" as "аткрайте" (and with "о" written twice "закраойте"), the
+ * bare word right */
+gchar *ru_stress_unmark_oj (const gchar *text);
 
 #endif
