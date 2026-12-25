@@ -105,8 +105,14 @@ out, rt = run("many", ["строка %d" % i for i in range(300)], *CMD)
 check("many lines", len(out) == 300 and all(o.startswith("F[строка") for o in out), len(out))
 
 time.sleep(5)
-left = [p for p in os.listdir("/proc") if p.isdigit() and FPATH.encode() in open("/proc/%s/cmdline" % p, "rb").read()] \
-    if True else []
+def cmdline(pid):
+    try:
+        with open("/proc/%s/cmdline" % pid, "rb") as f:
+            return f.read()
+    except OSError:     # it ended while we looked
+        return b""
+
+left = [p for p in os.listdir("/proc") if p.isdigit() and FPATH.encode() in cmdline(p)]
 check("no filter process left after idle exit", not left, left)
 
 shutil.rmtree(ROOT, ignore_errors=True)

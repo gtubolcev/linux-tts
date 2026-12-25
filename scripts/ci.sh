@@ -1,9 +1,10 @@
 #!/bin/sh
 # ci.sh [full|minimal|sanitize] - build and run the tests on Ubuntu, as root or
-# with sudo.  full: the engines from ppa:gtubolcev/linux-tts (onnxruntime,
-# sherpa-onnx), all modules; minimal: distribution packages only, the frame
-# and its tests; sanitize: minimal under AddressSanitizer and UBSan (the
-# protocol tests look for their reports in the module's stderr).
+# with sudo.  full: the engine from ppa:gtubolcev/linux-tts (audio.cpp, with
+# its espeak-ng), sd_audiocpp too (sd_sherpa stays off: the ONNX packages
+# have left the PPA); minimal: distribution packages only, the frame and its
+# tests; sanitize: minimal under AddressSanitizer and UBSan (the protocol
+# tests look for their reports in the module's stderr).
 # Used by .github/workflows/ci.yml; runs the same in a plain ubuntu container.
 set -eu
 mode=${1:-full}
@@ -23,8 +24,8 @@ if [ "$mode" = full ]; then
     [ "$try" = 5 ] && exit 1
     sleep 60
   done
-  pkgs="$pkgs libsherpa-onnx-tts-dev libonnxruntime-tts-dev"
-  opts="-Dsherpa=enabled"
+  pkgs="$pkgs libaudiocpp-tts-dev linux-tts-espeak-dev libpcre2-dev"
+  opts="-Dsherpa=disabled -Daudiocpp=enabled"
 else
   opts="-Dsherpa=disabled"
 fi
@@ -37,9 +38,12 @@ fi
 # shellcheck disable=SC2086
 $SUDO apt-get install -y -qq --no-install-recommends $pkgs >/dev/null
 if [ "$mode" = full ]; then
-  # the PPA keeps its own library versions in a private path
-  PKG_CONFIG_PATH=/usr/lib/$(gcc -print-multiarch)/linux-tts/pkgconfig${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}
-  export PKG_CONFIG_PATH
+  # the PPA keeps its own library versions in private paths, as debian/rules
+  libdir=/usr/lib/$(gcc -print-multiarch)/linux-tts
+  espeakdir=/usr/lib/linux-tts/espeak-ng/lib
+  PKG_CONFIG_PATH=$libdir/pkgconfig:$espeakdir/pkgconfig${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}
+  LDFLAGS="-Wl,-rpath,$libdir -Wl,-rpath,$espeakdir"
+  export PKG_CONFIG_PATH LDFLAGS
 fi
 # shellcheck disable=SC2086
 meson setup _ci $opts --werror -Dwarning_level=2
