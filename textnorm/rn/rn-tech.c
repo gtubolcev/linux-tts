@@ -122,6 +122,7 @@ static const struct {
 	{"rust", RN_U("раст")},
 	{"samsung", RN_U("самсунг")},
 	{"siemens", RN_U("с+именс")},
+	{"silero", RN_U("сил+еро")},
 	{"sony", RN_U("с+они")},
 	{"spotify", RN_U("спотиф+ай")},
 	{"sqlite", RN_U("эс кью л+айт")},

@@ -43,6 +43,7 @@ extern unsigned long long rn_fixes;
 #define RN_FIX_LAT_G2P 0x200000000ull    /* R47, unknown English words as espeak-ng says them */
 #define RN_FIX_LAT_SURNAME 0x400000000ull /* R48, "Ivanov" → "иванов" */
 #define RN_FIX_LAT_ING 0x800000000ull    /* R49, "-ing" → "-инг" */
+#define RN_FIX_LAT_CAMEL 0x1000000000ull /* R50, "RUAccent" → "RU" spelled, "Accent" */
 #define RN_FIX_DATE_NOMN 0x40000000u   /* R3, "Сегодня 23 ноября." → "двадцать третье" */
 #define RN_FIX_ABBR_READ 0x80000000u   /* R35, "ГИБДД" → "гибэдэд+э", "Гашек Я." → "Гашек, йа" */
 

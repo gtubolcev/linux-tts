@@ -563,6 +563,83 @@ static int word_reading(const rn_str *w, int capital, rn_str *out)
 	return 0;
 }
 
+/* a lowered copy of a part of a token, to look it up and read it */
+static int lowered(const uint32_t *s, size_t n, rn_str *w)
+{
+	w->n = 0;
+	for (size_t i = 0; i < n; i++)
+		if (rn_str_putc(w, s[i] | 0x20) < 0)
+			return -1;
+	return 0;
+}
+
+/* R50: a word in CamelCase that no table has is read part by part: "RUAccent" is "RU" spelled
+ * and "Accent". A part begins at a capital after a small letter, or at a capital with two
+ * small letters after it in a run of capitals ("APIs" stays whole). Short or vowelless
+ * capitals and lone letters are spelled; every other part must be a known word.
+ * 1 appended to out, 0 not such a word, -1 out of memory. */
+static int camel_reading(const uint32_t *s, size_t n, rn_str *out)
+{
+	enum { PARTS = 6 };
+	size_t cut[PARTS + 1], parts = 1;
+	int spell[PARTS], r = 1;
+	if (!(rn_fixes & RN_FIX_LAT_CAMEL) || n < 3 || n >= 40)
+		return 0;
+	for (size_t i = 0; i < n; i++)
+		if (!rn_is_ascii_alpha(s[i]))
+			return 0;
+	cut[0] = 0;
+	for (size_t i = 1; i < n; i++) {
+		if (s[i] > 'Z')
+			continue;
+		if (s[i - 1] > 'Z' || (i + 2 < n && s[i + 1] > 'Z' && s[i + 2] > 'Z')) {
+			if (parts == PARTS)
+				return 0;
+			cut[parts++] = i;
+		}
+	}
+	if (parts < 2)
+		return 0;
+	cut[parts] = n;
+	rn_str w = {0};
+	for (size_t k = 0; k < parts && r == 1; k++) {
+		size_t a = cut[k], len = cut[k + 1] - a;
+		int small = 0, vowel = 0;
+		for (size_t i = 0; i < len; i++) {
+			small |= s[a + i] > 'Z';
+			vowel |= strchr("aeiouy", (int)(s[a + i] | 0x20)) != NULL;
+		}
+		if (lowered(s + a, len, &w) < 0) {
+			r = -1;
+			break;
+		}
+		int known = rn_tech_word(w.s, w.n) != NULL || rn_lat_known(w.s, w.n);
+		spell[k] = len == 1 || (!small && (len <= 3 || !vowel || !known));
+		if (!spell[k] && !known)
+			r = 0;
+	}
+	for (size_t k = 0; k < parts && r == 1; k++) {
+		size_t a = cut[k], len = cut[k + 1] - a;
+		if (k && rn_str_putc(out, ' ') < 0)
+			r = -1;
+		if (spell[k]) {
+			for (size_t i = 0; i < len && r == 1; i++) {
+				const char *name = rn_letter_name(s[a + i] | 0x20, 0);
+				if ((i && rn_str_putc(out, ' ') < 0) || (name && rn_str_utf8(out, name) < 0))
+					r = -1;
+			}
+			continue;
+		}
+		if (r == 1 && lowered(s + a, len, &w) < 0)
+			r = -1;
+		const uint32_t *own = r == 1 ? rn_tech_word(w.s, w.n) : NULL;
+		if (r == 1 && (own ? rn_puts(out, own) : word_reading(&w, 0, out)) < 0)
+			r = -1;
+	}
+	rn_str_free(&w);
+	return r;
+}
+
 static int token_repl(const rn_match *m, rn_str *out, void *ctx)
 {
 	(void)ctx;
@@ -572,8 +649,13 @@ static int token_repl(const rn_match *m, rn_str *out, void *ctx)
 		if (w.s[i] == 0x2019)
 			w.s[i] = '\'';
 	const uint32_t *own = r >= 0 ? rn_tech_word(w.s, w.n) : NULL;   /* R30 */
+	int camel = 0;
+	if (r >= 0 && !own && !rn_lat_known(w.s, w.n))
+		camel = camel_reading(m->s + m->start[0], m->end[0] - m->start[0], out);   /* R50 */
 	if (own)
 		r = rn_puts(out, own);
+	else if (camel)
+		r = camel < 0 ? -1 : 0;
 	else if (r >= 0)
 		r = word_reading(&w, m->s[m->start[0]] >= 'A' && m->s[m->start[0]] <= 'Z', out);
 	rn_str_free(&w);

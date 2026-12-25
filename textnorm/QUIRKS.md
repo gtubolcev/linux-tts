@@ -71,6 +71,7 @@ Examples marked "core" are from the oracle output `tests/golden/core.jsonl.zst`.
 | R48 | a Russian surname in Latin letters is read the English way | "Ivanov" → "ивэнав" | fixed, `RN_FIX_LAT_SURNAME`: letter for letter ("иванов") when the Russian dictionary has the surname, or the English table lacks the word (-ov, -ev, -enko, -chuk, -sky) |
 | R49 | "-ing" is read "-ин" | "meeting" → "митин" | fixed, `RN_FIX_LAT_ING`: "-инг" |
 | R46 | an address is read as if its words were English text | "qwzkit.com" → unknown names guessed by transcription; now a known word is read, an unknown one spelled ("кью дабл ю зэд…") (the user's rule) | fixed, `RN_FIX_URL_READ` |
+| R50 | a name written in CamelCase is read as one English word | "RUAccent" → "руйцэнт" | fixed, `RN_FIX_LAT_CAMEL`: read part by part ("ар ю эксэнт"), a short or unknown all-caps part is spelled; only when every other part is a known word and the whole word is not |
 | R3a | a line that is only a date is read in the nominative even when the sentence before asks for the genitive | "Когда же это случилось?\n21 декабря" → "двадцать первое" (should be "первого") | open, for later (rare; the user, 2026-12-24) |
 | R46a | an address runs into the next words, and a Cyrillic word in a URL is spelled letter by letter | "wiki/Замок и" → "вики слэш З а м о к и" | fixed, `RN_FIX_URL_READ` |
 

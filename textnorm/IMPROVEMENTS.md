@@ -85,6 +85,7 @@ same number. All of them are on in the normal mode; flags 0 give the original ou
 - R48: Russian surnames in Latin letters are read in Russian ("Ivanov" → "иванов", was "ивэнав"). A capital is kept, so "Petrova" is stressed as the surname Петро́ва (was "петрова́").
 - A line that is only a date is read in the nominative: "21 декабря 1401" → "двадцать первое декабря …" (was "двадцать первого").
 - R49: "-ing" is "-инг" ("meeting" → "митинг", was "митин").
+- R50: CamelCase names are read part by part ("RUAccent" → "ар ю эксэнт", was "руйцэнт"; "PulseAudio", "DeepSeek" as two words); Silero → "сил+еро".
 
 - 2026-12-22, Vosk: ударения из наших словарей и омографы (были только из словаря модели). Слово с «+» сохраняет произношение из словаря Vosk (коне+чно остаётся «конешно»), меняется только ударная гласная; слова не из словаря читаются по правилам с нашим ударением (модэ+ль вместо мо́дэль).
 - 2026-12-22, словарь твёрдого «э» теперь у всех русских голосов наших модулей (Vosk, Shtorm, MMS и др.).
