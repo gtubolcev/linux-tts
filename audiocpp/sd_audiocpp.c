@@ -1134,7 +1134,7 @@ has_spelled_letters (const gchar *text)
       /* two letter names with a comma between them; the stress marks may
        * stand anywhere in them */
       const gchar *name = "(?:эй|би|си|ди|и|эф|джи|эйч|ай|джей|кей|эл|эм|эн|оу|пи|кью|ар|эс|ти|ю|ви|дабл ю|экс|уай|зэд)";
-      g_autofree gchar *pattern = g_strdup_printf ("(?<![а-яё])%s, %s(?![а-яё])", name, name);
+      g_autofree gchar *pattern = g_strdup_printf ("(?<![а-яё])%s[,;] %s(?![а-яё])", name, name);
 
       g_once_init_leave_pointer (&re, g_regex_new (pattern, G_REGEX_CASELESS, 0, NULL));
     }

@@ -497,8 +497,14 @@ ru_pauses (const gchar *text, gboolean lists, gboolean glue)
               break;
             }
         }
-      /* letters of a spelled address keep their short pauses */
-      if (lists && items >= 4 && !spelled (t + start, pos - start))
+      if (lists && items >= 4 && spelled (t + start, pos - start))
+        {
+          /* letters of a spelled address: Denis hardly pauses at a comma,
+           * a semicolon gives a short pause */
+          for (glong k = start; k < pos; k++)
+            ustr_add (out, t[k] == ',' ? ';' : t[k]);
+        }
+      else if (lists && items >= 4)
         {
           for (glong k = start; k < pos; k++)
             {
