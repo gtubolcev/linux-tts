@@ -165,6 +165,23 @@ static GThread *loader = NULL;
  * configuration file */
 static gchar *load_path = NULL, *state_path = NULL;
 
+/* <module>.busy: there from the start of a message until its first audio,
+ * so that the dialog can show that a slow synthesizer is at work */
+static gchar *busy_path = NULL;
+static gint busy = 0;                   /* atomic */
+
+static void
+set_busy (gboolean on)
+{
+  if (busy_path == NULL
+      || !g_atomic_int_compare_and_exchange (&busy, !on, on))
+    return;
+  if (!on)
+    unlink (busy_path);
+  else if (!g_file_set_contents (busy_path, "", 0, NULL))
+    TTS_DBG ("cannot write %s", busy_path);
+}
+
 /* tells the dialog what the loader does; any thread */
 static void
 write_state (const gchar *fmt, ...)
@@ -490,6 +507,10 @@ module_config (const char *configfile)
           name = g_strconcat (base, ".state", NULL);
           state_path = g_build_filename (dir, name, NULL);
           g_free (name);
+          name = g_strconcat (base, ".busy", NULL);
+          busy_path = g_build_filename (dir, name, NULL);
+          g_free (name);
+          unlink (busy_path);           /* left by a crash */
           /* a request left from before this module started is old news */
           stamp_load = stamp_of (load_path);
           write_state ("idle\n");
@@ -1458,6 +1479,7 @@ send_chunk (const gint16 *s, gsize n, int sample_rate)
   fputs ("\n705 AUDIO\n", stdout);
   fflush (stdout);
   pthread_mutex_unlock (&module_stdout_mutex);
+  set_busy (FALSE);
   return TRUE;
 }
 
@@ -1934,6 +1956,7 @@ speak_message (Msg *m)
   fflush (stdout);
   m->began = TRUE;
   pthread_mutex_unlock (&module_stdout_mutex);
+  set_busy (TRUE);
   take_config ();
   join_tail = FALSE;
   if (!copy_made)
@@ -1957,6 +1980,7 @@ speak_message (Msg *m)
       release_model ();
     }
   tts_copy_end (copy);
+  set_busy (FALSE);
 
   pthread_mutex_lock (&module_stdout_mutex);
   finish_locked (m);
@@ -2466,6 +2490,7 @@ exit_now (gboolean reply)
   if (probe_pid > 0)
     kill (probe_pid, SIGKILL);
   write_state ("idle\n");
+  set_busy (FALSE);
   if (reply)
     module_send ("210 OK QUIT\n");
   fflush (stdout);

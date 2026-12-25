@@ -271,8 +271,7 @@ def cmd_install(models, mid, force):
                                    stdout=lf, stderr=subprocess.STDOUT)
             if r.returncode != 0:
                 tail = log.read_text(errors="replace").strip().splitlines()[-3:]
-                raise Failure("convert", "conversion failed: "
-                              + convert_end(r.returncode, tail))
+                raise Failure("convert", convert_end(r.returncode, tail))
 
         for d in m["downloads"]:
             if d.get("keep"):

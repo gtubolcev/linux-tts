@@ -51,7 +51,16 @@ def dir_name(key):
 
 def licence_of(card):
     m = re.search(r"(?im)^[\s*-]*licen[sc]e\s*:\s*(.{1,200}?)\s*$", card)
-    return m.group(1) if m else "not stated"
+    if not m:
+        return "not stated"
+    licence = m.group(1)
+    # "See URL": the card names a page instead of a licence
+    url = re.search(r"(?im)^[\s*-]*URL\s*:\s*(https?://\S{1,200})", card)
+    if licence.lower().rstrip(".") == "see url" and url:
+        # the M-AILABS dataset states its terms (BSD-like) in its repository
+        return ("M-AILABS (BSD-like)" if "m-ailabs" in url.group(1)
+                else "see " + url.group(1))
+    return licence
 
 
 def model_entry(key):
