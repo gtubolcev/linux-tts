@@ -5,7 +5,7 @@ Description: pulse: do not crash when stopped while the connection is reopened
  of the connection being freed, and libpulse aborts the server ("Assertion
  'pthread_mutex_lock(&m->mutex) == 0' failed").  Guard the connection pointer
  with a lock.
-Forwarded: no
+Forwarded: https://github.com/brailcom/speechd/pull/1191
 
 --- a/src/audio/pulse.c
 +++ b/src/audio/pulse.c
