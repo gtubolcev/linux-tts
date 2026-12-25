@@ -69,10 +69,10 @@ gchar *ru_stress_apply_e (RuStress *s, const gchar *text, RuStressMark mark);
  * RU_STRESS_NONE; no dictionary */
 gchar *ru_stress_marks (const gchar *text, RuStressMark mark);
 
-/* marks the "о" of the one-syllable words that have no mark, except the
- * unstressed ones (по, до, под ...).  The stress stage leaves one-syllable
- * words bare; Silero then reads "он" as "ан".  An "я" that opens a sentence
- * is marked too: Silero all but drops it without a mark */
+/* marks the vowel of every one-syllable word that has no mark, except the
+ * "о" of the unstressed ones (по, до, под ...).  The stress stage leaves them
+ * bare, and Silero was trained with all of them marked (its accentor's
+ * stress_single_vowel): bare, "он" sounds as "ан", "врач" as "врч" */
 gchar *ru_stress_mono_o (const gchar *text, RuStressMark mark);
 
 /* "о́й" before a consonant gets its "о" twice, for Supertonic, which says
