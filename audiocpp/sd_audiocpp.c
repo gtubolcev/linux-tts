@@ -55,6 +55,10 @@
  *                                      float WAV), for cloning families
  *   voice-id=                          or a voice the model has itself
  *   speaker=                           a speaker of a multi-speaker voice
+ *   gain=14                            dB added to a quiet voice (-30..30); a
+ *                                      manifest without it takes it from the
+ *                                      package's <AUDIOCPP_MANIFESTS>/<dir>.ini
+ *                                      of the same model file
  *                                      (Piper), a name or a number
  *   language=                          another language than the model's
  *   phoneme-language=                  the phonemizer's language (default
@@ -80,6 +84,7 @@
 
 #include <dlfcn.h>
 #include <errno.h>
+#include <math.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -159,6 +164,7 @@ typedef struct
   gchar *voice_id;           /* NULL: none */
   gchar *speaker;            /* NULL: none */
   gchar *phoneme_lang;       /* with phonemizer=kokoro */
+  float gain;                /* the audio is multiplied by it */
   /* the reference while the model is loaded */
   float *samples;
   gsize frames;
@@ -438,10 +444,43 @@ kokoro_ready (const gchar *dir, const gchar *lang)
 }
 #endif
 
+/* the package's manifest of the model installed in @dir, NULL: none, or of
+ * another model file */
+static GKeyFile *
+packaged_manifest (const gchar *dir, const gchar *file)
+{
+#ifdef AUDIOCPP_MANIFESTS
+  g_autofree gchar *id = g_path_get_basename (dir);
+  g_autofree gchar *name = g_strconcat (id, ".ini", NULL);
+  g_autofree gchar *path = g_build_filename (AUDIOCPP_MANIFESTS, name, NULL);
+  GKeyFile *kf = g_key_file_new ();
+
+  if (g_key_file_load_from_file (kf, path, G_KEY_FILE_NONE, NULL))
+    {
+      g_autofree gchar *its = key_string (kf, "model", "file");
+
+      if (g_strcmp0 (its, file) == 0)
+        return kf;
+    }
+  g_key_file_free (kf);
+#endif
+  return NULL;
+}
+
+/* gain= of a voice section in dB: the manifest's, else the package's */
+static double
+voice_gain (GKeyFile *kf, GKeyFile *packaged, const gchar *group)
+{
+  GKeyFile *from = g_key_file_has_key (kf, group, "gain", NULL) ? kf : packaged;
+  double db = from != NULL ? g_key_file_get_double (from, group, "gain", NULL) : 0.0;
+
+  return db >= -30.0 && db <= 30.0 ? db : 0.0;
+}
+
 static void
 add_voice (Model *m, const gchar *synth, const gchar *lang, const gchar *id,
            const gchar *gender, const gchar *reference, const gchar *voice_id,
-           const gchar *phoneme_lang, const gchar *speaker)
+           const gchar *phoneme_lang, const gchar *speaker, double gain_db)
 {
   gchar *full = id != NULL ? g_strdup_printf ("%s-%s-%s", synth, lang, id)
                            : g_strdup_printf ("%s-%s", synth, lang);
@@ -478,6 +517,7 @@ add_voice (Model *m, const gchar *synth, const gchar *lang, const gchar *id,
   v->reference = g_strdup (reference);
   v->voice_id = g_strdup (voice_id);
   v->speaker = g_strdup (speaker);
+  v->gain = (float) pow (10.0, gain_db / 20.0);
   v->phoneme_lang = m->kokoro ? g_strdup (phoneme_lang) : NULL;
   if (gender != NULL && strcmp (gender, "male") != 0 && strcmp (gender, "female") != 0)
     gender = NULL;
@@ -491,6 +531,7 @@ add_model_dir (const gchar *dir)
 {
   /* here, not where they are set: a "goto out" must not jump over them */
   g_autofree gchar *base_name = NULL, *low_name = NULL;
+  g_autoptr (GKeyFile) packaged = NULL;
   gchar *ini = g_build_filename (dir, MANIFEST, NULL);
   GKeyFile *kf = g_key_file_new ();
   GError *error = NULL;
@@ -610,6 +651,7 @@ add_model_dir (const gchar *dir)
   languages = g_key_file_get_string_list (kf, "model", "languages", NULL, NULL);
   m->multilingual = languages != NULL;
   groups = g_key_file_get_groups (kf, NULL);
+  packaged = packaged_manifest (dir, file);
   for (gchar **g = groups; *g != NULL; g++)
     {
       gchar *gender, *ref, *vid, *vlang, *refpath, *plang, *speaker;
@@ -623,14 +665,16 @@ add_model_dir (const gchar *dir)
       vlang = key_string (kf, *g, "language");
       plang = key_string (kf, *g, "phoneme-language");
       speaker = key_string (kf, *g, "speaker");
+      /* before the name is stripped out of the group's */
+      double gain = voice_gain (kf, packaged, *g);
       refpath = ref != NULL ? model_file (dir, ref) : NULL;
       if (vlang == NULL && languages != NULL)
         for (gchar **l = languages; *l != NULL; l++)
           add_voice (m, synth, *l, g_strstrip (*g + 6), gender, refpath, vid, plang,
-                     speaker);
+                     speaker, gain);
       else
         add_voice (m, synth, vlang != NULL ? vlang : lang, g_strstrip (*g + 6), gender, refpath,
-                   vid, plang, speaker);
+                   vid, plang, speaker, gain);
       g_free (speaker);
       g_free (plang);
       g_free (gender);
@@ -640,7 +684,7 @@ add_model_dir (const gchar *dir)
       g_free (refpath);
     }
   if (sections == 0)
-    add_voice (m, synth, lang, NULL, NULL, NULL, NULL, NULL, NULL);
+    add_voice (m, synth, lang, NULL, NULL, NULL, NULL, NULL, NULL, 0.0);
   /* the model stays known even without voices: they point at it */
   g_ptr_array_add (models, m);
 
@@ -1131,12 +1175,25 @@ prebuffer_ready (double made, double producing, double expected,
   return (expected - made) / MAX (speed, 0.001) <= lead + expected / tempo;
 }
 
+/* the gain of the voice being synthesized */
+static float request_gain = 1.0f;
+
 /* sends audio unless warming up: FALSE once stopped */
 static gboolean
 send (Model *m, const float *s, gsize n, int rate, gboolean really)
 {
+  g_autofree float *scaled = NULL;
+
   if (!really)
     return TRUE;
+  /* before the frame trims quiet samples at joins; it clips the peaks */
+  if (request_gain != 1.0f)
+    {
+      scaled = g_new (float, n);
+      for (gsize i = 0; i < n; i++)
+        scaled[i] = s[i] * request_gain;
+      s = scaled;
+    }
   /* the frame speeds the audio up by what the model did not do */
   return m->speed ? tts_audio_float (s, n, rate) : tts_audio_float_at (s, n, rate, 1.0);
 }
@@ -1347,6 +1404,7 @@ synthesize (Model *m, TtsVoice *tv, const gchar *text, double speed, double temp
   audiocpp_status stream_st;
   gboolean ok_send = TRUE;
 
+  request_gain = ((Voice *) tv->data)->gain;
   if (rq == NULL)
     {
       /* without an error: no phonemes in the text, nothing to say */

@@ -324,7 +324,9 @@ if get_option('audiocpp').require(audiocpp_ok,
   # Kokoro's phonemes, the front end in kokoro/ (phonemizer=kokoro)
   acpp_src = ['audiocpp/sd_audiocpp.c']
   acpp_deps = [acpp_dep]
-  acpp_cargs = []
+  # the manifests of the catalogue (a voice's gain)
+  acpp_cargs = ['-DAUDIOCPP_MANIFESTS="@0@"'.format(get_option('prefix') / get_option('datadir')
+    / 'speech-dispatcher-audiocpp' / 'models')]
   if espeak.found()
     acpp_src += ['kokoro/espeak-g2p.c', 'kokoro/en-g2p.c', 'kokoro/en-tagger.c',
                  'kokoro/ru-g2p.c']
