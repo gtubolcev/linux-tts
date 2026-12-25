@@ -55,7 +55,8 @@
  *                                      float WAV), for cloning families
  *   voice-id=                          or a voice the model has itself
  *   speaker=                           a speaker of a multi-speaker voice
- *   gain=14                            dB added to a quiet voice (-30..30); a
+ *   gain=14                            dB added to a quiet voice (-30..30), its
+ *                                      peaks compressed softly; a
  *                                      manifest without it takes it from the
  *                                      package's <AUDIOCPP_MANIFESTS>/<dir>.ini
  *                                      of the same model file
@@ -1186,12 +1187,19 @@ send (Model *m, const float *s, gsize n, int rate, gboolean really)
 
   if (!really)
     return TRUE;
-  /* before the frame trims quiet samples at joins; it clips the peaks */
+  /* before the frame trims quiet samples at joins */
   if (request_gain != 1.0f)
     {
       scaled = g_new (float, n);
       for (gsize i = 0; i < n; i++)
-        scaled[i] = s[i] * request_gain;
+        {
+          float v = s[i] * request_gain, a = fabsf (v);
+
+          /* a raised peak is compressed softly, not clipped */
+          if (request_gain > 1.0f && a > 0.7f)
+            v = copysignf (0.7f + 0.29f * tanhf ((a - 0.7f) / 0.29f), v);
+          scaled[i] = v;
+        }
       s = scaled;
     }
   /* the frame speeds the audio up by what the model did not do */
