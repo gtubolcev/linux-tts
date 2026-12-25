@@ -724,6 +724,110 @@ ru_stress_mono_o (const gchar *text, RuStressMark mark)
   return g_string_free (out, FALSE);
 }
 
+static gboolean
+is_ru_word_char (gunichar c)
+{
+  gunichar l = g_unichar_tolower (c);
+
+  return c == '+' || c == 0x0301 || (l >= 0x0430 && l <= 0x044F) || l == 0x0451;
+}
+
+/* what follows a word ends a phrase: a punctuation mark, a dash or the end
+ * of the text.  *comma: the phrase goes on after it */
+static gboolean
+phrase_ends (const gchar *p, gboolean *comma)
+{
+  gboolean space = FALSE;
+  gunichar c;
+
+  for (;; p = g_utf8_next_char (p))
+    {
+      c = g_utf8_get_char (p);
+      if (g_unichar_isspace (c))
+        space = TRUE;
+      else if (c == 0 || g_utf8_strchr ("\"'»”“’)]", -1, c) == NULL)
+        break;
+    }
+  *comma = c != 0 && (g_utf8_strchr (",;:—–", -1, c) != NULL || (c == '-' && space));
+  return c == 0 || *comma || g_utf8_strchr (".!?…", -1, c) != NULL;
+}
+
+gchar *
+ru_stress_mono_final (const gchar *text, RuStressMark mark)
+{
+  /* unstressed at the end of a phrase too */
+  static const char *const particles[] = { "б", "бы", "де", "ж", "же", "ка", "ли", "ль",
+                                           "мол", "то", NULL };
+  /* unstressed before a comma ("и, как всегда"), stressed as a letter's
+   * name at the end of a sentence */
+  static const char *const conjunctions[] = { "а", "и", "но", NULL };
+  GString *out = g_string_new (NULL);
+  gunichar before = 0;          /* the character before the word */
+
+  if (mark == RU_STRESS_NONE)
+    {
+      g_string_free (out, TRUE);
+      return g_strdup (text);
+    }
+  for (const gchar *p = text; *p != '\0';)
+    {
+      const gchar *q = p;
+      int vowels = 0;
+      gboolean marked = FALSE, comma = FALSE;
+
+      /* a word, the hyphenated parts with it: "кто-то" has two vowels */
+      while (*q != '\0')
+        {
+          gunichar c = g_utf8_get_char (q), l = g_unichar_tolower (c);
+
+          if (c == '-' && q > p && is_ru_word_char (g_utf8_get_char (q + 1)))
+            {
+              q++;
+              continue;
+            }
+          if (!is_ru_word_char (c))
+            break;
+          if (c == '+' || c == 0x0301)
+            marked = TRUE;
+          else if (l == 0x0451 || g_utf8_strchr ("аеиоуыэюя", -1, l) != NULL)
+            vowels++;
+          q = g_utf8_next_char (q);
+        }
+      if (q == p)
+        {
+          q = g_utf8_next_char (p);
+          g_string_append_len (out, p, q - p);
+          before = g_utf8_get_char (p);
+          p = q;
+          continue;
+        }
+      /* not an ending written after a hyphen or a number: "2-я" */
+      gboolean mark_it = vowels == 1 && !marked && before != '-'
+                         && !g_unichar_isdigit (before) && phrase_ends (q, &comma);
+      if (mark_it)
+        {
+          g_autofree gchar *low = g_utf8_strdown (p, q - p);
+
+          mark_it = !g_strv_contains (particles, low)
+                    && !(comma && g_strv_contains (conjunctions, low));
+        }
+      for (const gchar *k = p; k < q; k = g_utf8_next_char (k))
+        {
+          gunichar c = g_utf8_get_char (k), l = g_unichar_tolower (c);
+          gboolean st = mark_it && (l == 0x0451 || g_utf8_strchr ("аеиоуыэюя", -1, l) != NULL);
+
+          if (st && mark == RU_STRESS_PLUS)
+            g_string_append_c (out, '+');
+          g_string_append_unichar (out, c);
+          if (st && mark == RU_STRESS_ACUTE)
+            g_string_append_unichar (out, 0x0301);
+          before = c;
+        }
+      p = q;
+    }
+  return g_string_free (out, FALSE);
+}
+
 gchar *
 ru_stress_unmark_oj (const gchar *text)
 {

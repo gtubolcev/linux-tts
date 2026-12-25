@@ -36,6 +36,21 @@ static const char *const cases[][2] = {
   { "по-юго", "по-ю́го" },
 };
 
+static const char *const final_cases[][2] = {
+  { "Мы пошли в парк.", "Мы пошли в п+арк." },
+  { "Парк, лес и луг", "П+арк, лес и л+уг" },
+  { "Он врач, а она нет!", "Он вр+ач, а она н+ет!" },
+  { "Вот наш «дом»: тут.", "Вот наш «д+ом»: т+ут." },
+  { "Кот — зверь", "К+от — зв+ерь" },
+  { "кот - зверь", "к+от - зв+ерь" },
+  { "Ну что же? Да ты что ли…", "Ну что же? Да ты что ли…" },
+  { "кто-то, из-за, 2-я.", "кто-то, из-за, 2-я." },
+  { "и, но, а. Это буква А.", "и, но, +а. Это буква +А." },
+  { "в п+арк. в па\xcc\x81рк.", "в п+арк. в па\xcc\x81рк." },
+  { "Я за, всё.", "Я з+а, вс+ё." },
+  { "в парк у дома", "в парк у дома" },
+};
+
 int
 main (void)
 {
@@ -56,6 +71,14 @@ main (void)
 
       if (g_strcmp0 (got, cases[i][1]) != 0)
         g_printerr ("%s: %s, expected %s\n", cases[i][0], got, cases[i][1]), failed++;
+      g_free (got);
+    }
+  for (guint i = 0; i < G_N_ELEMENTS (final_cases); i++)
+    {
+      gchar *got = ru_stress_mono_final (final_cases[i][0], RU_STRESS_PLUS);
+
+      if (g_strcmp0 (got, final_cases[i][1]) != 0)
+        g_printerr ("%s: %s, expected %s\n", final_cases[i][0], got, final_cases[i][1]), failed++;
       g_free (got);
     }
   ru_stress_free (s);
