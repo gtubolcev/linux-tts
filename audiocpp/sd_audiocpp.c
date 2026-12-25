@@ -489,6 +489,8 @@ add_voice (Model *m, const gchar *synth, const gchar *lang, const gchar *id,
 static void
 add_model_dir (const gchar *dir)
 {
+  /* here, not where they are set: a "goto out" must not jump over them */
+  g_autofree gchar *base_name = NULL, *low_name = NULL;
   gchar *ini = g_build_filename (dir, MANIFEST, NULL);
   GKeyFile *kf = g_key_file_new ();
   GError *error = NULL;
@@ -600,8 +602,8 @@ add_model_dir (const gchar *dir)
    * audio ("джи" is heard as "жи", "дом" as "бом"); after a quotation mark,
    * which the model reads as a moment of silence, it is there
    * (2026-12-25) */
-  g_autofree gchar *base_name = g_path_get_basename (m->path);
-  g_autofree gchar *low_name = g_ascii_strdown (base_name, -1);
+  base_name = g_path_get_basename (m->path);
+  low_name = g_ascii_strdown (base_name, -1);
   m->onset_quote = strcmp (m->family, "piper_tts") == 0 && g_str_has_prefix (lang, "ru")
                    && strstr (low_name, "ruslan") != NULL;
 
