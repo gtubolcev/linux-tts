@@ -1,3 +1,4 @@
 reload-leaks.patch
 reload-race.patch
 symbols-norep.patch
+pulse-race.patch
