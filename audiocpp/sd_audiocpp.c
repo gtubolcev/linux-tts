@@ -1407,6 +1407,30 @@ done:
 
 
 
+/* Silero misreads the last word of a text without a mark at its end ("два
+ * гла́за" sounds as "глаза́", listening test 2026-12-25). NULL: there is one */
+static gchar *
+close_sentence (const gchar *text)
+{
+  const gchar *end = text + strlen (text);
+  gunichar c = 0;
+
+  while (end > text)
+    {
+      const gchar *prev = g_utf8_prev_char (end);
+
+      c = g_utf8_get_char (prev);
+      if (!g_unichar_isspace (c))
+        break;
+      end = prev;
+    }
+  if (end == text || !(g_unichar_isalnum (c) || c == '+' || c == 0x301))
+    return NULL;
+  return g_strdup_printf ("%.*s.", (int) (end - text), text);
+}
+
+
+
 /* in the worker */
 static gboolean
 audiocpp_speak (const TtsPiece *p, GError **error)
@@ -1418,7 +1442,10 @@ audiocpp_speak (const TtsPiece *p, GError **error)
   request_pitch = p->settings->pitch;
   if (p->first)
     play_end = 0;
-  return synthesize (m, p->voice, p->text, m->speed ? tts_model_speed (p->settings) : 1.0,
+  g_autofree gchar *closed = NULL;
+  if (m->family != NULL && strcmp (m->family, "silero_tts") == 0)
+    closed = close_sentence (p->text);
+  return synthesize (m, p->voice, closed != NULL ? closed : p->text, m->speed ? tts_model_speed (p->settings) : 1.0,
                      tts_playback_speed (p->settings)
                      / (m->speed ? tts_model_speed (p->settings) : 1.0), TRUE, error);
 }

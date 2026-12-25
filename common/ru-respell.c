@@ -418,6 +418,33 @@ ru_respell (const gchar *text)
   return ru_respell_voice (text, NULL);
 }
 
+/* two letter names in a row, "джи, ти": the normalizer spelling a word */
+static gboolean
+spelled (const gunichar *t, glong n)
+{
+  static const gchar *const names[] = {
+    "эй", "би", "си", "ди", "и", "эф", "джи", "эйч", "ай", "джей", "кей", "эл", "эм", "эн", "оу",
+    "пи", "кью", "ар", "эс", "ти", "ю", "ви", "экс", "уай", "зэд", "дабл ю", NULL };
+  GString *word = g_string_new (NULL);
+  gboolean letter = FALSE, found = FALSE;
+
+  for (glong k = 0; k <= n && !found; k++)
+    if (k == n || t[k] == ',')
+      {
+        gboolean this = g_strv_contains (names, g_strstrip (word->str));
+
+        found = this && letter;
+        letter = this;
+        g_string_truncate (word, 0);
+      }
+    else if (t[k] != '+' && t[k] != 0x301)
+      g_string_append_unichar (word, g_unichar_tolower (t[k]));
+  g_string_free (word, TRUE);
+  return found;
+}
+
+
+
 /* Pauses of the written text, for every Russian voice and engine: a dash with
  * spaces around it is a pause that the engines drop ("мол — ряд", listened
  * 2026-12-19), so it becomes a comma.  Piper Denis runs a comma-separated list of single words together ("соль,
@@ -470,7 +497,8 @@ ru_pauses (const gchar *text, gboolean lists, gboolean glue)
               break;
             }
         }
-      if (lists && items >= 4)
+      /* letters of a spelled address keep their short pauses */
+      if (lists && items >= 4 && !spelled (t + start, pos - start))
         {
           for (glong k = start; k < pos; k++)
             {
