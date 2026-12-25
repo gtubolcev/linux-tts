@@ -1129,6 +1129,19 @@ send (Model *m, const float *s, gsize n, int rate, gboolean really)
   return m->speed ? tts_audio_float (s, n, rate) : tts_audio_float_at (s, n, rate, 1.0);
 }
 
+#define LETTER_NAMES "(?:эй|би|си|ди|и|эф|джи|эйч|ай|джей|кей|эл|эм|эн|оу|пи|кью|ар|эс|ти|ю|ви|дабл ю|экс|уай|зэд)"
+
+/* @text without stress marks */
+static gchar *
+unmarked (const gchar *text)
+{
+  g_auto (GStrv) parts = g_strsplit (text, "+", -1);
+  g_autofree gchar *unplussed = g_strjoinv ("", parts);
+  g_auto (GStrv) parts2 = g_strsplit (unplussed, "\xcc\x81", -1);
+
+  return g_strjoinv ("", parts2);
+}
+
 /* Piper's pauses at the commas between spelled letters are too long
  * (listening test 2026-12-25): in a text with an address spelled out, every
  * silence inside the audio is cut to PAUSE_CAP_MS */
@@ -1143,15 +1156,11 @@ has_spelled_letters (const gchar *text)
     {
       /* two letter names with a comma between them; the stress marks may
        * stand anywhere in them */
-      const gchar *name = "(?:эй|би|си|ди|и|эф|джи|эйч|ай|джей|кей|эл|эм|эн|оу|пи|кью|ар|эс|ти|ю|ви|дабл ю|экс|уай|зэд)";
-      g_autofree gchar *pattern = g_strdup_printf ("(?<![а-яё])%s[,;] %s(?![а-яё])", name, name);
-
-      g_once_init_leave_pointer (&re, g_regex_new (pattern, G_REGEX_CASELESS, 0, NULL));
+      g_once_init_leave_pointer (&re, g_regex_new ("(?<![а-яё])" LETTER_NAMES "[,;] "
+                                                   LETTER_NAMES "(?![а-яё])",
+                                                   G_REGEX_CASELESS, 0, NULL));
     }
-  g_auto (GStrv) parts = g_strsplit (text, "+", -1);
-  g_autofree gchar *unplussed = g_strjoinv ("", parts);
-  g_auto (GStrv) parts2 = g_strsplit (unplussed, "\xcc\x81", -1);
-  g_autofree gchar *plain = g_strjoinv ("", parts2);
+  g_autofree gchar *plain = unmarked (text);
 
   return re != NULL && g_regex_match (re, plain, 0, NULL);
 }
@@ -1202,6 +1211,115 @@ cap_pauses (const float *s, gsize n, int rate)
   return out;
 }
 
+/* Piper and Silero run spelled letters together ("ю, би" sounds as one
+ * word, the last ones are unclear: listening test 2026-12-25), so each letter
+ * of a run is synthesized alone, with these silences after it */
+#define LETTER_GAP_MS 130
+#define SIGN_GAP_MS 300         /* before "собака", "точка" after a letter */
+#define EDGE_MS 20              /* silence kept at the ends of a unit */
+
+/* The units of a text with a run of three or more letter names between commas
+ * or semicolons (the first one may end a longer part, "на кью, дабл ю, зэд"):
+ * each letter alone, the rest joined as it was.  @trail gets the silence after
+ * each unit in ms.  NULL: there is no run. */
+static GPtrArray *
+spelled_units (const gchar *text, GArray *trail)
+{
+  static GRegex *whole, *ending;
+
+  if (g_once_init_enter_pointer (&whole))
+    {
+      ending = g_regex_new ("(?<![а-яё])" LETTER_NAMES "[.!?,:;]*$", G_REGEX_CASELESS, 0, NULL);
+      g_once_init_leave_pointer (&whole, g_regex_new ("^" LETTER_NAMES "[.!?,:;]*$",
+                                                      G_REGEX_CASELESS, 0, NULL));
+    }
+
+  /* parts, and between each two of them the sign they were split at */
+  g_auto (GStrv) tok = g_regex_split_simple ("([,;]) ", text, 0, 0);
+  guint n = (g_strv_length (tok) + 1) / 2;
+  g_autofree gboolean *run = g_new0 (gboolean, n + 1);
+  gboolean found = FALSE;
+
+  for (guint i = 0; i < n;)
+    {
+      g_autofree gchar *plain = unmarked (tok[2 * i]);
+      guint j = i + 1;
+
+      if (!g_regex_match (ending, plain, 0, NULL))
+        {
+          i++;
+          continue;
+        }
+      while (j < n)
+        {
+          g_autofree gchar *next = unmarked (tok[2 * j]);
+
+          if (!g_regex_match (whole, next, 0, NULL))
+            break;
+          j++;
+        }
+      if (j - i >= 3)
+        {
+          found = TRUE;
+          for (guint k = i; k < j; k++)
+            run[k] = TRUE;
+        }
+      i = j;
+    }
+  if (!found)
+    return NULL;
+
+  GPtrArray *units = g_ptr_array_new_with_free_func (g_free);
+  GString *cur = g_string_new (tok[0]);
+
+  for (guint k = 1; k <= n; k++)
+    {
+      int ms;
+
+      if (k < n && !run[k] && !run[k - 1])
+        {
+          g_string_append_printf (cur, "%s %s", tok[2 * k - 1], tok[2 * k]);
+          continue;
+        }
+      if (k < n)
+        ms = run[k - 1] && !run[k] ? SIGN_GAP_MS : LETTER_GAP_MS;
+      else
+        ms = run[k - 1] ? LETTER_GAP_MS : 0;  /* the run may go on in the next piece */
+      if (cur->len > 0 && strchr (".!?,:;", cur->str[cur->len - 1]) == NULL)
+        g_string_append_c (cur, '.');
+      g_ptr_array_add (units, g_strdup (cur->str));
+      g_array_append_val (trail, ms);
+      g_string_assign (cur, k < n ? tok[2 * k] : "");
+    }
+  g_string_free (cur, TRUE);
+  return units;
+}
+
+/* @s without the silence at its ends, and @trail_ms of silence after it */
+static GArray *
+unit_audio (const float *s, gsize n, int rate, int trail_ms)
+{
+  GArray *out = g_array_sized_new (FALSE, TRUE, sizeof (float), n);
+  gsize margin = (gsize) rate * EDGE_MS / 1000, from = 0, to = n;
+  float peak = 0, quiet;
+
+  for (gsize k = 0; k < n; k++)
+    peak = MAX (peak, ABS (s[k]));
+  quiet = peak / 100;
+  while (from < n && ABS (s[from]) <= quiet)
+    from++;
+  while (to > from && ABS (s[to - 1]) <= quiet)
+    to--;
+  from = from > margin ? from - margin : 0;
+  to = MIN (to + margin, n);
+  g_array_append_vals (out, s + from, to - from);
+  g_array_set_size (out, out->len + (gsize) rate * trail_ms / 1000);
+  return out;
+}
+
+/* >= 0 while a unit of a spelled run is synthesized: its trailing silence */
+static int unit_trail_ms = -1;
+
 static gboolean
 synthesize (Model *m, TtsVoice *tv, const gchar *text, double speed, double tempo,
             gboolean really, GError **error)
@@ -1237,16 +1355,25 @@ synthesize (Model *m, TtsVoice *tv, const gchar *text, double speed, double temp
       if (ok && result_audio (res, &s, &n, &rate))
         {
           first = g_get_monotonic_time ();
-          total = n;
-          if (strcmp (m->family, "piper_tts") == 0 && has_spelled_letters (text))
-            {
-              g_autoptr (GArray) capped = cap_pauses (s, n, rate);
 
-              total = capped->len;
-              send (m, (const float *) capped->data, capped->len, rate, really);
+          g_autoptr (GArray) capped = NULL;
+          g_autoptr (GArray) unit = NULL;
+
+          if (strcmp (m->family, "piper_tts") == 0
+              && (unit_trail_ms >= 0 || has_spelled_letters (text)))
+            {
+              capped = cap_pauses (s, n, rate);
+              s = (const float *) capped->data;
+              n = capped->len;
             }
-          else
-            send (m, s, n, rate, really);
+          if (unit_trail_ms >= 0)
+            {
+              unit = unit_audio (s, n, rate, unit_trail_ms);
+              s = (const float *) unit->data;
+              n = unit->len;
+            }
+          total = n;
+          send (m, s, n, rate, really);
         }
       if (res != NULL)
         audiocpp_result_free (res);
@@ -1452,12 +1579,34 @@ audiocpp_speak (const TtsPiece *p, GError **error)
   request_pitch = p->settings->pitch;
   if (p->first)
     play_end = 0;
+  gboolean silero = g_strcmp0 (m->family, "silero_tts") == 0;
+  double speed = m->speed ? tts_model_speed (p->settings) : 1.0;
+  double tempo = tts_playback_speed (p->settings) / speed;
+
+  if (!m->streaming && (silero || g_strcmp0 (m->family, "piper_tts") == 0))
+    {
+      g_autoptr (GArray) trail = g_array_new (FALSE, FALSE, sizeof (int));
+      g_autoptr (GPtrArray) units = spelled_units (p->text, trail);
+
+      if (units != NULL)
+        {
+          gboolean ok = TRUE;
+
+          for (guint i = 0; ok && i < units->len && !tts_stopped (); i++)
+            {
+              unit_trail_ms = g_array_index (trail, int, i) / speed;
+              ok = synthesize (m, p->voice, g_ptr_array_index (units, i), speed, tempo,
+                               TRUE, error);
+            }
+          unit_trail_ms = -1;
+          return ok;
+        }
+    }
+
   g_autofree gchar *closed = NULL;
-  if (m->family != NULL && strcmp (m->family, "silero_tts") == 0)
+  if (silero)
     closed = close_sentence (p->text);
-  return synthesize (m, p->voice, closed != NULL ? closed : p->text, m->speed ? tts_model_speed (p->settings) : 1.0,
-                     tts_playback_speed (p->settings)
-                     / (m->speed ? tts_model_speed (p->settings) : 1.0), TRUE, error);
+  return synthesize (m, p->voice, closed != NULL ? closed : p->text, speed, tempo, TRUE, error);
 }
 
 
