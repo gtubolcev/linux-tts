@@ -171,6 +171,13 @@ respell (gchar *s, const gchar *lang, RuStressMark mark)
   acute = mark == RU_STRESS_PLUS ? ru_stress_marks (s, RU_STRESS_ACUTE) : g_strdup (s);
   spelled = ru_respell (acute);
   hard = keep_hard_g (spelled);
+  if (mark == RU_STRESS_ACUTE)          /* an engine that reads with espeak-ng */
+    {
+      gchar *joined = ru_join_particles (hard);
+
+      g_free (hard);
+      hard = joined;
+    }
   r = mark == RU_STRESS_PLUS ? ru_stress_marks (hard, RU_STRESS_PLUS) : g_strdup (hard);
   g_free (hard);
   g_free (spelled);

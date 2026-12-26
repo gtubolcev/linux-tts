@@ -623,5 +623,105 @@ ru_respell_voice (const gchar *text, const gchar *voice)
   return ustr_free_utf8 (out);
 }
 
+/* espeak-ng gives "-то" and "-ка" a full vowel and "-нибудь", "-либо" a second
+ * stress, after a marked word nearly always ("како́й-то" was heard with a
+ * clear "о", 2026-12-26).  Written as one word the particle stays unstressed.
+ * The word needs a stress for that: it has a mark or ё, or one vowel, which
+ * then gets the mark; else it is left as written.  Before "то" and "ка" the
+ * voiced consonants at its end are written voiceless, as they are said
+ * ("гвоздь-то" -> "гвостьто"), or espeak-ng keeps some of them voiced. */
+static glong
+particle_at (const gunichar *t, glong n, glong i, gchar **particle)
+{
+  static const char *const particles[] = { "то", "ка", "нибудь", "либо" };
 
+  for (guint p = 0; p < G_N_ELEMENTS (particles); p++)
+    {
+      const gchar *want = particles[p];
+      glong j = i;
 
+      for (; j < n && (t[j] == ACUTE || (*want != '\0' && t[j] == g_utf8_get_char (want))); j++)
+        if (t[j] != ACUTE)
+          want = g_utf8_next_char (want);
+      if (*want == '\0' && (j == n || !g_unichar_isalpha (t[j])))
+        {
+          *particle = (gchar *) particles[p];
+          return j;
+        }
+    }
+  return 0;
+}
+
+static void
+devoice_end (gunichar *w, glong n)
+{
+  static const gunichar voiced[] = { 0x0431, 0x0432, 0x0433, 0x0434, 0x0436, 0x0437 };
+  static const gunichar voiceless[] = { 0x043F, 0x0444, 0x043A, 0x0442, 0x0448, 0x0441 };
+
+  for (glong k = n - 1; k >= 0; k--)
+    {
+      gunichar c = g_unichar_tolower (w[k]);
+      guint v = 0;
+
+      if (c == 0x044C) /* ь */
+        continue;
+      while (v < G_N_ELEMENTS (voiced) && voiced[v] != c)
+        v++;
+      if (v == G_N_ELEMENTS (voiced))
+        return;
+      w[k] = c == w[k] ? voiceless[v] : g_unichar_toupper (voiceless[v]);
+    }
+}
+
+gchar *
+ru_join_particles (const gchar *text)
+{
+  glong n;
+  gunichar *t = g_utf8_to_ucs4_fast (text, -1, &n);
+  UStr *out = ustr_new ();
+  glong start = 0;              /* in out: where the word before begins */
+
+  for (glong i = 0; i < n;)
+    {
+      gunichar *w = (gunichar *) out->data;
+      glong len = out->len - start, end, vowels = 0, last = -1;
+      gboolean stressed = FALSE;
+      gchar *particle = NULL;
+
+      if (t[i] != '-' || len == 0 || (end = particle_at (t, n, i + 1, &particle)) == 0)
+        {
+          ustr_add (out, t[i]);
+          if (!is_ru_letter (t[i]) && t[i] != ACUTE)
+            start = out->len;
+          i++;
+          continue;
+        }
+      for (glong k = start; k < (glong) out->len; k++)
+        {
+          gunichar c = g_unichar_tolower (w[k]);
+
+          if (is_ru_vowel (c))
+            vowels++, last = k;
+          stressed = stressed || c == ACUTE || c == 0x0451;
+        }
+      if (!stressed && vowels != 1)
+        {
+          ustr_add (out, t[i++]);
+          start = out->len;
+          continue;
+        }
+      if (!stressed)
+        {
+          gunichar acute = ACUTE;
+
+          g_array_insert_val (out, last + 1, acute);
+        }
+      if (strcmp (particle, "то") == 0 || strcmp (particle, "ка") == 0)
+        devoice_end ((gunichar *) out->data + start, out->len - start);
+      for (const gchar *p = particle; *p != '\0'; p = g_utf8_next_char (p))
+        ustr_add (out, g_utf8_get_char (p));
+      i = end;
+    }
+  g_free (t);
+  return ustr_free_utf8 (out);
+}

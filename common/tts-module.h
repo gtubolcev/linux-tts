@@ -86,6 +86,8 @@ typedef struct
   gboolean respell;      /* Russian words written the way they are said
                           * (ого -> ово ...) for espeak-ng, whose word
                           * exceptions do not see through a stress mark */
+  gboolean join_particles; /* with respell, for espeak-ng: "-то", "-ка" ...
+                          * joined to their word (ru_join_particles) */
   gboolean hard_e;       /* without respell: only the loanwords with a hard
                           * consonant before е written with э (ru_hard_e),
                           * for a voice heard to read them soft */

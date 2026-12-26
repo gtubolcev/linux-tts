@@ -178,6 +178,7 @@ install_data('data/silero-stress/models.json', install_dir: ru_share / 'silero' 
 test('tts-config', executable('tts-config-test', 'common/tts-config-test.c', 'common/tts-config.c',
   include_directories: common_inc, dependencies: glib))
 test('ru-stress', executable('ru-stress-test', 'common/ru-stress-test.c', 'common/ru-stress.c',
+  'common/ru-respell.c',
   include_directories: common_inc, dependencies: glib))
 test('user-stress', executable('user-stress-test', 'common/user-stress-test.c',
   'common/user-stress.c', include_directories: common_inc, dependencies: glib))

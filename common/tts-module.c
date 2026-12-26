@@ -1970,6 +1970,12 @@ profile_text (const TtsTextProfile *prof, const gchar *text, const gchar *lang,
 
       g_free (s);
       s = r;
+      if (prof->join_particles)
+        {
+          r = ru_join_particles (s);
+          g_free (s);
+          s = r;
+        }
       if (prof->unmark_oj)
         {
           r = ru_stress_unmark_oj (s);

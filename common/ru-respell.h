@@ -19,6 +19,11 @@ gchar *ru_respell (const gchar *text);
  * by listening) is written the safe way; voice NULL: as ru_respell() */
 gchar *ru_respell_voice (const gchar *text, const gchar *voice);
 
+/* for espeak-ng, after the respelling: "-то", "-ка", "-нибудь" and "-либо"
+ * are joined to their word ("како́й-то" -> "како́йто"), which keeps them
+ * unstressed */
+gchar *ru_join_particles (const gchar *text);
+
 /* only the loanwords with a hard consonant before е (ru-hard-e.tsv), е -> э,
  * for a voice that does its own pronunciation otherwise (RHVoice); stress
  * marks of either form (U+0301 after the vowel, "+" before it) stay */

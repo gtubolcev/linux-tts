@@ -10,6 +10,7 @@
 #include <glib/gstdio.h>
 #include <unistd.h>
 
+#include "ru-respell.h"
 #include "ru-stress.h"
 
 /* sorted by key, as ru_stress_new () expects */
@@ -53,6 +54,20 @@ static const char *const mono_cases[][2] = {
   { "в парк у дома", "в п+арк у дома" },
 };
 
+/* ru_join_particles() */
+static const char *const particle_cases[][2] = {
+  { "како\xcc\x81" "й-то", "како\xcc\x81" "йто" },
+  { "Кто-то что-то", "Кто\xcc\x81" "то что\xcc\x81" "то" },
+  { "дава\xcc\x81" "й-ка", "дава\xcc\x81" "йка" },
+  { "кто\xcc\x81" "-нибу\xcc\x81" "дь", "кто\xcc\x81" "нибудь" },
+  { "когда\xcc\x81" "-либо", "когда\xcc\x81" "либо" },
+  { "гвоздь-то, по\xcc\x81" "езд-то", "гво\xcc\x81" "стьто, по\xcc\x81" "естто" },
+  { "ещё-то", "ещёто" },
+  { "из-за угла, то-то, Ивано-Франковск, кое-кто", "из-за угла, то\xcc\x81" "то, Ивано-Франковск, кое-кто" },
+  { "ко\xcc\x81" "е-како\xcc\x81" "й-то-с", "ко\xcc\x81" "е-како\xcc\x81" "йто-с" },
+  { "Петрова-то, MP3-то, что-тогда", "Петрова-то, MP3-то, что-тогда" },
+};
+
 int
 main (void)
 {
@@ -81,6 +96,14 @@ main (void)
 
       if (g_strcmp0 (got, mono_cases[i][1]) != 0)
         g_printerr ("%s: %s, expected %s\n", mono_cases[i][0], got, mono_cases[i][1]), failed++;
+      g_free (got);
+    }
+  for (guint i = 0; i < G_N_ELEMENTS (particle_cases); i++)
+    {
+      gchar *got = ru_join_particles (particle_cases[i][0]);
+
+      if (g_strcmp0 (got, particle_cases[i][1]) != 0)
+        g_printerr ("%s: %s, expected %s\n", particle_cases[i][0], got, particle_cases[i][1]), failed++;
       g_free (got);
     }
   ru_stress_free (s);
