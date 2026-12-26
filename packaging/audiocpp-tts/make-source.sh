@@ -9,8 +9,8 @@
 # included, is in the tree, so the build needs no network.
 # NO_UPLOAD=1: unsigned, no upload. SIGN_KEY, PPA as in upload-ubuntu-ppa.sh.
 set -euo pipefail
-VER=0.9.8+git20261217.7c0253d
-COMMIT=7c0253d24a754f77484c2930a1b84e2e1435d3e8
+VER=0.9.9
+COMMIT=488cdc6f4b2e16ce01f000c5d93e717e70c0ff76
 REPO=${REPO:-https://github.com/0xShug0/audio.cpp}
 # the files left out: Files-Excluded of debian/copyright
 EXCLUDED=$(awk '/^Files-Excluded:/ {f = 1; sub(/^Files-Excluded:/, ""); print; next}

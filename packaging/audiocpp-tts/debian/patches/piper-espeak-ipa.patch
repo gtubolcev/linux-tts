@@ -8,7 +8,7 @@ For these voices ask espeak-ng of linux-tts for the old output (phoneme mode
 bit 0x20, linux-tts-espeak 1.53.0~git20261215.fe4ad0a-2). Older voices stay.
 
 diff --git a/include/engine/community_models/piper_tts/assets.h b/include/engine/community_models/piper_tts/assets.h
-index cf8a683..57caefd 100644
+index cf8a6831..57caefd6 100644
 --- a/include/engine/community_models/piper_tts/assets.h
 +++ b/include/engine/community_models/piper_tts/assets.h
 @@ -35,6 +35,8 @@ struct PiperTtsConfig {
@@ -21,7 +21,7 @@ index cf8a683..57caefd 100644
      float noise_scale = 0.667F;
      float noise_w = 0.8F;
 diff --git a/include/engine/community_models/piper_tts/frontend.h b/include/engine/community_models/piper_tts/frontend.h
-index 88408d0..2a28f1c 100644
+index 88408d05..2a28f1ca 100644
 --- a/include/engine/community_models/piper_tts/frontend.h
 +++ b/include/engine/community_models/piper_tts/frontend.h
 @@ -20,6 +20,7 @@ public:
@@ -41,19 +41,19 @@ index 88408d0..2a28f1c 100644
  
  }  // namespace engine::models::piper_tts
 diff --git a/include/engine/framework/text/espeak_phonemizer.h b/include/engine/framework/text/espeak_phonemizer.h
-index 25624bf..95e44ff 100644
+index 95dd510f..3cc0d028 100644
 --- a/include/engine/framework/text/espeak_phonemizer.h
 +++ b/include/engine/framework/text/espeak_phonemizer.h
-@@ -22,6 +22,7 @@ struct EspeakOptions {
-     std::string_view phone_separator{};
+@@ -31,6 +31,7 @@ struct EspeakOptions {
      std::string_view word_separator = " ";
      bool keep_stress = true;
+     EspeakPunctuation punctuation_mode = EspeakPunctuation::PreserveInput;
 +    int extra_mode = 0;  // Further espeakPHONEMES_* bits of the library.
  };
  
  // Convert IPA syllabic consonants to the Misaki alphabet after model-specific substitutions.
 diff --git a/src/community_models/piper_tts/assets.cpp b/src/community_models/piper_tts/assets.cpp
-index 6eca8a1..0bc842c 100644
+index 6eca8a18..0bc842ce 100644
 --- a/src/community_models/piper_tts/assets.cpp
 +++ b/src/community_models/piper_tts/assets.cpp
 @@ -5,6 +5,7 @@
@@ -78,7 +78,7 @@ index 6eca8a1..0bc842c 100644
          out.noise_scale = std::clamp(json::optional_f32(*inference, "noise_scale", out.noise_scale), 0.0F, 1.0F);
          out.noise_w = std::clamp(json::optional_f32(*inference, "noise_w", out.noise_w), 0.0F, 2.0F);
 diff --git a/src/community_models/piper_tts/frontend.cpp b/src/community_models/piper_tts/frontend.cpp
-index ab5fbdc..fe193d0 100644
+index ab5fbdc8..fe193d08 100644
 --- a/src/community_models/piper_tts/frontend.cpp
 +++ b/src/community_models/piper_tts/frontend.cpp
 @@ -8,6 +8,17 @@
@@ -129,7 +129,7 @@ index ab5fbdc..fe193d0 100644
      PiperTtsEncoded output;
      output.token_ids = {1, 0};
 diff --git a/src/community_models/piper_tts/session.cpp b/src/community_models/piper_tts/session.cpp
-index 5d45dee..55c7c41 100644
+index abb01de0..b64a4806 100644
 --- a/src/community_models/piper_tts/session.cpp
 +++ b/src/community_models/piper_tts/session.cpp
 @@ -114,6 +114,7 @@ PiperTtsSession::PiperTtsSession(
@@ -141,10 +141,10 @@ index 5d45dee..55c7c41 100644
          assets_->config.vowel_clusters,
          1000);
 diff --git a/src/framework/text/espeak_phonemizer.cpp b/src/framework/text/espeak_phonemizer.cpp
-index 727455d..186e37f 100644
+index d49a61d3..b1fc4c4c 100644
 --- a/src/framework/text/espeak_phonemizer.cpp
 +++ b/src/framework/text/espeak_phonemizer.cpp
-@@ -224,8 +224,8 @@ std::string EspeakPhonemizer::phonemize(const std::string & text, const EspeakOp
+@@ -233,8 +233,8 @@ std::string EspeakPhonemizer::phonemize(const std::string & text, const EspeakOp
      };
      if (options.ipa == EspeakIpa::Tied && options.tie > 0xffff)
          throw std::invalid_argument("eSpeak tie must fit in 16 bits");

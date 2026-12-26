@@ -2,55 +2,53 @@ Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
 Upstream-Name: audio.cpp
 Upstream-Contact: https://github.com/0xShug0/audio.cpp/issues
 Source: https://github.com/0xShug0/audio.cpp
-Comment: The orig tarball is git archive of main 97ec8900 (after v0.9.8) without the
- files below. The model weights and audio in assets/, tests/ and webui/
+Comment: The orig tarball is git archive of the release v0.9.9 without the files
+ below. The model weights and audio in assets/, tests/ and webui/
  have licences of their own or none stated; the web UI, notebooks and
  documentation are not used by the library; cpp-httplib (with BoringSSL)
  is only for the model manager, which is not built; lfm_d1_omni carries
  calibration data under the LFM Open License 1.0, which restricts
- commercial use. Of tests/ only perf/ and soulx_flashhead/ stay (code),
- as CMake defines test programs from them even when they are not built.
+ commercial use. Of tests/ only soulx_flashhead/ stays (code), as CMake
+ defines test programs from it even when they are not built.
 Files-Excluded: assets webui Notebooks docs flake.nix flake.lock
  Makefile.windows external/cpp-httplib
  external/audio.cpp-server-frontends src/models/lfm_d1_omni
- include/engine/models/lfm_d1_omni tests/ace_step tests/apollo
- tests/ast_audioset tests/audio tests/audio8_asr tests/audio_utilities
- tests/auk tests/bs_roformer tests/canary_asr tests/capi
- tests/chatterbox tests/citrinet_asr tests/codecs tests/cohere_asr
- tests/community_models tests/confucius4_r2t2 tests/confucius4_tts
- tests/controlfoley tests/core tests/demucs tests/dots_tts
- tests/dramabox tests/earshot_vad tests/ecapa_tdnn_spk tests/echo_tts
- tests/f5_tts tests/firered_vad tests/fixtures tests/fun_asr_nano
- tests/gigaam_asr tests/glm_tts tests/granite5asr tests/granite_speech5
- tests/heartmula tests/higgs_audio_stt tests/higgs_audio_tts
- tests/hviske_asr tests/index_echo tests/index_tts2 tests/irodori_tts
- tests/kitten_tts tests/kitten_tts2 tests/kokoro_tts tests/kroko_asr
- tests/kugelaudio tests/latentsync tests/lfm2_audio tests/lfm3_audio
- tests/liveavatar tests/lora tests/m5_tts tests/magenta_realtime_2
- tests/magpie_tts tests/marblenet_vad tests/maya1 tests/meanvc2
- tests/midashenglm_gen tests/ming3_audio tests/ming3_tts
- tests/minimax_music3 tests/miocodec tests/mira_tts
- tests/mms_forced_aligner tests/moonshine_asr tests/moss_soundeffect
+ include/engine/models/lfm_d1_omni tests/ace_music tests/ace_step tests/audio
+ tests/audio8_asr tests/audio8_tts tests/audio_utilities tests/auk
+ tests/beat_this tests/bs_roformer tests/canary_asr tests/capi
+ tests/chatterbox tests/chotu_tts tests/codecs tests/cohere_asr
+ tests/cohere_asr2 tests/confucius4_r2t2 tests/confucius4_tts tests/dbs
+ tests/deformer tests/dettato tests/dialogue_sidon2 tests/ditto
+ tests/dots_tts tests/earshot2_vad tests/earshot_vad tests/echo_tts
+ tests/f5_tts tests/firered_vad tests/fish_audio tests/fish_drama3
+ tests/fish_realtime tests/fixtures tests/foundation_1 tests/fun_asr_nano
+ tests/gigaam_asr tests/gigaam_vad tests/gigaedge_tts tests/glm_tts
+ tests/granite5asr tests/granite_speech5 tests/haru tests/heartmula
+ tests/higgs_audio_tts tests/index_tts2 tests/irodori_tts
+ tests/irodori_tts_v5 tests/kitten_tts tests/kitten_tts2 tests/kokoro_tts
+ tests/kroko_asr tests/kugelaudio tests/latentsync tests/lfm2_audio
+ tests/lfm3_audio tests/libra_tts tests/longcat_audiodit2 tests/lora
+ tests/m5_tts tests/magenta_realtime_2 tests/magenta_realtime_3
+ tests/magpie_tts tests/ming3_audio tests/ming3_tts tests/minimax_music3
+ tests/miocodec tests/mira_tts tests/moonshine_asr tests/moss_soundeffect
  tests/moss_transcribe_diarize tests/moss_tts_delay tests/moss_tts_local
- tests/moss_tts_nano tests/moss_tts_v15 tests/moss_ttsd
- tests/moss_voicegen tests/mossformer2 tests/mulacover tests/muscriptor
+ tests/moss_tts_nano tests/moss_tts_v15 tests/moss_ttsd tests/moss_voicegen
+ tests/mossformer2 tests/mulacover tests/muscriptor tests/nemo_conformer_ctc
  tests/nemo_mel_migration tests/nemotron_3_diar tests/nemotron_asr
- tests/neutts tests/niagara_asr tests/omnivoice tests/open_wake_word
- tests/outetts tests/owsm tests/owsm_ctc tests/parakeet_tdt
- tests/personaplex tests/piper_tts tests/plapre tests/pocket_tts
- tests/pocket_tts_small tests/pulsevad tests/qwen3_asr
- tests/qwen3_forced_aligner tests/qwen3_tts tests/realtime_reuse
- tests/reuse tests/roformer tests/rosvot tests/rvc tests/sam_audio
- tests/samsone tests/seed_vc tests/sense_asr tests/server
- tests/shared_mel_migration tests/sidon tests/silero_vad
- tests/smart_turn tests/soprano_tts tests/sopro_tts
- tests/sortformer_diar tests/soulx_singer tests/stable_audio
- tests/supertonic tests/test-omtd.cpp tests/tf_gridnet tests/titanet_spk
- tests/tone_color_vc tests/unittests tests/universr tests/vevo2
- tests/vibeasr tests/vibevoice tests/vibevoice_asr tests/voice_isolator
- tests/voxcpm2 tests/voxmel_tts tests/voxtral_realtime tests/voxtral_tts
- tests/warmbench.py tests/whisper tests/whistle_asr tests/xtts_v2
- tests/yue2 tests/zipvoice
+ tests/nemotron_transcribe tests/neutts tests/omnivoice tests/open_wake_word
+ tests/outetts tests/overtone tests/parakeet_tdt tests/personaplex
+ tests/piper_tts tests/plapre tests/pocket_tts tests/pocket_tts_small
+ tests/qwen3_forced_aligner tests/qwen3_tts tests/qwen_audio_jev
+ tests/realtime_reuse tests/reproducibility.md tests/reuse tests/reverb
+ tests/roformer tests/rosvot tests/sense_asr tests/server
+ tests/shared_mel_migration tests/sidon tests/silero_vad tests/smart_turn
+ tests/soprano_tts tests/sopro_tts tests/sortformer_diar tests/soulx_singer
+ tests/speaker_encoders tests/supertonic tests/talkinghead tests/text
+ tests/tiny_voca tests/tone_color_vc tests/unittests tests/vibeasr
+ tests/vibevoice tests/vieneu_v3_turbo tests/voice_isolator tests/voxcpm
+ tests/voxcpm2 tests/voxmel_tts tests/whistle_asr tests/xtts_v2
+ tests/yingmusic_singer_plus tests/yue2 tests/zipvoice tests/zonos2
+ tests/zonos3
 
 Files: *
 Copyright: 2026 ShugoAI LLC and the audio.cpp contributors
@@ -124,6 +122,16 @@ Copyright: 2020-present Silero Team, 2026 Grigory Tuboltsev
 License: MIT
 Comment: a port of Silero Stress (https://github.com/snakers4/silero-stress),
  see THIRD_PARTY_NOTICES.md there.
+
+Files: src/framework/text/transliteration/japanese_kana.cpp
+Copyright: 2013 WaniKani Community Github, the audio.cpp contributors
+License: MIT
+Comment: mapping data of WanaKana
+
+Files: src/framework/text/pronunciation/mandarin_pinyin.cpp
+Copyright: 2016 mozillazg, the audio.cpp contributors
+License: MIT
+Comment: follows pypinyin 0.55.0
 
 Files: debian/*
 Copyright: 2026 Grigory Tuboltsev
