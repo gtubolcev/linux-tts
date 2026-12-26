@@ -1,16 +1,17 @@
 # Maintainer: Grigory Tuboltsev <gtubolcev@gmail.com>
-# The linux-tts speech-dispatcher modules without the ONNX stack: sd_audiocpp (audio.cpp voices),
-# the text normalizer rn and the stress/respell stages. Builds from the checkout this file is in
+# The linux-tts speech-dispatcher modules without the retired ONNX modules: sd_audiocpp (audio.cpp
+# voices), the text normalizer rn and the stress/respell stages (the RUAccent homograph models run
+# on the distribution's ONNX Runtime, loaded with dlopen). Builds from the checkout this file is in
 # (arch/speech-dispatcher-modules inside the repository).
 pkgname=speech-dispatcher-modules
 pkgver=0.1.3
-pkgrel=1
+pkgrel=2
 pkgdesc='Speech Dispatcher modules for local voices (audio.cpp), text normalization and stress marks'
 arch=(x86_64)
 url='https://github.com/gtubolcev/linux-tts'
 license=(GPL-3.0-or-later)
-depends=(speech-dispatcher glib2 json-glib pcre2 libsonic python 'libaudiocpp-tts>=0.9.8.git20261217.7c0253d-2' 'linux-tts-espeak>=1.53.0.git20261215.fe4ad0a-2')
-makedepends=(meson pkgconf)
+depends=(speech-dispatcher glib2 json-glib pcre2 libsonic onnxruntime python 'libaudiocpp-tts>=0.9.8.git20261217.7c0253d-2' 'linux-tts-espeak>=1.53.0.git20261215.fe4ad0a-2')
+makedepends=(meson pkgconf onnxruntime-cpu)
 options=(!debug)
 
 _src() { echo "$startdir/../.."; }
