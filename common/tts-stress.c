@@ -39,6 +39,7 @@ tts_stress_config_init (TtsStressConfig *c, gboolean enabled, RuStressMark mark)
   c->mark_set = FALSE;
   c->homographs = NULL;
   c->homographs_dir = g_build_filename (g_get_user_data_dir (), "linux-tts", "ruaccent", NULL);
+  c->silero_model = NULL;
   c->homographs_threads = 2;
   c->homographs_idle = 300;
 }
