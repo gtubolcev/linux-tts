@@ -144,7 +144,7 @@ typedef struct
   gchar *model_spec;         /* NULL: audio.cpp's */
   double speed_base;
   RuStressMark stress;       /* stress=: RU_STRESS_NONE without */
-  gboolean onset_quote;      /* a quotation mark goes before every text */
+  const char *onset;         /* goes before every text, or NULL */
   gboolean slow_letters;     /* spelled letters are read slower, "и" long */
 #ifdef AUDIOCPP_TERATTS
   struct TeraText *tera_text;
@@ -167,6 +167,7 @@ typedef struct
   gchar *speaker;            /* NULL: none */
   gchar *phoneme_lang;       /* with phonemizer=kokoro */
   float gain;                /* the audio is multiplied by it */
+  gboolean no_onset;         /* this voice goes without the model's onset */
   /* the reference while the model is loaded */
   float *samples;
   gsize frames;
@@ -520,6 +521,8 @@ add_voice (Model *m, const gchar *synth, const gchar *lang, const gchar *id,
   v->voice_id = g_strdup (voice_id);
   v->speaker = g_strdup (speaker);
   v->gain = (float) pow (10.0, gain_db / 20.0);
+  /* with a comma in front javert often makes a sound, waits a second and starts again */
+  v->no_onset = strcmp (m->family, "pocket_tts") == 0 && g_strcmp0 (voice_id, "javert") == 0;
   v->phoneme_lang = m->kokoro ? g_strdup (phoneme_lang) : NULL;
   if (gender != NULL && strcmp (gender, "male") != 0 && strcmp (gender, "female") != 0)
     gender = NULL;
@@ -647,10 +650,18 @@ add_model_dir (const gchar *dir)
    * (2026-12-25) */
   base_name = g_path_get_basename (m->path);
   low_name = g_ascii_strdown (base_name, -1);
-  m->onset_quote = strcmp (m->family, "piper_tts") == 0 && g_str_has_prefix (lang, "ru")
-                   && strstr (low_name, "ruslan") != NULL;
-  /* his letters are unclear at full speed (chosen by ear 2026-12-26) */
-  m->slow_letters = m->onset_quote;
+  if (strcmp (m->family, "piper_tts") == 0 && g_str_has_prefix (lang, "ru")
+      && strstr (low_name, "ruslan") != NULL)
+    {
+      m->onset = "\"";
+      /* his letters are unclear at full speed (chosen by ear 2026-12-26) */
+      m->slow_letters = TRUE;
+    }
+  /* Pocket's German model often leaves out a short first word ("So spricht
+   * Ihr Computer." comes out as "spricht Ihr Computer."), in about a third
+   * of the runs; after a comma it seldom does (2026-12-26) */
+  else if (strcmp (m->family, "pocket_tts") == 0 && g_str_has_prefix (lang, "de"))
+    m->onset = ", ";
 
   languages = g_key_file_get_string_list (kf, "model", "languages", NULL, NULL);
   m->multilingual = languages != NULL;
@@ -1454,8 +1465,9 @@ synthesize (Model *m, TtsVoice *tv, const gchar *text, double speed, double temp
             gboolean really, GError **error)
 {
   GError *nothing = NULL;
-  g_autofree gchar *quoted = m->onset_quote && *text != '"' ? g_strconcat ("\"", text, NULL) : NULL;
-  audiocpp_request *rq = make_request (m, tv, quoted != NULL ? quoted : text, speed, &nothing);
+  g_autofree gchar *led = m->onset != NULL && *text != *m->onset && !((Voice *) tv->data)->no_onset
+                          ? g_strconcat (m->onset, text, NULL) : NULL;
+  audiocpp_request *rq = make_request (m, tv, led != NULL ? led : text, speed, &nothing);
   const float *s;
   gsize n = 0, total = 0;
   int rate = 0;
