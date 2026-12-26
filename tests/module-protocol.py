@@ -590,6 +590,28 @@ def t_voice_choice(m):
                                                   "dummy-en-female-1"], m.said())
 
 
+def voices_for(m, *languages):
+    for language in languages:
+        m.set(language=language)
+        m.speak("Yes.")
+        m.expect("702 END")
+    return [s.split("|")[0] for s in m.said()]
+
+
+def t_voice_region(m):
+    got = voices_for(m, "en-US", "en-GB", "en", "pt", "pt-BR", "en-AU", "ru-RU")
+    check(got == ["dummy-us-female-1", "dummy-gb-male-1", "dummy-en-female-1",
+                  "dummy-br-1", "dummy-br-1", "dummy-en-female-1",
+                  "dummy-ru-female-1"], got)
+
+
+def t_voice_lines(m):
+    got = voices_for(m, "en-US", "en-GB", "en", "pt", "pt-BR", "en-AU", "en_us")
+    check(got == ["dummy-en-male-1", "dummy-us-female-1", "dummy-en-male-1",
+                  "dummy-ru-female-1", "dummy-ru-female-1", "dummy-en-female-1",
+                  "dummy-en-male-1"], got)
+
+
 def t_one_model(m):
     m.speak("Hello.")
     m.expect("702 END")
@@ -883,6 +905,9 @@ TESTS = [
     (t_char_key, ""),
     (t_bad_key, ""),
     (t_settings_snapshot, "DummySynthMs 50\n"),
+    (t_voice_region, "DummyRegional 1\n"),
+    (t_voice_lines, 'DummyRegional 1\nDummyVoice "en-US" "dummy-en-male-1"\n'
+     'DummyVoice "en-GB" "dummy-us-female-1"\nDummyVoice "pt_BR" "dummy-ru-female-1"\n'),
     (t_voice_choice, ""),
     (t_one_model, ""),
     (t_idle_unload, "DummyIdleTimeout 1\n"),

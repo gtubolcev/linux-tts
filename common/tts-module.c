@@ -322,6 +322,13 @@ typedef struct
   TtsCopyConfig copy;
 } Parsed;
 
+/* "en_US" -> "en-us" */
+static gchar *
+language_tag (const gchar *language)
+{
+  return g_strdelimit (g_ascii_strdown (language, -1), "_", '-');
+}
+
 static void
 reset_scalars (void)
 {
@@ -395,7 +402,7 @@ parse_config (gchar *contents, Parsed *c, gboolean engine)
             {
               if (c->lang_voice == NULL)
                 c->lang_voice = g_hash_table_new_full (g_str_hash, g_str_equal, g_free, g_free);
-              g_hash_table_replace (c->lang_voice, g_ascii_strdown (lang, -1), g_strdup (name));
+              g_hash_table_replace (c->lang_voice, language_tag (lang), g_strdup (name));
             }
           g_strfreev (parts);
         }
@@ -595,36 +602,91 @@ voice_by_name (const gchar *name)
   return NULL;
 }
 
+/* the configured voice of a language tag: its own line, else the bare
+ * language's; a bare language also takes the line of one of its regions
+ * ("-us" first, then by name) */
+static TtsVoice *
+configured_voice (const gchar *tag)
+{
+  g_autofree gchar *base = g_strndup (tag, strcspn (tag, "-"));
+  g_autofree gchar *us = g_strconcat (base, "-us", NULL);
+  const gchar *tries[] = { tag, base, strcmp (tag, base) == 0 ? us : NULL };
+  const gchar *first = NULL;
+  TtsVoice *found = NULL;
+  GHashTableIter it;
+  gpointer key, value;
+
+  for (guint i = 0; i < G_N_ELEMENTS (tries) && found == NULL && tries[i] != NULL; i++)
+    found = voice_by_name (g_hash_table_lookup (cfg_lang_voice, tries[i]));
+  if (found != NULL || strcmp (tag, base) != 0)
+    return found;
+  g_hash_table_iter_init (&it, cfg_lang_voice);
+  while (g_hash_table_iter_next (&it, &key, &value))
+    if (g_str_has_prefix (key, base) && ((const gchar *) key)[strlen (base)] == '-'
+        && voice_by_name (value) != NULL && (first == NULL || strcmp (key, first) < 0))
+      {
+        first = key;
+        found = voice_by_name (value);
+      }
+  return found;
+}
+
+/* how well a voice's language fits the tag: the tag itself 4, the bare
+ * language 3, its "-us" 2, another region 1, another language 0 */
+static int
+language_fit (const gchar *language, const gchar *tag)
+{
+  g_autofree gchar *v = language_tag (language);
+  gsize n = strcspn (tag, "-");
+
+  if (strcmp (v, tag) == 0)
+    return 4;
+  if (strncmp (v, tag, n) != 0 || (v[n] != '\0' && v[n] != '-'))
+    return 0;
+  if (v[n] == '\0')
+    return 3;
+  return strcmp (v + n, "-us") == 0 ? 2 : 1;
+}
+
 /* the synthesis voice, else the language's voice from the configuration,
- * else among the voices of the language (else of English, else all) of the
- * first model the n-th one of the voice type's gender, else the n-th one */
+ * else among the voices that fit the language best (else English, else all)
+ * of the first model the n-th one of the voice type's gender, else the n-th
+ * one */
 static TtsVoice *
 pick_voice (const TtsSettings *s)
 {
-  gchar *lang = NULL;
+  g_autofree gchar *tag = s->language != NULL ? language_tag (s->language) : NULL;
   TtsVoice *found = voice_by_name (s->voice_name);
 
-  if (s->language != NULL)
-    lang = g_ascii_strdown (s->language, strcspn (s->language, "-_"));
-
-  if (found == NULL && cfg_lang_voice != NULL && lang != NULL)
-    found = voice_by_name (g_hash_table_lookup (cfg_lang_voice, lang));
+  if (found == NULL && cfg_lang_voice != NULL && tag != NULL)
+    found = configured_voice (tag);
 
   if (found == NULL)
     {
-      const gchar *langs[] = { lang, "en" };
+      const gchar *tags[] = { tag, "en" };
       GPtrArray *cand = g_ptr_array_new ();
       GPtrArray *same = g_ptr_array_new ();
       gpointer first;
       guint n = 0;
 
       for (guint l = 0; l < 2 && cand->len == 0; l++)
-        for (guint i = 0; i < voices->len && langs[l] != NULL; i++)
-          {
-            TtsVoice *v = g_ptr_array_index (voices, i);
-            if (g_ascii_strcasecmp (v->language, langs[l]) == 0)
-              g_ptr_array_add (cand, v);
-          }
+        {
+          int best = 1;
+
+          for (guint i = 0; i < voices->len && tags[l] != NULL; i++)
+            {
+              TtsVoice *v = g_ptr_array_index (voices, i);
+              int fit = language_fit (v->language, tags[l]);
+
+              if (fit > best)
+                {
+                  g_ptr_array_set_size (cand, 0);
+                  best = fit;
+                }
+              if (fit == best)
+                g_ptr_array_add (cand, v);
+            }
+        }
       if (cand->len == 0)
         for (guint i = 0; i < voices->len; i++)
           g_ptr_array_add (cand, g_ptr_array_index (voices, i));
@@ -644,7 +706,6 @@ pick_voice (const TtsSettings *s)
       g_ptr_array_free (same, TRUE);
       g_ptr_array_free (cand, TRUE);
     }
-  g_free (lang);
   return found;
 }
 

@@ -2,7 +2,9 @@
  * sd_dummy - a fake engine on tts-module, for the protocol tests
  *
  * Voices: dummy-en-female-1, dummy-en-male-1 (model "en"), dummy-ru-female-1
- * (model "ru"), dummy-de-1 (model "bad", fails to load).  Loading takes
+ * (model "ru"), dummy-de-1 (model "bad", fails to load); with DummyRegional
+ * also dummy-us-female-1 (en-US), dummy-gb-male-1 (en-GB) and dummy-br-1
+ * (pt-BR) of model "en".  Loading takes
  * DummyLoadMs, a piece takes DummySynthMs and becomes 100 samples per
  * character of the value 0x7d0a (the bytes that need escaping).  A piece
  * with "FAIL" fails.  Every piece is logged to stderr as "dummy: say <text>".
@@ -28,6 +30,7 @@ static char model_en[] = "en", model_ru[] = "ru", model_bad[] = "bad";
 static int loaded_count = 0;
 static gchar *model_dir = NULL;
 static gchar *salt = NULL;
+static gboolean regional = FALSE;
 
 static gboolean
 dummy_config (const gchar *key, const gchar *value)
@@ -40,6 +43,8 @@ dummy_config (const gchar *key, const gchar *value)
     g_free (model_dir), model_dir = g_strdup (value);
   else if (g_ascii_strcasecmp (key, "DummySalt") == 0)
     g_free (salt), salt = g_strdup (value);
+  else if (g_ascii_strcasecmp (key, "DummyRegional") == 0)
+    regional = atoi (value) != 0;
   else
     return FALSE;
   return TRUE;
@@ -55,6 +60,12 @@ dummy_init (gchar **msg)
   tts_voice_add ("dummy-en-male-1", "en", "male", model_en, NULL);
   tts_voice_add ("dummy-ru-female-1", "ru", "female", model_ru, NULL);
   tts_voice_add ("dummy-de-1", "de", NULL, model_bad, NULL);
+  if (regional)
+    {
+      tts_voice_add ("dummy-us-female-1", "en-US", "female", model_en, NULL);
+      tts_voice_add ("dummy-gb-male-1", "en-GB", "male", model_en, NULL);
+      tts_voice_add ("dummy-br-1", "pt-BR", NULL, model_en, NULL);
+    }
   return TRUE;
 }
 
