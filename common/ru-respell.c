@@ -629,7 +629,10 @@ ru_respell_voice (const gchar *text, const gchar *voice)
  * The word needs a stress for that: it has a mark or ё, or one vowel, which
  * then gets the mark; else it is left as written.  Before "то" and "ка" the
  * voiced consonants at its end are written voiceless, as they are said
- * ("гвоздь-то" -> "гвостьто"), or espeak-ng keeps some of them voiced. */
+ * ("гвоздь-то" -> "гвостьто"), or espeak-ng keeps some of them voiced.
+ * The bookish "как-то:" (namely), which opens a list, is another word, said
+ * with a stressed "то́": it follows a comma, a dash or a bracket and has a
+ * colon after it. */
 static glong
 particle_at (const gunichar *t, glong n, glong i, gchar **particle)
 {
@@ -673,6 +676,25 @@ devoice_end (gunichar *w, glong n)
     }
 }
 
+/* is w[0..n) "как" after a comma, a dash or a bracket, and t[end] a colon? */
+static gboolean
+namely (const gunichar *out, glong start, glong len, const gunichar *t, glong n, glong end)
+{
+  static const gunichar kak[] = { 0x043A, 0x0430, 0x043A };
+  glong k = 0, before = start - 1;
+
+  for (glong i = start; i < start + len; i++)
+    if (out[i] != ACUTE && (k == 3 || g_unichar_tolower (out[i]) != kak[k++]))
+      return FALSE;
+  while (before >= 0 && g_unichar_isspace (out[before]))
+    before--;
+  while (end < n && g_unichar_isspace (t[end]))
+    end++;
+  return k == 3 && before >= 0 && end < n && t[end] == ':'
+    && (out[before] == ',' || out[before] == '(' || out[before] == '-'
+        || out[before] == 0x2013 || out[before] == 0x2014);
+}
+
 gchar *
 ru_join_particles (const gchar *text)
 {
@@ -694,6 +716,18 @@ ru_join_particles (const gchar *text)
           if (!is_ru_letter (t[i]) && t[i] != ACUTE)
             start = out->len;
           i++;
+          continue;
+        }
+      if (strcmp (particle, "то") == 0 && namely (w, start, len, t, n, end))
+        {
+          static const gunichar to[] = { ' ', 0x0442, 0x043E, ACUTE };
+
+          for (glong k = (glong) out->len - 1; k >= start; k--)
+            if (((gunichar *) out->data)[k] == ACUTE)
+              g_array_remove_index (out, k);
+          for (guint k = 0; k < G_N_ELEMENTS (to); k++)
+            ustr_add (out, to[k]);
+          i = end;
           continue;
         }
       for (glong k = start; k < (glong) out->len; k++)
