@@ -1747,6 +1747,8 @@ audiocpp_text_profile (const TtsVoice *voice, TtsTextProfile *p)
       /* tiny-voca says "в парк" as "в прк": unmarked, the vowel is shorter by a
        * third to a half (measured 2026-12-25; "прк" heard by ear) */
       p->mono = m->family != NULL && strcmp (m->family, "tiny_voca_ru") == 0;
+      /* and runs the words together across a comma (listening test 2026-12-26) */
+      p->comma_pause = p->mono;
       /* the Russian Kokoro was trained on lower-case text (misaki) */
       p->lowercase = m->family != NULL && strcmp (m->family, "kokoro_tts") == 0 && !m->kokoro;
     }

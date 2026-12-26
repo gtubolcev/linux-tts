@@ -1605,7 +1605,13 @@ static double piece_model_speed = 0;
  * such a join keeps 0.12 s. */
 #define JOIN_KEEP_MS 120
 #define JOIN_SILENCE 300        /* a quieter sample is silence */
+/* a join that is to sound as a comma (TtsTextProfile.comma_pause): each side
+ * keeps less of the model's silence, and the same silence is added, 0.26 s in
+ * all (the length chosen by ear for tiny-voca) */
+#define PAUSE_KEEP_MS 40
+#define PAUSE_GAP_MS 180
 static gboolean join_lead, join_tail;
+static gboolean pause_lead, pause_tail;
 static GArray *join_held;       /* silence that may turn out to be the end */
 
 static gboolean
@@ -1618,7 +1624,8 @@ loud (gint16 x)
 static const gint16 *
 trim_join (const gint16 *samples, gsize *n, int sample_rate, gint16 **out)
 {
-  gsize keep = (gsize) sample_rate * JOIN_KEEP_MS / 1000, i, end;
+  gsize keep = (gsize) sample_rate * (pause_lead ? PAUSE_KEEP_MS : JOIN_KEEP_MS) / 1000, i, end;
+  gint16 *gapped = NULL;
 
   if (join_lead)
     {
@@ -1632,12 +1639,26 @@ trim_join (const gint16 *samples, gsize *n, int sample_rate, gint16 **out)
       if (i > keep)
         samples += i - keep, *n -= i - keep;
       join_lead = FALSE;
+      if (pause_lead)
+        {
+          gsize gap = (gsize) sample_rate * PAUSE_GAP_MS / 1000;
+
+          gapped = g_new0 (gint16, gap + *n);
+          memcpy (gapped + gap, samples, *n * sizeof (gint16));
+          samples = gapped;
+          *n += gap;
+        }
     }
   if (!join_tail)
-    return samples;
+    {
+      *out = gapped;
+      return samples;
+    }
+  keep = (gsize) sample_rate * (pause_tail ? PAUSE_KEEP_MS : JOIN_KEEP_MS) / 1000;
   if (join_held == NULL)
     join_held = g_array_new (FALSE, FALSE, sizeof (gint16));
   g_array_append_vals (join_held, samples, *n);
+  g_free (gapped);
   for (end = join_held->len; end > 0 && !loud (g_array_index (join_held, gint16, end - 1)); end--)
     ;
   *n = end > 0 ? MIN (end + keep, join_held->len) : 0;
@@ -1742,7 +1763,7 @@ get_norm (void)
 }
 
 static void
-speak_one (Msg *m, const gchar *text, gboolean *first, gboolean join)
+speak_one (Msg *m, const gchar *text, gboolean *first, gboolean join, gboolean pause)
 {
   TtsPiece piece = { text, m->voice, &m->s, m->type, *first };
   GError *error = NULL;
@@ -1750,7 +1771,9 @@ speak_one (Msg *m, const gchar *text, gboolean *first, gboolean join)
 
   tts_copy_text (copy, text);
   join_lead = join_tail;        /* the piece before was joined to this one */
+  pause_lead = join_lead && pause_tail;
   join_tail = join;
+  pause_tail = pause;
   if (join_held != NULL)
     g_array_set_size (join_held, 0);
   if (!E->speak (&piece, &error))
@@ -1776,7 +1799,7 @@ longer_than (const gchar *text, glong n)
  * engine in one call: memory and time grow with it, and STOP waits for the
  * call to return */
 static void
-speak_piece (Msg *m, const gchar *text, gboolean *first, gboolean join)
+speak_piece (Msg *m, const gchar *text, gboolean *first, gboolean join, gboolean pause)
 {
   glong max = E->max_piece > 0 ? E->max_piece : TTS_MAX_PIECE;
   gchar *rest = NULL;
@@ -1788,14 +1811,58 @@ speak_piece (Msg *m, const gchar *text, gboolean *first, gboolean join)
       gchar *next = g_strstrip (g_strdup (cut));
 
       if (*part != '\0')
-        speak_one (m, part, first, TRUE);
+        speak_one (m, part, first, TRUE, FALSE);
       g_free (part);
       g_free (rest);
       text = rest = next;
     }
   if (*text != '\0' && !tts_stopped ())
-    speak_one (m, text, first, join);
+    speak_one (m, text, first, join, pause);
   g_free (rest);
+}
+
+/* words with a letter from p to end */
+static int
+count_words (const gchar *p, const gchar *end)
+{
+  gboolean counted = FALSE;
+  int n = 0;
+
+  for (; p < end && *p != '\0'; p = g_utf8_next_char (p))
+    {
+      gunichar c = g_utf8_get_char (p);
+
+      if (g_unichar_isspace (c))
+        counted = FALSE;
+      else if (!counted && g_unichar_isalpha (c))
+        {
+          counted = TRUE;
+          n++;
+        }
+    }
+  return n;
+}
+
+/* text cut after the commas that have three words or more on each side, so
+ * that "да, конечно" and short enumerations stay in one piece */
+static GPtrArray *
+split_clauses (const gchar *text)
+{
+  GPtrArray *out = g_ptr_array_new_with_free_func (g_free);
+  const gchar *start = text;
+
+  for (const gchar *p = strstr (text, ", "); p != NULL; p = strstr (p + 2, ", "))
+    {
+      const gchar *end = p + 2 + strcspn (p + 2, ",.!?;:");
+
+      if (count_words (start, p) >= 3 && count_words (p + 2, end) >= 3)
+        {
+          g_ptr_array_add (out, g_strndup (start, p + 1 - start));
+          start = p + 2;
+        }
+    }
+  g_ptr_array_add (out, g_strdup (start));
+  return out;
 }
 
 /* the stages after the normalizer, as the voice's profile asks: a new
@@ -1950,8 +2017,21 @@ speak_text (Msg *m)
                           && (g_str_has_suffix (piece, ",") || g_str_has_suffix (piece, ":")
                               || g_str_has_suffix (piece, "\342\200\224"));
 
-          if (!tts_stopped ())
-            speak_piece (m, ready, &first, join);
+          if (prof.comma_pause)
+            {
+              GPtrArray *clauses = split_clauses (ready);
+
+              for (guint k = 0; k < clauses->len && !tts_stopped (); k++)
+                {
+                  gboolean last = k + 1 == clauses->len;
+
+                  speak_piece (m, g_ptr_array_index (clauses, k), &first, !last || join,
+                               !last || (join && g_str_has_suffix (piece, ",")));
+                }
+              g_ptr_array_free (clauses, TRUE);
+            }
+          else if (!tts_stopped ())
+            speak_piece (m, ready, &first, join, FALSE);
           g_free (ready);
           g_free (normed);
         }
@@ -1989,7 +2069,7 @@ speak_message (Msg *m)
           gchar *text = tts_key_text (m->data, m->type, lang);
           gboolean first = TRUE;
           if (wait_model (m->voice->model))
-            speak_piece (m, text, &first, FALSE);
+            speak_piece (m, text, &first, FALSE, FALSE);
           g_free (text);
         }
       else if (m->type != SPD_MSGTYPE_SOUND_ICON)

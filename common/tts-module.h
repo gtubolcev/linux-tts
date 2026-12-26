@@ -96,6 +96,9 @@ typedef struct
                           * loses its mark (ru_stress_unmark_oj) */
   gboolean mono;         /* one-syllable words get a mark (ru_stress_mono),
                           * for a model that all but drops their vowel */
+  gboolean comma_pause;  /* the clauses are synthesized one by one and joined
+                          * with a pause, for a model that runs words together
+                          * across a comma */
 } TtsTextProfile;
 
 typedef struct
