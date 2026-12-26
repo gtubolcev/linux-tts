@@ -1390,6 +1390,39 @@ long_i (const gchar *unit)
   return g_regex_replace_literal (re, unit, -1, 0, "ии\xcc\x81", 0, NULL);
 }
 
+/* tiny-voca's male voice squeezes a one-syllable word that ends a sentence
+ * ("в парк" is heard as "в прк"); with a comma for the period the vowel is
+ * long enough (chosen by ear 2026-12-26).  NULL: @text does not end so */
+static gchar *
+comma_for_period (const gchar *text)
+{
+#define CONSONANTS "[бвгджзйклмнпрстфхцчшщъь]*"
+  static GRegex *re;
+
+  if (g_once_init_enter_pointer (&re))
+    g_once_init_leave_pointer (&re, g_regex_new ("(\\s" CONSONANTS "\\+?[аеёиоуыэюя]\\x{301}?"
+                                                 CONSONANTS ")\\.\\s*$",
+                                                 G_REGEX_CASELESS, 0, NULL));
+  if (!g_regex_match (re, text, 0, NULL))
+    return NULL;
+  return g_regex_replace (re, text, -1, 0, "\\1,", 0, NULL);
+#undef CONSONANTS
+}
+
+/* how many of the @n samples are left with at most @ms of silence at the end */
+static gsize
+tail_end (const float *s, gsize n, int rate, int ms)
+{
+  float peak = 0;
+  gsize end = n;
+
+  for (gsize i = 0; i < n; i++)
+    peak = MAX (peak, fabsf (s[i]));
+  while (end > 0 && fabsf (s[end - 1]) <= peak / 100)
+    end--;
+  return MIN (n, end + (gsize) rate * ms / 1000);
+}
+
 /* @s without the silence at its ends, and @trail_ms of silence after it */
 static GArray *
 unit_audio (const float *s, gsize n, int rate, int trail_ms)
@@ -1414,6 +1447,7 @@ unit_audio (const float *s, gsize n, int rate, int trail_ms)
 
 /* >= 0 while a unit of a spelled run is synthesized: its trailing silence */
 static int unit_trail_ms = -1;
+static int unit_tail_ms = -1;   /* the most silence left at the end; -1: as it is */
 
 static gboolean
 synthesize (Model *m, TtsVoice *tv, const gchar *text, double speed, double tempo,
@@ -1463,6 +1497,8 @@ synthesize (Model *m, TtsVoice *tv, const gchar *text, double speed, double temp
               s = (const float *) capped->data;
               n = capped->len;
             }
+          if (unit_tail_ms >= 0)
+            n = tail_end (s, n, rate, unit_tail_ms);
           if (unit_trail_ms >= 0)
             {
               unit = unit_audio (s, n, rate, unit_trail_ms);
@@ -1708,7 +1744,14 @@ audiocpp_speak (const TtsPiece *p, GError **error)
   g_autofree gchar *closed = NULL;
   if (silero)
     closed = close_sentence (p->text);
-  return synthesize (m, p->voice, closed != NULL ? closed : p->text, speed, tempo, TRUE, error);
+  else if (g_strcmp0 (m->family, "tiny_voca_ru") == 0 && g_strcmp0 (p->voice->gender, "male") == 0)
+    closed = comma_for_period (p->text);
+  /* the comma brings 0.3 s of silence after it, the period 0.06 s */
+  unit_tail_ms = !silero && closed != NULL ? 60 : -1;
+  gboolean ok = synthesize (m, p->voice, closed != NULL ? closed : p->text, speed, tempo,
+                            TRUE, error);
+  unit_tail_ms = -1;
+  return ok;
 }
 
 
