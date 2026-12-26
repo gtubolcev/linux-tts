@@ -74,6 +74,7 @@ Examples marked "core" are from the oracle output `tests/golden/core.jsonl.zst`.
 | R50 | a name written in CamelCase is read as one English word | "RUAccent" → "руйцэнт" | fixed, `RN_FIX_LAT_CAMEL`: read part by part ("ар ю эксэнт"), a short or unknown all-caps part is spelled; only when every other part is a known word and the whole word is not |
 | R3a | a line that is only a date is read in the nominative even when the sentence before asks for the genitive | "Когда же это случилось?\n21 декабря" → "двадцать первое" (should be "первого") | open, for later (rare; the user, 2026-12-24) |
 | R46a | an address runs into the next words, and a Cyrillic word in a URL is spelled letter by letter | "wiki/Замок и" → "вики слэш З а м о к и" | fixed, `RN_FIX_URL_READ` |
+| R51 | A number or a range in round brackets is removed as a footnote reference; only a single number 1000–2200 is kept | "Он жил (1906—1968) в Москве" → "Он жил в Москве"; "Дом (318) снесён" → "Дом снесён"; "(10—15)" dropped too ("(1955)" is read) | open (found 2026-12-27 in the speechd-reader session; related to the undecided handling of "[5]") |
 
 ## pymorphy3 (`cmorphy3/`)
 
