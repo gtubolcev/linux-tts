@@ -695,6 +695,50 @@ namely (const gunichar *out, glong start, glong len, const gunichar *t, glong n,
         || out[before] == 0x2013 || out[before] == 0x2014);
 }
 
+/*
+ * The preposition "из-за" at i, before a word that has its stress or gets the
+ * only one it can have: the two are written as one, "изза" and the word, so
+ * that eSpeak says a long з and leaves the preposition unstressed.  On its own
+ * it puts the stress on "за".  The number of characters to skip in text, or 0.
+ */
+static glong
+join_iz_za (UStr *out, const gunichar *t, glong n, glong i)
+{
+  static const gunichar iz_za[] = { 0x0438, 0x0437, '-', 0x0437, 0x0430 };
+  glong next, end, vowels = 0, last = -1;
+  gboolean stressed = FALSE;
+
+  if (i + 6 >= n || (i > 0 && (is_ru_letter (t[i - 1]) || t[i - 1] == '-')) || t[i + 5] != ' ')
+    return 0;
+  for (guint k = 0; k < G_N_ELEMENTS (iz_za); k++)
+    if (g_unichar_tolower (t[i + k]) != iz_za[k])
+      return 0;
+  for (next = i + 5; next < n && t[next] == ' '; next++)
+    ;
+  for (end = next; end < n && (is_ru_letter (t[end]) || t[end] == ACUTE); end++)
+    {
+      gunichar c = g_unichar_tolower (t[end]);
+
+      if (is_ru_vowel (c))
+        vowels++, last = end;
+      stressed = stressed || c == ACUTE || c == 0x0451;
+    }
+  if (vowels == 0 || (!stressed && vowels != 1))
+    return 0;
+  ustr_add (out, t[i]);
+  ustr_add (out, t[i + 1]);
+  ustr_add (out, t[i + 3]);
+  ustr_add (out, t[i + 4]);
+  if (!stressed)
+    {
+      for (glong k = next; k <= last; k++)
+        ustr_add (out, t[k]);
+      ustr_add (out, ACUTE);
+      next = last + 1;
+    }
+  return next - i;
+}
+
 gchar *
 ru_join_particles (const gchar *text)
 {
@@ -709,7 +753,13 @@ ru_join_particles (const gchar *text)
       glong len = out->len - start, end, vowels = 0, last = -1;
       gboolean stressed = FALSE;
       gchar *particle = NULL;
+      glong skip = join_iz_za (out, t, n, i);
 
+      if (skip > 0)
+        {
+          i += skip;
+          continue;
+        }
       if (t[i] != '-' || len == 0 || (end = particle_at (t, n, i + 1, &particle)) == 0)
         {
           ustr_add (out, t[i]);
