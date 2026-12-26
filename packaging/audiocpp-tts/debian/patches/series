@@ -8,3 +8,5 @@ silero-tts.patch
 piper-phonemes.patch
 piper-architectures.patch
 piper-espeak-ipa.patch
+piper-conv-direct.patch
+espeak-word-marks.patch

@@ -1,3 +1,12 @@
+audiocpp-tts (0.9.9+ds-2) noble; urgency=medium
+
+  * piper-conv-direct.patch: Piper on the CPU twice as fast, a third less
+    memory.
+  * espeak-word-marks.patch: a hyphen or an apostrophe inside a word no longer
+    cuts it in two ("don't", "по-моему").
+
+ -- Grigory Tuboltsev <gtubolcev@gmail.com>  Sun, 27 Dec 2026 00:04:24 +0100
+
 audiocpp-tts (0.9.9+ds-1) noble; urgency=medium
 
   * New upstream release v0.9.9.
