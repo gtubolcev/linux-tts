@@ -103,7 +103,7 @@ for p in "${PATCHES[@]}"; do
 done
 # the source package keeps them unapplied
 for ((i = ${#PATCHES[@]} - 1; i >= 0; i--)); do
-  patch -p1 -R -s -E < "debian/patches/linux-tts-${PATCHES[i]}" >/dev/null 2>&1 \
+  patch -p1 -R -s -E --no-backup-if-mismatch < "debian/patches/linux-tts-${PATCHES[i]}" >/dev/null 2>&1 \
     || { echo "error: ${PATCHES[i]} does not revert" >&2; exit 1; }
 done
 [ -x "$HERE/$PKG/prepare.sh" ] && "$HERE/$PKG/prepare.sh"
