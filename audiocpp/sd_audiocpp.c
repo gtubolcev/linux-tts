@@ -145,6 +145,7 @@ typedef struct
   double speed_base;
   RuStressMark stress;       /* stress=: RU_STRESS_NONE without */
   gboolean onset_quote;      /* a quotation mark goes before every text */
+  gboolean slow_letters;     /* spelled letters are read slower, "и" long */
 #ifdef AUDIOCPP_TERATTS
   struct TeraText *tera_text;
 #endif
@@ -648,6 +649,8 @@ add_model_dir (const gchar *dir)
   low_name = g_ascii_strdown (base_name, -1);
   m->onset_quote = strcmp (m->family, "piper_tts") == 0 && g_str_has_prefix (lang, "ru")
                    && strstr (low_name, "ruslan") != NULL;
+  /* his letters are unclear at full speed (chosen by ear 2026-12-26) */
+  m->slow_letters = m->onset_quote;
 
   languages = g_key_file_get_string_list (kf, "model", "languages", NULL, NULL);
   m->multilingual = languages != NULL;
@@ -1294,13 +1297,15 @@ cap_pauses (const float *s, gsize n, int rate)
 #define LETTER_GAP_MS 130
 #define SIGN_GAP_MS 300         /* before "собака", "точка" after a letter */
 #define EDGE_MS 20              /* silence kept at the ends of a unit */
+#define LETTER_SPEED 0.75       /* of a letter, for a voice with slow_letters */
 
 /* The units of a text with a run of three or more letter names between commas
  * or semicolons (the first one may end a longer part, "на кью, дабл ю, зэд"):
  * each letter alone, the rest joined as it was.  @trail gets the silence after
- * each unit in ms.  NULL: there is no run. */
+ * each unit in ms, @letter whether the unit is a letter of a run.  NULL: there
+ * is no run. */
 static GPtrArray *
-spelled_units (const gchar *text, GArray *trail)
+spelled_units (const gchar *text, GArray *trail, GArray *letter)
 {
   static GRegex *whole, *ending;
 
@@ -1366,10 +1371,23 @@ spelled_units (const gchar *text, GArray *trail)
         g_string_append_c (cur, '.');
       g_ptr_array_add (units, g_strdup (cur->str));
       g_array_append_val (trail, ms);
+      g_array_append_val (letter, run[k - 1]);
       g_string_assign (cur, k < n ? tok[2 * k] : "");
     }
   g_string_free (cur, TRUE);
   return units;
+}
+
+/* a letter unit with the name "и" made long: alone it is too short to hear */
+static gchar *
+long_i (const gchar *unit)
+{
+  static GRegex *re;
+
+  if (g_once_init_enter_pointer (&re))
+    g_once_init_leave_pointer (&re, g_regex_new ("(?<![а-яё\\x{301}])и\\x{301}?(?=[.!?,:;]*$)",
+                                                 G_REGEX_CASELESS, 0, NULL));
+  return g_regex_replace_literal (re, unit, -1, 0, "ии\xcc\x81", 0, NULL);
 }
 
 /* @s without the silence at its ends, and @trail_ms of silence after it */
@@ -1665,7 +1683,8 @@ audiocpp_speak (const TtsPiece *p, GError **error)
   if (!m->streaming && (silero || g_strcmp0 (m->family, "piper_tts") == 0))
     {
       g_autoptr (GArray) trail = g_array_new (FALSE, FALSE, sizeof (int));
-      g_autoptr (GPtrArray) units = spelled_units (p->text, trail);
+      g_autoptr (GArray) letter = g_array_new (FALSE, FALSE, sizeof (gboolean));
+      g_autoptr (GPtrArray) units = spelled_units (p->text, trail, letter);
 
       if (units != NULL)
         {
@@ -1673,9 +1692,13 @@ audiocpp_speak (const TtsPiece *p, GError **error)
 
           for (guint i = 0; ok && i < units->len && !tts_stopped (); i++)
             {
-              unit_trail_ms = g_array_index (trail, int, i) / speed;
-              ok = synthesize (m, p->voice, g_ptr_array_index (units, i), speed, tempo,
-                               TRUE, error);
+              gboolean slow = m->slow_letters && g_array_index (letter, gboolean, i);
+              double unit_speed = slow ? speed * LETTER_SPEED : speed;
+              g_autofree gchar *unit = slow ? long_i (g_ptr_array_index (units, i))
+                                            : g_strdup (g_ptr_array_index (units, i));
+
+              unit_trail_ms = g_array_index (trail, int, i) / unit_speed;
+              ok = synthesize (m, p->voice, unit, unit_speed, tempo, TRUE, error);
             }
           unit_trail_ms = -1;
           return ok;
