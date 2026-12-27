@@ -5,6 +5,7 @@
 
 #include "rn-morph.h"
 #include "rn-num.h"
+#include "rn-nx.h"
 #include "rn-pat.h"
 #include "rn-ph.h"
 #include "rn-pre.h"
@@ -256,6 +257,298 @@ int rn_pre_drop_superscript_footnote_markers(const rn_str *in, rn_str *out)
 	return rn_sub(ID(SUPERSCRIPT_FOOTNOTE_PATTERN), in->s, in->n, superscript_repl, NULL, 0, out) < 0
 	               ? -1
 	               : 0;
+}
+
+/* ---- powers (R52; rn has no such pass) ---- */
+
+static int sup_digit(uint32_t c)
+{
+	if (c == 0x2070)
+		return 0;
+	if (c == 0xB9)
+		return 1;
+	if (c == 0xB2 || c == 0xB3)
+		return c == 0xB2 ? 2 : 3;
+	return c >= 0x2074 && c <= 0x2079 ? (int)(c - 0x2070) : -1;
+}
+
+static int is_latin(uint32_t c)
+{
+	return (c | 0x20) >= 'a' && (c | 0x20) <= 'z';
+}
+
+static int one_of(uint32_t c, const uint32_t *set)
+{
+	for (; *set; set++)
+		if (*set == c)
+			return 1;
+	return 0;
+}
+
+struct power {
+	size_t end;       /* after the exponent */
+	char digits[16];  /* "" for ⁿ */
+	int neg, caret;
+};
+
+static int power_at(const uint32_t *s, size_t n, size_t i, struct power *p)
+{
+	size_t j = i, k = 0;
+	p->neg = 0;
+	p->caret = 0;
+	if (s[j] == 0x207F) {
+		p->digits[0] = 0;
+		p->end = j + 1;
+		return 1;
+	}
+	if (s[j] == '^') {
+		p->caret = 1;
+		j++;
+		if (j < n && (s[j] == '-' || s[j] == 0x2212)) {
+			p->neg = 1;
+			j++;
+		}
+		if (j < n && s[j] == 'n' && (j + 1 >= n || !rn_py_isalpha(s[j + 1]))) {
+			p->digits[0] = 0;
+			p->end = j + 1;
+			return 1;
+		}
+		while (j < n && s[j] >= '0' && s[j] <= '9' && k + 1 < sizeof p->digits)
+			p->digits[k++] = (char)s[j++];
+	} else {
+		if ((s[j] == 0x207A || s[j] == 0x207B) && j + 1 < n)
+			p->neg = s[j++] == 0x207B;
+		while (j < n && sup_digit(s[j]) >= 0 && k + 1 < sizeof p->digits)
+			p->digits[k++] = (char)('0' + sup_digit(s[j++]));
+	}
+	p->digits[k] = 0;
+	p->end = j;
+	return k > 0;
+}
+
+/* " в квадрате", " в минус третьей степени"; 1 if the number cannot be read */
+static int put_power(rn_str *out, const struct power *p)
+{
+	if (!p->digits[0])
+		return rn_str_utf8(out, p->neg ? " в степени минус эн" : " в степени эн");
+	if (!p->neg && !strcmp(p->digits, "2"))
+		return rn_str_utf8(out, " в квадрате");
+	if (!p->neg && !strcmp(p->digits, "3"))
+		return rn_str_utf8(out, " в кубе");
+	size_t before = out->n;
+	if (rn_str_utf8(out, p->neg ? " в минус " : " в ") < 0)
+		return -1;
+	int r = rn_put_ordinal(out, p->digits, N2W_LOCT, N2W_FEMN, 0, 1);
+	if (r) {
+		out->n = before;
+		return r;
+	}
+	return rn_str_utf8(out, " степени");
+}
+
+enum { P_KEEP, P_DROP, P_SAY };
+
+/* is there a number before the unit at s[at], at most three words back ("5 тыс. км")? */
+static int unit_of_number(const uint32_t *s, size_t at)
+{
+	for (int words = 0; at && words <= 2; words++) {
+		while (at && (rn_py_isspace(s[at - 1]) || one_of(s[at - 1], RN_U("./·⋅"))))
+			at--;
+		if (!at || rn_py_decimal(s[at - 1]) >= 0)
+			return at != 0;
+		if (!rn_py_isalpha(s[at - 1]))
+			return 0;
+		while (at && rn_py_isalpha(s[at - 1]))
+			at--;
+	}
+	return 0;
+}
+
+/* "10⁶ м": the unit after a said power of a number, "метров"; 0 if there is none */
+static int power_unit(const uint32_t *s, size_t n, size_t at, rn_str *out, size_t *end)
+{
+	size_t a = at;
+	while (a < n && (s[a] == ' ' || s[a] == 0xA0))
+		a++;
+	size_t b = a;
+	while (b < n && rn_py_isalpha(s[b]))
+		b++;
+	size_t len = b - a;
+	/* "с", "в", "к", "а", "г": more likely words than units here */
+	if (!len || len > 3 || (len == 1 && one_of(s[a], RN_U("свкаг"))) || !unit_token(s + a, len))
+		return 0;
+	const rn_unit *u = rn_unit_resolve(s + a, len);
+	if (!u)
+		return 0;
+	if (rn_str_putc(out, ' ') < 0)
+		return -1;
+	nx_render_unit(out, u, nx_gs("gent plur"), 0);
+	*end = b;
+	return 1;
+}
+
+/* what the exponent at s[at] is, by what stands before it */
+static int power_kind(const uint32_t *s, size_t n, size_t at, const struct power *p)
+{
+	if (!at)
+		return P_KEEP;
+	uint32_t c = s[at - 1];
+	if (rn_py_decimal(c) >= 0) {
+		if (p->caret)
+			return P_KEEP;          /* "10^6" is read by the math stage */
+		if (!p->digits[0])
+			return P_SAY;
+		if (p->neg)
+			return P_KEEP;          /* "10⁻³": SCIENTIFIC_EXPONENT_PATTERN */
+		if (!strcmp(p->digits, "1"))
+			return P_DROP;          /* a footnote mark */
+		size_t a = at;
+		long v = 0;
+		while (a && rn_py_decimal(s[a - 1]) >= 0 && at - a < 5)
+			a--;
+		for (size_t i = a; i < at; i++)
+			v = v * 10 + rn_py_decimal(s[i]);
+		return at - a == 4 && v >= 1500 && v <= 2100 ? P_DROP : P_SAY;   /* a year */
+	}
+	if (rn_py_isalpha(c)) {
+		size_t a = at;
+		while (a && rn_py_isalpha(s[a - 1]))
+			a--;
+		size_t len = at - a;
+		int latin = is_latin(c);
+		if (p->caret)
+			return latin && len == 1 ? P_SAY : P_KEEP;
+		if (unit_token(s + a, len) && (len > 1 || !latin || unit_of_number(s, a))) {
+			if (p->neg || !unit_of_number(s, a))
+				return P_SAY;       /* "цена за м²": the unit passes want a number */
+			return P_KEEP;          /* "5 м²" is read with the unit */
+		}
+		size_t roman = a;
+		while (roman < at && one_of(s[roman], RN_U("IVXLC")))
+			roman++;
+		if (len > 1 && roman == at)
+			return P_DROP;          /* "глава IV²" is a footnote mark */
+		if (len == 1 || (latin && len == 2))
+			return P_SAY;
+		if (latin)   /* "sin²x"; a word with a footnote mark is left to the next pass */
+			return p->end < n && (rn_py_isalpha(s[p->end]) || s[p->end] == '(') ? P_SAY : P_KEEP;
+		return p->neg ? P_KEEP : P_DROP;
+	}
+	if (c == ')') {
+		size_t a = at - 1;
+		int depth = 0, math = 0;
+		for (;; a--) {
+			if (s[a] == ')')
+				depth++;
+			else if (s[a] == '(' && !--depth)
+				break;
+			else if (one_of(s[a], RN_U("+-−*·⋅×/=^")))
+				math = 1;
+			if (!a)
+				return P_KEEP;
+		}
+		if (math || at - a <= 5 || p->neg || p->caret)
+			return P_SAY;
+		return P_DROP;
+	}
+	if (!p->neg && !p->caret && p->digits[0] && one_of(c, RN_U(".,!?;:…»\"”'")) && at > 1 &&
+	    !rn_py_isspace(s[at - 2]))
+		return P_DROP;                  /* a footnote mark after the punctuation */
+	return P_KEEP;
+}
+
+/* is there a power that gets read in the formula on this side of s[at]? */
+static int power_beside(const uint32_t *s, size_t n, const uint8_t *said, size_t at, int step)
+{
+	for (size_t j = at + step; j < n; j += step) {   /* j wraps below 0 */
+		uint32_t c = s[j];
+		if (said[j])
+			return 1;
+		if (one_of(c, RN_U(".!?")) && j + 1 < n && rn_py_isspace(s[j + 1]))
+			break;                  /* the end of the sentence */
+		if (c == '\n' || !(rn_py_isalpha(c) || rn_py_decimal(c) >= 0 || rn_py_isspace(c) ||
+		                   sup_digit(c) >= 0 ||
+		                   one_of(c, RN_U("_,.%()+-−*/^=·⋅°№\x207A\x207B\x207F"))))
+			break;
+	}
+	return 0;
+}
+
+/* "=", "+", "−" of a formula with a power: the later passes read them only next to digits,
+ * and the power is words by then */
+static const char *power_operator(const uint32_t *s, size_t n, const uint8_t *said, size_t i)
+{
+	const char *word = s[i] == '=' ? "равно" : s[i] == '+' ? "плюс" : s[i] == 0x2212 ? "минус" : NULL;
+	if (!word || !i || i + 1 >= n)
+		return NULL;
+	uint32_t l = s[i - 1], r = s[i + 1];
+	int spaced = rn_py_isspace(l) && rn_py_isspace(r);
+	int tight = (rn_py_isalpha(l) || rn_py_decimal(l) >= 0 || sup_digit(l) >= 0 || l == ')' ||
+	             l == 0x207F) &&
+	            (rn_py_isalpha(r) || rn_py_decimal(r) >= 0 || r == '(');
+	if (!spaced && !tight)
+		return NULL;                    /* "C++" */
+	return power_beside(s, n, said, i, -1) || power_beside(s, n, said, i, 1) ? word : NULL;
+}
+
+int rn_fix_powers(const rn_str *in, rn_str *out)
+{
+	const uint32_t *s = in->s;
+	size_t n = in->n, done = 0;
+	uint8_t *said = calloc(n + 1, 1);
+	int ret = -1;
+	if (!said)
+		return -1;
+	for (size_t i = 0; i < n; i++) {
+		struct power p;
+		if (!power_at(s, n, i, &p))
+			continue;
+		said[i] = power_kind(s, n, i, &p) == P_SAY;
+		i = p.end - 1;
+	}
+	for (size_t i = 0; i < n; i++) {
+		struct power p;
+		if (!power_at(s, n, i, &p)) {
+			const char *word = power_operator(s, n, said, i);
+			if (!word)
+				continue;
+			if (rn_str_put(out, s + done, i - done) < 0 ||
+			    (!rn_py_isspace(s[i - 1]) && rn_str_putc(out, ' ') < 0) ||
+			    rn_str_utf8(out, word) < 0 ||
+			    (!rn_py_isspace(s[i + 1]) && rn_str_putc(out, ' ') < 0))
+				goto end;
+			done = i + 1;
+			continue;
+		}
+		int kind = power_kind(s, n, i, &p);
+		if (kind == P_KEEP) {
+			i = p.end - 1;
+			continue;
+		}
+		if (rn_str_put(out, s + done, i - done) < 0)
+			goto end;
+		done = p.end;
+		if (kind == P_SAY) {
+			int r = put_power(out, &p), u = 0;
+			if (r < 0)
+				goto end;
+			if (!r && !p.neg && i && rn_py_decimal(s[i - 1]) >= 0 &&
+			    (u = power_unit(s, n, p.end, out, &done)) < 0)
+				goto end;
+			if (r)
+				done = i;   /* unreadable: as written */
+			else if (u)
+				p.end = done;
+			else if (p.end < n && (rn_py_isalpha(s[p.end]) || rn_py_decimal(s[p.end]) >= 0) &&
+			         rn_str_putc(out, ' ') < 0)
+				goto end;
+		}
+		i = p.end - 1;
+	}
+	ret = rn_str_put(out, s + done, n - done);
+end:
+	free(said);
+	return ret;
 }
 
 /* ---- glued numbers ---- */

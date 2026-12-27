@@ -69,4 +69,7 @@ size_t rn_first_non_ws(const uint32_t *s, size_t n, size_t start, int *saw_newli
 /* abbreviation_context.should_keep_terminal_abbreviation_dot */
 int rn_keep_terminal_abbr_dot(const uint32_t *s, size_t n, size_t end);
 
+/* R52, only with RN_FIX_POWER */
+int rn_fix_powers(const rn_str *in, rn_str *out);
+
 #endif

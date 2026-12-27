@@ -3,6 +3,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "rn-num.h"
 #include "rn-pass.h"
 #include "rn-pat.h"
 #include "rn-pre.h"
@@ -38,6 +39,8 @@ static int superscripts(rn_str *t)
 	static const uint32_t SUP[] = {0x2070, 0xB9, 0xB2, 0xB3, 0x2074, 0x2075, 0x2076, 0x2077,
 	                               0x2078, 0x2079};
 	rn_match m;
+	if ((rn_fixes & RN_FIX_POWER) && step(rn_fix_powers, t) < 0)
+		return -1;
 	int k = rn_search(NZ(SUPERSCRIPT_DIGIT_PATTERN), t->s, t->n, 0, &m);
 	if (k <= 0)
 		return k;
