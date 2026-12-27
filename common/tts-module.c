@@ -1436,6 +1436,29 @@ wrapped_line (const gchar *text, const gchar *nl)
 
 #define SENTENCE_MAX 4000       /* bytes */
 
+/* the dot after a single capital letter: "В. И. Ленин", "J. R. R. Tolkien",
+ * "Ж.-Ж. Руссо"; also after "Дж" */
+static gboolean
+initial_dot (const gchar *text, const gchar *dot)
+{
+  const gchar *p;
+  gunichar c;
+
+  if (dot <= text || *dot != '.')
+    return FALSE;
+  p = g_utf8_prev_char (dot);
+  if (p > text && g_utf8_get_char (p) == 0x0436     /* ж */
+      && g_utf8_get_char (g_utf8_prev_char (p)) == 0x0414)     /* Д */
+    p = g_utf8_prev_char (p);
+  else if (!g_unichar_isupper (g_utf8_get_char (p)))
+    return FALSE;
+  if (p == text)
+    return TRUE;
+  c = g_utf8_get_char (g_utf8_prev_char (p));
+  return g_unichar_isspace (c) || c == '.' || c == '-' || c == '('
+         || c == '"' || c == 0x00AB || c == 0x201C || c == 0x201E;
+}
+
 GPtrArray *
 tts_split_sentences (const gchar *text, int first)
 {
@@ -1467,7 +1490,8 @@ tts_split_sentences (const gchar *text, int first)
         end_here = TRUE;
       if (!end_here && (next == ' ' || next == '\n' || next == '\0'))
         {
-          if (c == '.' || c == '!' || c == '?' || c == 0x2026 || c == ';')
+          if ((c == '.' && !initial_dot (text, p))
+              || c == '!' || c == '?' || c == 0x2026 || c == ';')
             end_here = TRUE;
           else if ((c == ',' || c == ':' || c == 0x2014)
                    && g_utf8_strlen (cur->str, -1)
@@ -2009,10 +2033,19 @@ profile_text (const TtsTextProfile *prof, const gchar *text, const gchar *lang,
 }
 
 /* speechd puts a <mark/> after every sentence end, also after "кв." in
- * "кв. 47"; the text before and after a mark is normalized separately, so
- * "кв." lost its number and was read letter by letter.  A segment that ends
- * with a short word and a dot (an abbreviation, maybe) is spoken together
- * with the next one. */
+ * "кв. 47" and after each initial of "В. И. Ленин"; the text before and after
+ * a mark is normalized separately, so "кв." lost its number and the initials
+ * were not read as letters.  A segment that ends with a short word and a dot
+ * (an abbreviation, maybe) or with an initial is spoken together with the
+ * next one. */
+#define JOIN_MAX 8              /* segments after the first one */
+
+static gboolean
+ends_with_initial (const gchar *t)
+{
+  return *t != '\0' && initial_dot (t, t + strlen (t) - 1);
+}
+
 static gboolean
 ends_with_abbrev (const gchar *t)
 {
@@ -2056,18 +2089,25 @@ speak_text (Msg *m)
     {
       TtsSegment *seg = &g_array_index (segs, TtsSegment, i);
       TtsSegment *next = i + 1 < segs->len ? &g_array_index (segs, TtsSegment, i + 1) : NULL;
-      gchar *text;
-      const gchar *pre_mark = NULL;
+      gchar *text = g_strdup (seg->text);
+      const gchar *pre_marks[JOIN_MAX];   /* sent after the joint text */
+      guint n_pre = 0;
+      gboolean more = ends_with_abbrev (text) || ends_with_initial (text);
 
-      if (seg->mark != NULL && next != NULL && ends_with_abbrev (seg->text))
+      while (more && n_pre < JOIN_MAX && seg->mark != NULL && next != NULL)
         {
-          text = g_strconcat (seg->text, " ", next->text, NULL);
-          pre_mark = seg->mark;   /* sent after the joint text, in order */
+          gchar *joint = g_strconcat (text, " ", next->text, NULL);
+
+          g_free (text);
+          text = joint;
+          pre_marks[n_pre++] = seg->mark;
           i++;
           seg = next;
+          next = i + 1 < segs->len ? &g_array_index (segs, TtsSegment, i + 1) : NULL;
+          /* "т. е.", "В. И.": on, but not through a row of short sentences */
+          more = ends_with_initial (seg->text)
+                 || (strchr (seg->text, ' ') == NULL && ends_with_abbrev (seg->text));
         }
-      else
-        text = g_strdup (seg->text);
       gboolean whole = *text == '\0' || !prof.normalize
                        || tts_norm_message (norm, &text, lang);
       GPtrArray *pieces = tts_split_sentences (text, first ? first_chunk () : 0);
@@ -2104,8 +2144,8 @@ speak_text (Msg *m)
         }
       g_ptr_array_free (pieces, TRUE);
       g_free (text);
-      if (pre_mark != NULL && !tts_stopped ())
-        send_mark (pre_mark);
+      for (guint j = 0; j < n_pre && !tts_stopped (); j++)
+        send_mark (pre_marks[j]);
       if (seg->mark != NULL && !tts_stopped ())
         send_mark (seg->mark);
     }

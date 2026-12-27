@@ -13,6 +13,7 @@ expectation of a test; runs all tests and exits 1 if any failed.
 """
 
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -203,6 +204,33 @@ def t_marks(m):
     check(m.events() == ["701 BEGIN", "AUDIO 400", "700-m1", "AUDIO 1300", "700-m2", "702 END"],
           m.events())
     check(m.said()[1].endswith("|Two, & three."), m.said())
+
+
+def t_initials(m):
+    """speechd marks the end of every "sentence": initials and abbreviations
+    of several parts are spoken with the word after them, the marks follow;
+    a row of ordinary sentences is not held together"""
+    # text per segment, what the engine gets, audio (a) and marks (m) in order
+    for parts, said, order in (
+            (["by V.", "I.", "Lenin."], ["by V. I. Lenin."], "ammm"),
+            (["J.", "R.", "R.", "Tolkien."], ["J. R. R. Tolkien."], "ammmm"),
+            (["Дж.", "Р.", "Толкин."], ["Дж. Р. Толкин."], "ammm"),
+            # not expanded here (no normalizer), so cut again after the join
+            (["т.", "е.", "так."], ["т.", "е.", "так."], "ammm"),
+            (["The cat.", "It is here.", "Go."], ["The cat.", "It is here.", "Go."], "ammam")):
+        start = len(m.lines)
+        n = len(m.said())
+        m.speak("<speak>%s</speak>" % " ".join('%s<mark name="m%d"/>' % (p, i)
+                                               for i, p in enumerate(parts)))
+        m.expect("702 END", 10)
+        got = [l.split("|", 1)[1] for l in m.said()[n:]]
+        evs = m.events(start)
+        check(got == said, got)
+        kinds = "".join("a" if e.startswith("AUDIO") else "m" for e in evs
+                        if e.startswith(("AUDIO", "700-")))
+        check(re.sub("a+", "a", kinds) == order, evs)
+        check([e for e in evs if e.startswith("700-")]
+              == ["700-m%d" % i for i in range(len(parts))], evs)
 
 
 def t_long_piece(m):
@@ -889,6 +917,7 @@ TESTS = [
     (t_basic, ""),
     (t_empty, ""),
     (t_marks, ""),
+    (t_initials, ""),
     (t_bad_mark, ""),
     (t_long_piece, ""),
     (t_long_word, ""),
