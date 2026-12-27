@@ -34,6 +34,8 @@ extern int rn_re_errcode;   /* PCRE2 error code after a match returned -1 */
 
 /* 0, or -1 with a message in err */
 int rn_re_compile(rn_re *re, const char *pcre, char *err, size_t errlen);
+/* a UTF-8 pattern with Unicode classes (\w, \b, \p{L}) */
+int rn_re_compile_ucp(rn_re *re, const char *pattern, char *err, size_t errlen);
 void rn_re_free(rn_re *re);
 /* the compiled and JIT code of all patterns so far, in bytes */
 extern size_t rn_re_code_bytes, rn_re_jit_bytes;

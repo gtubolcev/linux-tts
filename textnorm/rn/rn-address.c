@@ -3,6 +3,7 @@
 #include <string.h>
 
 #include "rn-morph.h"
+#include "rn-num.h"
 #include "rn-pat.h"
 #include "rn-pre.h"
 #include "rn-pystr.h"
@@ -69,6 +70,9 @@ static const struct abbr *spec_of(const rn_match *m)
 	for (size_t i = 0; i < sizeof ABBRS / sizeof *ABBRS; i++)
 		if (eq32(low.s, low.n, ABBRS[i].abbr))
 			r = &ABBRS[i];
+	/* R55: "Ш. Иванов" is an initial; only "ш." is шоссе */
+	if ((rn_fixes & RN_FIX_TEXTS) && an && a[0] == U'Ш')
+		r = NULL;
 	rn_str_free(&low);
 	return r && r->named == named ? r : NULL;
 }

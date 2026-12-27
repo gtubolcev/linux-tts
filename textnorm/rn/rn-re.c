@@ -19,10 +19,42 @@ static const struct {
 	{"\\p{Nd}", RN_UNI_DIGIT},
 };
 
-int rn_re_compile(rn_re *re, const char *pcre, char *err, size_t errlen)
+size_t rn_re_code_bytes, rn_re_jit_bytes;
+
+static int compile32(rn_re *re, const uint32_t *p, size_t len, uint32_t opts, char *err,
+                     size_t errlen)
 {
 	int ec;
 	PCRE2_SIZE eo;
+	re->code = pcre2_compile((PCRE2_SPTR)p, len, opts | PCRE2_NO_UTF_CHECK, &ec, &eo, NULL);
+	if (!re->code) {
+		PCRE2_UCHAR msg[256];
+		pcre2_get_error_message(ec, msg, 256);
+		size_t k = 0;
+		for (; msg[k] && k + 1 < errlen && k < 255; k++)
+			err[k] = (char)msg[k];
+		snprintf(err + k, errlen - k, " at %zu", (size_t)eo);
+		return -1;
+	}
+	pcre2_pattern_info(re->code, PCRE2_INFO_CAPTURECOUNT, &re->ngroups);
+	if (re->ngroups > RN_MAXGROUPS) {
+		snprintf(err, errlen, "%u groups, at most %d", re->ngroups, RN_MAXGROUPS);
+		pcre2_code_free(re->code);
+		re->code = NULL;
+		return -1;
+	}
+	pcre2_jit_compile(re->code, PCRE2_JIT_COMPLETE);   /* falls back to the interpreter */
+	size_t sz = 0;
+	pcre2_pattern_info(re->code, PCRE2_INFO_SIZE, &sz);
+	rn_re_code_bytes += sz;
+	sz = 0;
+	pcre2_pattern_info(re->code, PCRE2_INFO_JITSIZE, &sz);
+	rn_re_jit_bytes += sz;
+	return 0;
+}
+
+int rn_re_compile(rn_re *re, const char *pcre, char *err, size_t errlen)
+{
 	size_t len = 0, max = strlen(pcre) + 1;
 	static int exact = -1;
 	if (exact < 0)
@@ -51,35 +83,24 @@ int rn_re_compile(rn_re *re, const char *pcre, char *err, size_t errlen)
 		}
 	}
 	p[len] = 0;
-	re->code = pcre2_compile((PCRE2_SPTR)p, len, PCRE2_UTF | PCRE2_NO_UTF_CHECK, &ec, &eo, NULL);
+	int r = compile32(re, p, len, PCRE2_UTF, err, errlen);
 	free(p);
-	if (!re->code) {
-		PCRE2_UCHAR msg[256];
-		pcre2_get_error_message(ec, msg, 256);
-		size_t k = 0;
-		for (; msg[k] && k + 1 < errlen && k < 255; k++)
-			err[k] = (char)msg[k];
-		snprintf(err + k, errlen - k, " at %zu", (size_t)eo);
-		return -1;
-	}
-	pcre2_pattern_info(re->code, PCRE2_INFO_CAPTURECOUNT, &re->ngroups);
-	if (re->ngroups > RN_MAXGROUPS) {
-		snprintf(err, errlen, "%u groups, at most %d", re->ngroups, RN_MAXGROUPS);
-		pcre2_code_free(re->code);
-		re->code = NULL;
-		return -1;
-	}
-	pcre2_jit_compile(re->code, PCRE2_JIT_COMPLETE);   /* falls back to the interpreter */
-	size_t sz = 0;
-	pcre2_pattern_info(re->code, PCRE2_INFO_SIZE, &sz);
-	rn_re_code_bytes += sz;
-	sz = 0;
-	pcre2_pattern_info(re->code, PCRE2_INFO_JITSIZE, &sz);
-	rn_re_jit_bytes += sz;
-	return 0;
+	return r;
 }
 
-size_t rn_re_code_bytes, rn_re_jit_bytes;
+int rn_re_compile_ucp(rn_re *re, const char *pattern, char *err, size_t errlen)
+{
+	rn_str p = {0};
+	if (rn_str_utf8(&p, pattern) < 0) {
+		rn_str_free(&p);
+		snprintf(err, errlen, "out of memory");
+		return -1;
+	}
+	int r = compile32(re, p.s, p.n, PCRE2_UTF | PCRE2_UCP, err, errlen);
+	rn_str_free(&p);
+	return r;
+}
+
 
 void rn_re_free(rn_re *re)
 {

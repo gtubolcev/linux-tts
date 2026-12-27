@@ -82,7 +82,7 @@ if pcre2.found()
     files('textnorm/cmorphy3/cmorphy3.c', 'textnorm/num2words/n2w-ru.c',
       'textnorm/rn/rn-abbr.c', 'textnorm/rn/rn-abbrx.c', 'textnorm/rn/rn-address.c',
       'textnorm/rn/rn-api.c', 'textnorm/rn/rn-caps.c', 'textnorm/rn/rn-dates.c',
-      'textnorm/rn/rn-dic.c', 'textnorm/rn/rn-final.c', 'textnorm/rn/rn-ident.c',
+      'textnorm/rn/rn-dic.c', 'textnorm/rn/rn-final.c', 'textnorm/rn/rn-fixes.c', 'textnorm/rn/rn-ident.c',
       'textnorm/rn/rn-lat.c', 'textnorm/rn/rn-math.c', 'textnorm/rn/rn-morph.c',
       'textnorm/rn/rn-mx.c', 'textnorm/rn/rn-ncard.c', 'textnorm/rn/rn-ncase.c',
       'textnorm/rn/rn-ndec.c', 'textnorm/rn/rn-nord.c', 'textnorm/rn/rn-norm.c',

@@ -672,6 +672,14 @@ static int mass_context(const uint32_t *s, size_t start)
 {
 	rn_str *t;
 	size_t a = left(start, 40);
+	/* R61: "масса" of the sentence before says nothing about this "г." */
+	if (rn_fixes & RN_FIX_TEXTS)
+		for (size_t i = start; i > a + 1; i--)
+			if (rn_py_isspace(s[i - 1]) && (s[i - 2] == '.' || s[i - 2] == '!' || s[i - 2] == '?') &&
+			    rn_py_isupper(s[i])) {          /* not "масса ок. 500 г" */
+				a = i;
+				break;
+			}
 	long all = 0;
 	{
 		rn_tok *tt;

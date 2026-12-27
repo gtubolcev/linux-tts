@@ -337,7 +337,8 @@ static int bracket_repl(const rn_match *m, rn_str *out, void *ctx)
 	uint32_t op = *rn_group(m, 1, &n), cl = *rn_group(m, 3, &n);
 	const uint32_t *seq = rn_group(m, 2, &n);
 	int pair = (op == '(' && cl == ')') || (op == '[' && cl == ']') || (op == '{' && cl == '}');
-	if (pair) {
+	/* R51: round brackets hold years and counts, not footnote marks */
+	if (pair && !((rn_fixes & RN_FIX_TEXTS) && op == '(')) {
 		size_t a, b;
 		rn_py_strip(seq, n, &a, &b);
 		const uint32_t *s = seq + a;

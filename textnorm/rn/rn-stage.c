@@ -171,6 +171,9 @@ static int footnote_repl(const rn_match *m, rn_str *out, void *ctx)
 	size_t cn, a, b;
 	const uint32_t *c = rn_group(m, 2, &cn);
 	int keep = closer_of(m->s[m->start[1]]) != (int)m->s[m->start[3]];
+	/* R51: round brackets hold years and counts, not footnote marks */
+	if ((rn_fixes & RN_FIX_TEXTS) && m->s[m->start[1]] == '(')
+		keep = 1;
 	if (!keep && rn_classify_bracketed(c, cn) == 'r') {
 		rn_py_strip(c, cn, &a, &b);
 		if (rn_py_str_isdigit(c + a, b - a)) {
