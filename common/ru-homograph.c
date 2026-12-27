@@ -19,10 +19,11 @@
 #include "hf-tok.h"
 #include "ru-homograph-rules.h"
 
-#ifdef HAVE_ORT_HEADERS
-#include <dlfcn.h>
+#ifdef HAVE_ZLIB
 #include <zlib.h>
-#include <onnxruntime_c_api.h>
+#endif
+#ifdef HAVE_AUDIOCPP
+#include "acpp.h"
 #endif
 
 #define MAX_LEN 512             /* max_length of the tokenizer call */
@@ -30,13 +31,6 @@
 #define BATCH 32                /* pairs per model run, as RUAccent */
 #define MAX_GZ (32 * 1024 * 1024)
 #define RETRY_US (300 * G_USEC_PER_SEC)  /* after a failed load */
-
-#ifndef TTS_ORT_LIB
-#define TTS_ORT_LIB ""
-#endif
-#ifndef TTS_ORT_SONAME
-#define TTS_ORT_SONAME "libonnxruntime.so.1"
-#endif
 
 struct RuHomograph
 {
@@ -50,7 +44,7 @@ struct RuHomograph
   GHashTable *omographs;        /* lower-case form -> variants (strv) */
   gboolean dict_failed;
   HfTok *tok;
-  gpointer session;             /* OrtSession */
+  gpointer session;             /* Encoder */
   gint64 failed_at;             /* model load failed then; 0 = not */
   gint64 last_use;
   GThread *reaper;
@@ -72,244 +66,192 @@ struct RuHomograph
 #define YO_LABELS 3             /* NO_YO, PUNCT, YO (config.json id2label) */
 #define YO_LABEL 2
 
-/* ------------------------------------------------------------ onnxruntime */
+/* ------------------------------------------------------------- audio.cpp */
 
-#ifdef HAVE_ORT_HEADERS
+/* The three encoders run in audio.cpp, family ruaccent: the request text is
+ * one row of token ids per line, the result one line of logits per row (2 for
+ * a homograph classifier, 3 per token for the ё model).  */
 
-static const OrtApi *ort;
-static OrtEnv *ort_env;
-static OrtMemoryInfo *ort_mem;
-static GMutex ort_init_lock;
+#ifdef HAVE_AUDIOCPP
 
-static gboolean
-ort_ok (OrtStatus *st, GError **error)
+typedef struct
 {
-  if (st == NULL)
-    return TRUE;
-  g_set_error (error, RH_ERROR, 1, "onnxruntime: %s", ort->GetErrorMessage (st));
-  ort->ReleaseStatus (st);
-  return FALSE;
-}
+  const AcppApi *api;
+  audiocpp_registry *registry;
+  audiocpp_model *model;
+  audiocpp_session *session;
+} Encoder;
 
-static gboolean
-ort_init (GError **error)
+static void
+session_free (gpointer p)
 {
-  static gboolean tried;
-  static gchar *why;
-  gboolean ok;
+  Encoder *e = p;
 
-  g_mutex_lock (&ort_init_lock);
-  if (!tried)
-    {
-      const OrtApiBase *(*get_base) (void) = NULL;
-      /* meson's ort_lib, the library of the headers (Debian names it
-       * libonnxruntime.so.1.23), then any */
-      static const char *const names[] = { TTS_ORT_LIB, TTS_ORT_SONAME, "libonnxruntime.so.1",
-                                           "libonnxruntime.so" };
-      void *lib = NULL;
-      GError *e = NULL;
-
-      tried = TRUE;
-      for (guint i = 0; i < G_N_ELEMENTS (names) && lib == NULL; i++)
-        if (names[i][0] != '\0')
-          lib = dlopen (names[i], RTLD_NOW | RTLD_LOCAL);
-      if (lib != NULL)
-        get_base = (const OrtApiBase *(*) (void)) dlsym (lib, "OrtGetApiBase");
-      if (get_base != NULL)
-        for (int v = ORT_API_VERSION; v >= 16 && ort == NULL; v--)
-          ort = get_base ()->GetApi (v);
-      if (ort == NULL)
-        why = g_strdup_printf ("cannot load onnxruntime (%s)", TTS_ORT_SONAME);
-      else if (!ort_ok (ort->CreateEnv (ORT_LOGGING_LEVEL_ERROR, "ru-homograph", &ort_env), &e)
-               || !ort_ok (ort->CreateCpuMemoryInfo (OrtArenaAllocator, OrtMemTypeDefault, &ort_mem), &e))
-        {
-          why = g_strdup (e->message);
-          g_error_free (e);
-          ort = NULL;
-        }
-    }
-  ok = ort != NULL;
-  if (!ok)
-    g_set_error (error, RH_ERROR, 1, "%s", why);
-  g_mutex_unlock (&ort_init_lock);
-  return ok;
+  if (e == NULL)
+    return;
+  if (e->session != NULL)
+    e->api->audiocpp_session_free (e->session);
+  if (e->model != NULL)
+    e->api->audiocpp_model_free (e->model);
+  if (e->registry != NULL)
+    e->api->audiocpp_registry_free (e->registry);
+  g_free (e);
 }
 
 static gpointer
 session_new (const gchar *path, int threads, GError **error)
 {
-  OrtSessionOptions *o = NULL;
-  OrtSession *s = NULL;
-  gboolean ok;
+  audiocpp_model_config mc = { "ruaccent", NULL, NULL, NULL };
+  audiocpp_backend_config bc = { "cpu", 0, MAX (threads, 1) };
+  const AcppApi *api = acpp_api ();
+  audiocpp_options *o;
+  audiocpp_status st;
+  Encoder *e;
 
-  ok = ort_ok (ort->CreateSessionOptions (&o), error)
-       && ort_ok (ort->SetIntraOpNumThreads (o, MAX (threads, 1)), error)
-       && ort_ok (ort->SetInterOpNumThreads (o, 1), error)
-       && ort_ok (ort->SetSessionGraphOptimizationLevel (o, ORT_ENABLE_ALL), error)
-       && ort_ok (ort->CreateSession (ort_env, path, o, &s), error);
-  if (o != NULL)
-    ort->ReleaseSessionOptions (o);
-  return ok ? s : NULL;
+  if (api == NULL)
+    {
+      g_set_error (error, RH_ERROR, 1, "libaudiocpp not found (package libaudiocpp-tts)");
+      return NULL;
+    }
+  if (!g_file_test (path, G_FILE_TEST_IS_REGULAR))
+    {
+      g_set_error (error, RH_ERROR, 1, "%s: no such model", path);
+      return NULL;
+    }
+  e = g_new0 (Encoder, 1);
+  e->api = api;
+  st = api->audiocpp_registry_create (NULL, &e->registry);
+  if (st == AUDIOCPP_OK)
+    st = api->audiocpp_model_load (e->registry, path, &mc, NULL, &e->model);
+  if (st == AUDIOCPP_OK)
+    {
+      o = api->audiocpp_options_create ();
+      st = api->audiocpp_session_create (e->model, "stress", "offline", &bc, o, &e->session);
+      api->audiocpp_options_free (o);
+    }
+  if (st != AUDIOCPP_OK)
+    {
+      g_set_error (error, RH_ERROR, 1, "%s: %s", path, api->audiocpp_last_error ());
+      session_free (e);
+      return NULL;
+    }
+  return e;
 }
 
 static void
-session_free (gpointer s)
+append_row (GString *text, GArray *ids)
 {
-  if (s != NULL)
-    ort->ReleaseSession (s);
+  for (guint i = 0; i < ids->len; i++)
+    g_string_append_printf (text, "%s%" G_GINT64_FORMAT, i ? " " : "",
+                            g_array_index (ids, gint64, i));
+  g_string_append_c (text, '\n');
 }
 
-/* probabilities of class 1 for n rows of ids, padded to the longest */
+/* runs the rows of text; exactly n logits into out */
+static gboolean
+run_rows (Encoder *e, const gchar *text, float *out, gsize n, GError **error)
+{
+  audiocpp_request *rq = e->api->audiocpp_request_create ();
+  audiocpp_result *res = NULL;
+  const gchar *txt = NULL, *lang = NULL;
+  gboolean ok;
+  gsize got = 0;
+
+  ok = rq != NULL && e->api->audiocpp_request_set_text (rq, text, "ru") == AUDIOCPP_OK
+       && e->api->audiocpp_session_run (e->session, rq, &res) == AUDIOCPP_OK
+       && e->api->audiocpp_result_text (res, &txt, &lang) == AUDIOCPP_OK && txt != NULL;
+  if (!ok)
+    g_set_error (error, RH_ERROR, 1, "%s", e->api->audiocpp_last_error ());
+  for (const gchar *p = txt; ok;)
+    {
+      gchar *end;
+      double v;
+
+      while (*p == ' ' || *p == '\n')
+        p++;
+      if (*p == '\0')
+        break;
+      v = g_ascii_strtod (p, &end);
+      if (end == p || got >= n)
+        {
+          got = n + 1;
+          break;
+        }
+      out[got++] = v;
+      p = end;
+    }
+  if (ok && got != n)
+    {
+      g_set_error (error, RH_ERROR, 1, "model output: not %zu values", n);
+      ok = FALSE;
+    }
+  if (res != NULL)
+    e->api->audiocpp_result_free (res);
+  if (rq != NULL)
+    e->api->audiocpp_request_free (rq);
+  return ok;
+}
+
+/* probabilities of class 1 for n rows of ids */
 static gboolean
 session_run (RuHomograph *h, GArray **rows, guint n, float *probs, GError **error)
 {
-  static const char *in_names[] = { "input_ids", "attention_mask" };
-  static const char *out_names[] = { "logits" };
-  guint len = 0;
-  gint64 *ids, *mask, pad = hf_tok_pad_id (h->tok);
-  int64_t shape[2];
-  OrtValue *in[2] = { NULL, NULL }, *out = NULL;
-  float *logits;
+  GString *text = g_string_new (NULL);
+  float *logits = g_new (float, (gsize) n * 2);
   gboolean ok;
 
   for (guint i = 0; i < n; i++)
-    len = MAX (len, rows[i]->len);
-  ids = g_new (gint64, (gsize) n * len);
-  mask = g_new (gint64, (gsize) n * len);
-  for (guint i = 0; i < n; i++)
-    for (guint j = 0; j < len; j++)
-      {
-        gboolean real = j < rows[i]->len;
-        ids[i * len + j] = real ? g_array_index (rows[i], gint64, j) : pad;
-        mask[i * len + j] = real;
-      }
-  shape[0] = n;
-  shape[1] = len;
-  ok = ort_ok (ort->CreateTensorWithDataAsOrtValue (ort_mem, ids, sizeof (gint64) * n * len, shape, 2,
-                                                    ONNX_TENSOR_ELEMENT_DATA_TYPE_INT64, &in[0]), error)
-       && ort_ok (ort->CreateTensorWithDataAsOrtValue (ort_mem, mask, sizeof (gint64) * n * len, shape, 2,
-                                                       ONNX_TENSOR_ELEMENT_DATA_TYPE_INT64, &in[1]), error)
-       && ort_ok (ort->Run (h->session, NULL, in_names, (const OrtValue *const *) in, 2,
-                            out_names, 1, &out), error)
-       && ort_ok (ort->GetTensorMutableData (out, (void **) &logits), error);
-  if (ok)
-    {
-      OrtTensorTypeAndShapeInfo *info = NULL;
-      size_t count = 0;
-
-      ok = ort_ok (ort->GetTensorTypeAndShape (out, &info), error)
-           && ort_ok (ort->GetTensorShapeElementCount (info, &count), error);
-      if (info != NULL)
-        ort->ReleaseTensorTypeAndShapeInfo (info);
-      if (ok && count != (size_t) n * 2)
-        {
-          g_set_error (error, RH_ERROR, 1, "model output: %zu values", count);
-          ok = FALSE;
-        }
-      for (guint i = 0; ok && i < n; i++)
-        probs[i] = 1.0f / (1.0f + expf (logits[2 * i] - logits[2 * i + 1]));
-    }
-  for (int i = 0; i < 2; i++)
-    if (in[i] != NULL)
-      ort->ReleaseValue (in[i]);
-  if (out != NULL)
-    ort->ReleaseValue (out);
-  g_free (ids);
-  g_free (mask);
+    append_row (text, rows[i]);
+  ok = run_rows (h->session, text->str, logits, (gsize) n * 2, error);
+  for (guint i = 0; ok && i < n; i++)
+    probs[i] = 1.0f / (1.0f + expf (logits[2 * i] - logits[2 * i + 1]));
+  g_free (logits);
+  g_string_free (text, TRUE);
   return ok;
 }
 
 /* a token classifier on one row of ids: softmax over n_labels per token
- * into probs (ids->len * n_labels).  The inputs are found by name:
- * input_ids, attention_mask, token_type_ids (zeros) */
+ * into probs (ids->len * n_labels) */
 static gboolean
 session_run_tokens (gpointer session, GArray *ids, int n_labels, float *probs, GError **error)
 {
-  OrtSession *s = session;
-  OrtAllocator *alloc = NULL;
-  size_t n_in = 0, n_out = 0;
-  char *names[4] = { NULL }, *out_name = NULL;
-  OrtValue *in[4] = { NULL }, *out = NULL;
-  gint64 *buf[4] = { NULL };
-  guint len = ids->len;
-  int64_t shape[2] = { 1, len };
-  float *logits;
+  GString *text = g_string_new (NULL);
   gboolean ok;
 
-  ok = ort_ok (ort->GetAllocatorWithDefaultOptions (&alloc), error)
-       && ort_ok (ort->SessionGetInputCount (s, &n_in), error)
-       && ort_ok (ort->SessionGetOutputCount (s, &n_out), error);
-  if (ok && (n_in < 1 || n_in > 4 || n_out < 1))
+  append_row (text, ids);
+  ok = run_rows (session, text->str, probs, (gsize) ids->len * n_labels, error);
+  for (guint j = 0; ok && j < ids->len; j++)
     {
-      g_set_error (error, RH_ERROR, 1, "model: %zu inputs, %zu outputs", n_in, n_out);
-      ok = FALSE;
-    }
-  ok = ok && ort_ok (ort->SessionGetOutputName (s, 0, alloc, &out_name), error);
-  for (size_t i = 0; ok && i < n_in; i++)
-    {
-      ok = ort_ok (ort->SessionGetInputName (s, i, alloc, &names[i]), error);
-      if (!ok)
-        break;
-      buf[i] = g_new0 (gint64, len);
-      if (strcmp (names[i], "input_ids") == 0)
-        memcpy (buf[i], ids->data, sizeof (gint64) * len);
-      else if (strcmp (names[i], "attention_mask") == 0)
-        for (guint j = 0; j < len; j++)
-          buf[i][j] = 1;
-      else if (strcmp (names[i], "token_type_ids") != 0)
-        {
-          g_set_error (error, RH_ERROR, 1, "model: unknown input %s", names[i]);
-          ok = FALSE;
-          break;
-        }
-      ok = ort_ok (ort->CreateTensorWithDataAsOrtValue (ort_mem, buf[i], sizeof (gint64) * len, shape, 2,
-                                                        ONNX_TENSOR_ELEMENT_DATA_TYPE_INT64, &in[i]),
-                   error);
-    }
-  ok = ok && ort_ok (ort->Run (s, NULL, (const char *const *) names, (const OrtValue *const *) in, n_in,
-                               (const char *const *) &out_name, 1, &out), error)
-       && ort_ok (ort->GetTensorMutableData (out, (void **) &logits), error);
-  if (ok)
-    {
-      OrtTensorTypeAndShapeInfo *info = NULL;
-      size_t count = 0;
+      float *p = probs + (gsize) j * n_labels, mx = p[0], sum = 0;
 
-      ok = ort_ok (ort->GetTensorTypeAndShape (out, &info), error)
-           && ort_ok (ort->GetTensorShapeElementCount (info, &count), error);
-      if (info != NULL)
-        ort->ReleaseTensorTypeAndShapeInfo (info);
-      if (ok && count != (size_t) len * n_labels)
-        {
-          g_set_error (error, RH_ERROR, 1, "model output: %zu values", count);
-          ok = FALSE;
-        }
-      for (guint j = 0; ok && j < len; j++)
-        {
-          const float *l = logits + (gsize) j * n_labels;
-          float mx = l[0], sum = 0;
-
-          for (int k = 1; k < n_labels; k++)
-            mx = MAX (mx, l[k]);
-          for (int k = 0; k < n_labels; k++)
-            sum += probs[(gsize) j * n_labels + k] = expf (l[k] - mx);
-          for (int k = 0; k < n_labels; k++)
-            probs[(gsize) j * n_labels + k] /= sum;
-        }
+      for (int k = 1; k < n_labels; k++)
+        mx = MAX (mx, p[k]);
+      for (int k = 0; k < n_labels; k++)
+        sum += p[k] = expf (p[k] - mx);
+      for (int k = 0; k < n_labels; k++)
+        p[k] /= sum;
     }
-  for (size_t i = 0; i < 4; i++)
-    {
-      if (in[i] != NULL)
-        ort->ReleaseValue (in[i]);
-      if (names[i] != NULL)
-        ort_ok (ort->AllocatorFree (alloc, names[i]), NULL);
-      g_free (buf[i]);
-    }
-  if (out_name != NULL)
-    ort_ok (ort->AllocatorFree (alloc, out_name), NULL);
-  if (out != NULL)
-    ort->ReleaseValue (out);
+  g_string_free (text, TRUE);
   return ok;
 }
+
+#else /* no audiocpp.h at build time */
+
+static gpointer
+session_new (const gchar *p, int t, GError **error)
+{
+  g_set_error (error, RH_ERROR, 1, "built without audio.cpp");
+  return NULL;
+}
+static void session_free (gpointer s) { }
+static gboolean session_run (RuHomograph *h, GArray **r, guint n, float *p, GError **e) { return FALSE; }
+static gboolean session_run_tokens (gpointer s, GArray *i, int n, float *p, GError **e) { return FALSE; }
+
+#endif
+
+/* ----------------------------------------------------------- dictionaries */
+
+#ifdef HAVE_ZLIB
 
 static gchar *
 gz_read (const gchar *path, gsize *len, GError **error)
@@ -340,18 +282,8 @@ gz_read (const gchar *path, gsize *len, GError **error)
   return (gchar *) g_byte_array_free (b, FALSE);
 }
 
-#else /* no onnxruntime headers at build time */
+#else
 
-static gboolean
-ort_init (GError **error)
-{
-  g_set_error (error, RH_ERROR, 1, "built without onnxruntime");
-  return FALSE;
-}
-static gpointer session_new (const gchar *p, int t, GError **e) { return NULL; }
-static void session_free (gpointer s) { }
-static gboolean session_run (RuHomograph *h, GArray **r, guint n, float *p, GError **e) { return FALSE; }
-static gboolean session_run_tokens (gpointer s, GArray *i, int n, float *p, GError **e) { return FALSE; }
 static gchar *
 gz_read (const gchar *path, gsize *len, GError **error)
 {
@@ -555,11 +487,11 @@ static gpointer reaper_run (gpointer data);
 static gboolean
 load_yo_model (RuHomograph *h, GError **error)
 {
-  gchar *pa = g_build_filename (h->dir, "yo", NULL);
-  gchar *pb = g_build_filename (h->dir, "nn", "nn_yo_homograph_resolver", NULL);
-  gchar *pc = g_build_filename (h->idir, "yo", NULL);
-  gchar *mdir = first_existing (pa, pb, pc, NULL);
-  gchar *onnx = g_build_filename (mdir, "model.onnx", NULL);
+  gchar *pa = g_build_filename (h->dir, "yo", "model.gguf", NULL);
+  gchar *pb = g_build_filename (h->dir, "nn", "nn_yo_homograph_resolver", "model.gguf", NULL);
+  gchar *pc = g_build_filename (h->idir, "yo", "model.gguf", NULL);
+  gchar *model = first_existing (pa, pb, pc, NULL);
+  gchar *mdir = g_path_get_dirname (model);
   gchar *cfg = g_build_filename (mdir, "config.json", NULL), *text = NULL;
   gboolean ok;
 
@@ -570,8 +502,8 @@ load_yo_model (RuHomograph *h, GError **error)
       g_set_error (error, RH_ERROR, 1, "%s: not the labels NO_YO, PUNCT, YO", cfg);
       ok = FALSE;
     }
-  ok = ok && ort_init (error) && (h->yo_tok = hf_tok_load (mdir, error)) != NULL
-       && (h->yo_session = session_new (onnx, h->threads, error)) != NULL;
+  ok = ok && (h->yo_tok = hf_tok_load (mdir, error)) != NULL
+       && (h->yo_session = session_new (model, h->threads, error)) != NULL;
   if (!ok)
     g_clear_pointer (&h->yo_tok, hf_tok_free);
   else if (h->idle > 0 && h->reaper == NULL)
@@ -584,7 +516,7 @@ load_yo_model (RuHomograph *h, GError **error)
   g_free (pb);
   g_free (pc);
   g_free (mdir);
-  g_free (onnx);
+  g_free (model);
   return ok;
 }
 
@@ -592,14 +524,15 @@ load_yo_model (RuHomograph *h, GError **error)
 static gboolean
 load_model (RuHomograph *h, GError **error)
 {
-  gchar *pa = g_build_filename (h->dir, h->size, NULL);
-  gchar *pb = g_build_filename (h->dir, "nn", "nn_omograph", h->size, NULL);
-  gchar *mdir = first_existing (pa, pb, h->idir, NULL);
-  gchar *onnx = g_build_filename (mdir, "model.onnx", NULL);
+  gchar *pa = g_build_filename (h->dir, h->size, "model.gguf", NULL);
+  gchar *pb = g_build_filename (h->dir, "nn", "nn_omograph", h->size, "model.gguf", NULL);
+  gchar *pc = g_build_filename (h->idir, "model.gguf", NULL);
+  gchar *model = first_existing (pa, pb, pc, NULL);
+  gchar *mdir = g_path_get_dirname (model);
   gboolean ok;
 
-  ok = ort_init (error) && (h->tok = hf_tok_load (mdir, error)) != NULL
-       && (h->session = session_new (onnx, h->threads, error)) != NULL;
+  ok = (h->tok = hf_tok_load (mdir, error)) != NULL
+       && (h->session = session_new (model, h->threads, error)) != NULL;
   if (!ok)
     g_clear_pointer (&h->tok, hf_tok_free);
   else if (h->idle > 0 && h->reaper == NULL)
@@ -608,8 +541,9 @@ load_model (RuHomograph *h, GError **error)
     g_cond_broadcast (&h->cond);
   g_free (pa);
   g_free (pb);
+  g_free (pc);
   g_free (mdir);
-  g_free (onnx);
+  g_free (model);
   return ok;
 }
 

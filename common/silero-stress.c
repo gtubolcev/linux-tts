@@ -9,42 +9,17 @@
 
 #include "silero-stress.h"
 
-#include <dlfcn.h>
 #include <string.h>
+
+#include "acpp.h"
 
 #define ACUTE 0x0301
 #define MAX_TEXT 20000
 
-#ifndef ACPP_LIBDIR
-#define ACPP_LIBDIR "/usr/lib/linux-tts/audiocpp"
-#endif
-
-/* the functions of audiocpp.h used here */
-typedef struct
-{
-  __typeof__ (audiocpp_registry_create) *audiocpp_registry_create;
-  __typeof__ (audiocpp_registry_free) *audiocpp_registry_free;
-  __typeof__ (audiocpp_model_load) *audiocpp_model_load;
-  __typeof__ (audiocpp_model_free) *audiocpp_model_free;
-  __typeof__ (audiocpp_options_create) *audiocpp_options_create;
-  __typeof__ (audiocpp_options_free) *audiocpp_options_free;
-  __typeof__ (audiocpp_session_create) *audiocpp_session_create;
-  __typeof__ (audiocpp_session_run) *audiocpp_session_run;
-  __typeof__ (audiocpp_session_free) *audiocpp_session_free;
-  __typeof__ (audiocpp_request_create) *audiocpp_request_create;
-  __typeof__ (audiocpp_request_set_text) *audiocpp_request_set_text;
-  __typeof__ (audiocpp_request_set_option) *audiocpp_request_set_option;
-  __typeof__ (audiocpp_request_free) *audiocpp_request_free;
-  __typeof__ (audiocpp_result_text) *audiocpp_result_text;
-  __typeof__ (audiocpp_result_custom_schema) *audiocpp_result_custom_schema;
-  __typeof__ (audiocpp_result_free) *audiocpp_result_free;
-  __typeof__ (audiocpp_last_error) *audiocpp_last_error;
-} Api;
-
 struct SileroStress
 {
   GMutex lock;
-  Api api;
+  AcppApi api;
   audiocpp_registry *registry;
   gchar *path;              /* the GGUF given, or NULL: default places */
   int threads;
@@ -260,28 +235,13 @@ find_model (const gchar *given)
 static gboolean
 open_library (SileroStress *s)
 {
-  const gchar *names[] = { ACPP_LIBDIR "/libaudiocpp.so.0", "libaudiocpp.so.0", NULL };
-  void *h = NULL;
+  const AcppApi *api = acpp_api ();
 
   if (s->registry != NULL)
     return TRUE;
-  for (int i = 0; names[i] != NULL && h == NULL; i++)
-    h = dlopen (names[i], RTLD_NOW | RTLD_LOCAL);
-  if (h == NULL)
+  if (api == NULL)
     return FALSE;
-#define SYM(n) (s->api.n = dlsym (h, #n)) != NULL
-  if (!(SYM (audiocpp_registry_create) && SYM (audiocpp_registry_free) && SYM (audiocpp_model_load)
-        && SYM (audiocpp_model_free) && SYM (audiocpp_options_create) && SYM (audiocpp_options_free)
-        && SYM (audiocpp_session_create) && SYM (audiocpp_session_run) && SYM (audiocpp_session_free)
-        && SYM (audiocpp_request_create) && SYM (audiocpp_request_set_text)
-        && SYM (audiocpp_request_set_option) && SYM (audiocpp_request_free)
-        && SYM (audiocpp_result_text) && SYM (audiocpp_result_custom_schema)
-        && SYM (audiocpp_result_free) && SYM (audiocpp_last_error)))
-#undef SYM
-    {
-      dlclose (h);
-      return FALSE;
-    }
+  s->api = *api;
   if (s->api.audiocpp_registry_create (NULL, &s->registry) != AUDIOCPP_OK)
     {
       s->registry = NULL;

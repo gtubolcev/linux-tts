@@ -127,12 +127,15 @@ def read_source(d):
 
 def installed_state(m, base):
     """"ours": installed by this tool; "other": a model directory of the same
-    name put there by hand; None: not installed"""
+    name put there by hand; "old": installed by this tool in an earlier
+    form, without the model file of today (installing replaces it); None:
+    not installed"""
     d = base / m["id"]
-    if not (d / MARKER).is_file():
-        return None
     src = read_source(d)
-    return "ours" if src and src.get("id") == m["id"] else "other"
+    ours = bool(src) and src.get("id") == m["id"]
+    if not (d / MARKER).is_file():
+        return "old" if ours else None
+    return "ours" if ours else "other"
 
 
 def cmd_list(models):
@@ -231,9 +234,10 @@ def cmd_install(models, mid, force):
     if target.exists() and not force:
         if state is None:
             raise Failure("exists", "%s exists and is not a model directory" % target)
-        emit(stage="done", dir=str(target), already=True)
-        return
-    if target.exists() and state != "ours":
+        if state != "old":
+            emit(stage="done", dir=str(target), already=True)
+            return
+    if target.exists() and state not in ("ours", "old"):
         raise Failure("exists", "%s was not installed by this tool; remove it by hand" % target)
 
     missing = missing_requirements(m)
@@ -325,7 +329,7 @@ def cmd_remove(models, mid):
     if state is None and not target.exists():
         emit(stage="done", dir=str(target))
         return
-    if state != "ours":
+    if state not in ("ours", "old"):
         raise Failure("exists", "%s was not installed by this tool" % target)
     gone = base / (".remove-%s-%d" % (mid, os.getpid()))
     os.rename(target, gone)

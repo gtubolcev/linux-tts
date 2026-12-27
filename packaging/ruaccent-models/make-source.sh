@@ -27,8 +27,10 @@ OUT=${OUT:-/home/grigory/Storage/Claude/ruaccent-models/ppa}
 CAT=$ROOT/data/ruaccent/models.json
 REV=$(python3 -I -c 'import json, re, sys
 c = json.load(open(sys.argv[1]))
-print(re.search(r"/resolve/([0-9a-f]{40})/", c["models"][0]["downloads"][0]["url"]).group(1))' "$CAT")
-UPSTREAM=1.0+git${REV%${REV#???????}}
+urls = " ".join(d["url"] for d in c["models"][0]["downloads"])
+print(re.search(r"/resolve/([0-9a-f]{40})/", urls).group(1))' "$CAT")
+# +gguf1: our conversion of the models (ruaccent_convert.py, audio.cpp)
+UPSTREAM=1.0+git${REV%${REV#???????}}+gguf1
 SRC=ruaccent-models
 VERSION=$UPSTREAM-${REVISION:-1~ppa1}
 export DEBFULLNAME=${DEBFULLNAME:-"Grigory Tuboltsev"}
@@ -40,7 +42,7 @@ mkdir -p "$DL/helper/models" "$DL/xdg"
 cp "$ROOT/audiocpp/audiocpp-models.py" "$DL/helper/ruaccent-models.py"
 cp "$CAT" "$DL/helper/models/models.json"
 for size in tiny turbo; do
-  [ -f "$DL/xdg/linux-tts/ruaccent/$size/model.onnx" ] \
+  [ -f "$DL/xdg/linux-tts/ruaccent/$size/model.gguf" ] \
     || XDG_DATA_HOME="$DL/xdg" python3 -I "$DL/helper/ruaccent-models.py" install $size >/dev/null
 done
 
@@ -51,7 +53,7 @@ cp -r "$DL/xdg/linux-tts/ruaccent/tiny" "$DL/xdg/linux-tts/ruaccent/turbo" "$S/"
 cp "$CAT" "$S/models.json"
 find "$S" -name '.*' -exec rm -rf {} +
 find "$S" -type d -exec chmod 755 {} + -o -type f -exec chmod 644 {} +
-MTIME=2026-11-25T12:00:00+01:00
+MTIME=2026-12-27T12:00:00+01:00
 tar --sort=name --mtime="$MTIME" --owner=0 --group=0 --numeric-owner \
   -C "$OUT" -cf - "$SRC-$UPSTREAM" | xz -T0 -6 > "$OUT/${SRC}_$UPSTREAM.orig.tar.xz"
 
@@ -71,7 +73,8 @@ cat > "$D/changelog" <<X
 $SRC ($VERSION~$DIST) $DIST; urgency=medium
 
   * RUAccent tiny2.1 and turbo3.1 for TextStressHomographs of the
-    speech-dispatcher-modules, revision $REV of ruaccent/accentuator.
+    speech-dispatcher-modules, revision $REV of ruaccent/accentuator,
+    as GGUF files for audio.cpp (they ran on ONNX Runtime before).
 
  -- $MAINT  $(date -R)
 X
@@ -92,6 +95,7 @@ Package: ruaccent-model-tiny
 Architecture: all
 Depends: \${misc:Depends}
 Enhances: speech-dispatcher-text-normalizer
+Breaks: speech-dispatcher-audiocpp (<< 0.1.3+git20261227193000~), linux-tts-text (<< 0.1.3+git20261227193000~)
 Description: RUAccent small model for the stress of Russian homographs
  RUAccent tiny2.1 chooses the stress of Russian homographs from the
  sentence (за́мок / замо́к) and puts ё where the context asks for it (все /
@@ -102,6 +106,7 @@ Package: ruaccent-model-turbo
 Architecture: all
 Depends: \${misc:Depends}
 Enhances: speech-dispatcher-text-normalizer
+Breaks: speech-dispatcher-audiocpp (<< 0.1.3+git20261227193000~), linux-tts-text (<< 0.1.3+git20261227193000~)
 Description: RUAccent large model for the stress of Russian homographs
  RUAccent turbo3.1 chooses the stress of Russian homographs from the
  sentence (за́мок / замо́к) and puts ё where the context asks for it (все /
@@ -113,7 +118,9 @@ cat > "$D/copyright" <<X
 Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
 Upstream-Name: RUAccent
 Source: https://huggingface.co/ruaccent/accentuator
-Comment: revision $REV; the files as listed with their sha256 in models.json
+Comment: revision $REV; the files as listed with their sha256 in models.json.
+ model.gguf: upstream's ONNX model converted by ruaccent_convert.py of the
+ audio.cpp family "ruaccent" (audiocpp-tts), the weights unchanged.
 
 Files: *
 Copyright: 2023-2025 Denis Petrov and the RUAccent contributors

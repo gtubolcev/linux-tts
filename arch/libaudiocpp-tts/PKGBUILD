@@ -4,7 +4,7 @@
 pkgname=libaudiocpp-tts
 _ver=0.9.9
 pkgver=0.9.9
-pkgrel=1
+pkgrel=2
 pkgdesc='audio.cpp speech synthesis library (ggml), private to the linux-tts modules'
 arch=(x86_64)
 url='https://github.com/0xShug0/audio.cpp'
@@ -16,7 +16,7 @@ source=("audiocpp-tts_$_ver+ds.orig.tar.xz" "patches.tar")
 sha256sums=(SKIP SKIP)
 
 _LIBDIR=usr/lib/linux-tts/audiocpp
-_MODELS='piper_tts;kokoro_tts;supertonic;pocket_tts;pocket_tts_small;kitten_tts;kitten_tts2;tiny_voca;tiny_voca_ru;silero_stress;silero_tts'
+_MODELS='piper_tts;kokoro_tts;supertonic;pocket_tts;pocket_tts_small;kitten_tts;kitten_tts2;tiny_voca;tiny_voca_ru;silero_stress;silero_tts;ruaccent'
 
 prepare() {
   cd "$srcdir"/audiocpp-tts-*/

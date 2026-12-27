@@ -1,7 +1,7 @@
 {
  "version": 1,
  "dir": "linux-tts/ruaccent",
- "marker": "model.onnx",
+ "marker": "model.gguf",
  "module": "stress",
  "models": [
   {
@@ -16,13 +16,13 @@
     "summary": "MIT (RUAccent v1, models and dictionaries)",
     "url": "https://huggingface.co/ruaccent/accentuator/resolve/b78ae5ea1e62beaf138bed1865cd8c3b0b5ca855/README.md"
    },
-   "disk": 56523268,
+   "disk": 56394667,
    "downloads": [
     {
-     "url": "https://huggingface.co/ruaccent/accentuator/resolve/b78ae5ea1e62beaf138bed1865cd8c3b0b5ca855/nn/nn_omograph/tiny2.1/model.onnx",
-     "to": "nn/nn_omograph/tiny2.1/model.onnx",
-     "size": 41532080,
-     "sha256": "2f60ac3391b6ac2500792dc9125414c95767b6b3c49adb8472b7ab6574fe84e8",
+     "url": "https://github.com/gtubolcev/linux-tts/releases/download/models-ruaccent-1/ruaccent-tiny2.1.gguf",
+     "to": "nn/nn_omograph/tiny2.1/model.gguf",
+     "size": 41467616,
+     "sha256": "b9b1ed80eb19620ab50457fe8b23d1e7cbe21e0d600eed3d4ea639fde9928c99",
      "keep": true
     },
     {
@@ -61,11 +61,11 @@
      "keep": true
     },
     {
-     "url": "https://huggingface.co/ruaccent/accentuator/resolve/b78ae5ea1e62beaf138bed1865cd8c3b0b5ca855/nn/nn_yo_homograph_resolver/model.onnx",
-     "to": "nn/nn_yo_homograph_resolver/model.onnx",
-     "size": 14332169,
-     "sha256": "42cc85bf0c4b319dfe3d89fa17b162a92fd5e1c651a657cb3d5f44978d4e70ac",
-     "keep": "yo/model.onnx"
+     "url": "https://github.com/gtubolcev/linux-tts/releases/download/models-ruaccent-1/ruaccent-yo.gguf",
+     "to": "nn/nn_yo_homograph_resolver/model.gguf",
+     "size": 14268032,
+     "sha256": "159ed0b31ee9388fdfbc627dc83f2b0a078f501f132f69c08bbee12a79dd1f4e",
+     "keep": "yo/model.gguf"
     },
     {
      "url": "https://huggingface.co/ruaccent/accentuator/resolve/b78ae5ea1e62beaf138bed1865cd8c3b0b5ca855/nn/nn_yo_homograph_resolver/config.json",
@@ -89,7 +89,7 @@
      "keep": true
     }
    ],
-   "note": "RUAccent's homograph model tiny2.1 and its ё model (DistilBERT), unchanged; about 1 ms a sentence."
+   "note": "RUAccent's homograph model tiny2.1 and its ё model (DistilBERT), converted to GGUF for audio.cpp (weights unchanged); about 1 ms a sentence."
   },
   {
    "id": "turbo",
@@ -103,13 +103,13 @@
     "summary": "MIT (RUAccent v1, models and dictionaries)",
     "url": "https://huggingface.co/ruaccent/accentuator/resolve/b78ae5ea1e62beaf138bed1865cd8c3b0b5ca855/README.md"
    },
-   "disk": 376964776,
+   "disk": 376755092,
    "downloads": [
     {
-     "url": "https://huggingface.co/ruaccent/accentuator/resolve/b78ae5ea1e62beaf138bed1865cd8c3b0b5ca855/nn/nn_omograph/turbo3.1/model.onnx",
-     "to": "nn/nn_omograph/turbo3.1/model.onnx",
-     "size": 359306923,
-     "sha256": "2cb6a174c4cdb45bd3132b4f7c8a3779fc4b6869863180ed7d0e421bcd453dbd",
+     "url": "https://github.com/gtubolcev/linux-tts/releases/download/models-ruaccent-1/ruaccent-turbo3.1.gguf",
+     "to": "nn/nn_omograph/turbo3.1/model.gguf",
+     "size": 359161376,
+     "sha256": "d9033a69beb72518a39efde5ef0a91e103b52853fb3ccc0e8f937b95211cbad4",
      "keep": true
     },
     {
@@ -155,11 +155,11 @@
      "keep": true
     },
     {
-     "url": "https://huggingface.co/ruaccent/accentuator/resolve/b78ae5ea1e62beaf138bed1865cd8c3b0b5ca855/nn/nn_yo_homograph_resolver/model.onnx",
-     "to": "nn/nn_yo_homograph_resolver/model.onnx",
-     "size": 14332169,
-     "sha256": "42cc85bf0c4b319dfe3d89fa17b162a92fd5e1c651a657cb3d5f44978d4e70ac",
-     "keep": "yo/model.onnx"
+     "url": "https://github.com/gtubolcev/linux-tts/releases/download/models-ruaccent-1/ruaccent-yo.gguf",
+     "to": "nn/nn_yo_homograph_resolver/model.gguf",
+     "size": 14268032,
+     "sha256": "159ed0b31ee9388fdfbc627dc83f2b0a078f501f132f69c08bbee12a79dd1f4e",
+     "keep": "yo/model.gguf"
     },
     {
      "url": "https://huggingface.co/ruaccent/accentuator/resolve/b78ae5ea1e62beaf138bed1865cd8c3b0b5ca855/nn/nn_yo_homograph_resolver/config.json",
@@ -183,7 +183,7 @@
      "keep": true
     }
    ],
-   "note": "RUAccent's homograph model turbo3.1 and its ё model, unchanged; a little more accurate, about 10 ms a sentence."
+   "note": "RUAccent's homograph model turbo3.1 and its ё model, converted to GGUF for audio.cpp (weights unchanged); a little more accurate, about 10 ms a sentence."
   }
  ]
 }

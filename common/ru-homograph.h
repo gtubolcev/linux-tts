@@ -25,17 +25,19 @@
  *
  * Files in dir (the layout of the RUAccent download):
  *   dir/omographs.json.gz (or dictionary/omographs.json.gz)
- *   dir/<size>/model.onnx + the tokenizer files (or nn/nn_omograph/<size>/)
- *   dir/yo_homographs.json.gz (or dictionary/), dir/yo/model.onnx + config.json
+ *   dir/<size>/model.gguf + the tokenizer files (or nn/nn_omograph/<size>/)
+ *   dir/yo_homographs.json.gz (or dictionary/), dir/yo/model.gguf + config.json
  *   + vocab.txt (or nn/nn_yo_homograph_resolver/)
  * The dictionaries and yo/ may also be in dir/<size>/, as the installer of
  * xfce4-speech-settings (ruaccent-models.py) makes each size complete.
  * size: "rules" (no model), "tiny2.1" (DistilBERT, 42 MB, ~5 ms a sentence) or "turbo3.1"
  * (DeBERTa, 360 MB, ~60-200 ms, +530 MB of memory).
  *
- * onnxruntime is loaded with dlopen on first use, so modules without it
- * need nothing.  The model is unloaded after idle seconds without
- * homographs and loaded again on the next one.  Thread safe.
+ * The models run in audio.cpp (family ruaccent; the GGUF files are made with
+ * its tools/gguf/ruaccent_convert.py).  libaudiocpp is loaded with dlopen on
+ * first use, so modules without it need nothing.  A model is unloaded after
+ * idle seconds without homographs and loaded again on the next one.  Thread
+ * safe.
  *
  * Copyright (C) 2026 Grigory Tuboltsev
  * SPDX-License-Identifier: GPL-3.0-or-later

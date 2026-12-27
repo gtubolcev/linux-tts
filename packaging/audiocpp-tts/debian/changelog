@@ -1,3 +1,10 @@
+audiocpp-tts (0.9.9+ds-4) noble; urgency=medium
+
+  * ruaccent.patch: the family "ruaccent", the RUAccent homograph and ё
+    models of speech-dispatcher-modules (they ran on ONNX Runtime before).
+
+ -- Grigory Tuboltsev <gtubolcev@gmail.com>  Sun, 27 Dec 2026 20:47:14 +0100
+
 audiocpp-tts (0.9.9+ds-3) noble; urgency=medium
 
   * ggml-sgemm-tails.patch: matrix products of any size take the fast CPU path;

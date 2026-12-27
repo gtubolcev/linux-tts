@@ -2,8 +2,8 @@
 # RUAccent tiny2.1 / turbo3.1 for the stress of homographs (TextStressHomographs tiny|turbo).
 pkgbase=ruaccent-models
 pkgname=(ruaccent-model-tiny ruaccent-model-turbo)
-_ver=1.0+gitb78ae5e
-pkgver=1.0.gitb78ae5e
+_ver=1.0+gitb78ae5e+gguf1
+pkgver=1.0.gitb78ae5e.gguf1
 pkgrel=1
 arch=(any)
 url='https://huggingface.co/ruaccent/accentuator'

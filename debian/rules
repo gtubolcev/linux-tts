@@ -24,10 +24,5 @@ override_dh_shlibdeps:
 # the exact version of the private audio.cpp (no stable ABI), for
 # Depends: libaudiocpp-tts (= ${audiocpp:Version})
 AUDIOCPP_VERSION := $(shell dpkg-query -W -f='$${Version}' libaudiocpp-tts-dev)
-# the distribution's ONNX Runtime, which the stress stage loads with dlopen
-# for the RUAccent homograph models, so dh_shlibdeps does not see it: the
-# library of the headers it is built with; empty on a series without them
-ORT_PACKAGE := $(shell dpkg-query -W -f='$${Depends}' libonnxruntime-dev 2>/dev/null \
-  | sed -n 's/.*\(libonnxruntime[0-9][^ ,]*\).*/\1/p')
 override_dh_gencontrol:
-	dh_gencontrol -- -Vaudiocpp:Version=$(AUDIOCPP_VERSION) -Vort:Recommends=$(ORT_PACKAGE)
+	dh_gencontrol -- -Vaudiocpp:Version=$(AUDIOCPP_VERSION)

@@ -118,7 +118,7 @@ tts_stress_config_parse (TtsStressConfig *c, const gchar *key, const gchar *valu
 static gboolean
 has_model (const gchar *dir, const gchar *size)
 {
-  gchar   *path = g_build_filename (dir, size, "model.onnx", NULL);
+  gchar   *path = g_build_filename (dir, size, "model.gguf", NULL);
   gboolean found = g_file_test (path, G_FILE_TEST_IS_REGULAR);
 
   g_free (path);

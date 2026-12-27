@@ -10,8 +10,10 @@ pkgdesc='Speech Dispatcher modules for local voices (audio.cpp), text normalizat
 arch=(x86_64)
 url='https://github.com/gtubolcev/linux-tts'
 license=(GPL-3.0-or-later)
-depends=(speech-dispatcher glib2 json-glib pcre2 libsonic onnxruntime python 'libaudiocpp-tts>=0.9.8.git20261217.7c0253d-2' 'linux-tts-espeak>=1.53.0.git20261215.fe4ad0a-2')
-makedepends=(meson pkgconf onnxruntime-cpu)
+depends=(speech-dispatcher glib2 json-glib pcre2 libsonic python 'libaudiocpp-tts>=0.9.9-2' 'linux-tts-espeak>=1.53.0.git20261215.fe4ad0a-2')
+makedepends=(meson pkgconf)
+# the RUAccent models as GGUF files (audio.cpp)
+conflicts=('ruaccent-model-tiny<1.0.gitb78ae5e.gguf1' 'ruaccent-model-turbo<1.0.gitb78ae5e.gguf1')
 options=(!debug)
 
 _src() { echo "$startdir/../.."; }

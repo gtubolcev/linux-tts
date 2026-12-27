@@ -49,10 +49,6 @@ git -C "$ROOT" archive --format=tar --prefix="$SRC-$UPSTREAM/" "$CODE" -- . ':(e
 tar -xf "$WORK/${SRC}_$UPSTREAM.orig.tar.xz" -C "$WORK"
 git -C "$ROOT" archive --format=tar --prefix="$SRC-$UPSTREAM/" HEAD -- debian | tar -x -C "$WORK"
 cd "$WORK/$SRC-$UPSTREAM"
-# noble has no onnxruntime: built without the RUAccent homograph models there
-if [ "$DIST" = noble ]; then
-  sed -i '/^ *libonnxruntime-dev,$/d' debian/control
-fi
 VERSION=$UPSTREAM-1~ppa
 VERSION=$VERSION$(next_upload "$VERSION")~$DIST
 dch --newversion "$VERSION" --distribution "$DIST" --force-distribution \

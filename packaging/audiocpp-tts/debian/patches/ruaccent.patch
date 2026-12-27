@@ -1,0 +1,682 @@
+New community family "ruaccent": the three RUAccent v1 encoders (the
+homograph classifiers tiny2.1, DistilBERT, and turbo3.1, DeBERTa, and the
+model that puts ё), MIT, huggingface.co/ruaccent/accentuator. The task
+"stress" takes rows of token ids and returns their logits: the tokenizers,
+dictionaries and rules stay with the caller (speech-dispatcher-modules,
+common/ru-homograph.c). tools/gguf/ruaccent_convert.py makes the GGUF
+files from upstream's ONNX files.
+
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index 3047bc2b..4d599028 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -1575,6 +1575,15 @@ audiocpp_add_model(silero_stress
+         engine::models::silero_stress::make_silero_stress_loader
+ )
+ 
++audiocpp_add_model(ruaccent
++    SOURCES
++        src/community_models/ruaccent/session.cpp
++    INCLUDES
++        engine/community_models/ruaccent/session.h
++    LOADERS
++        engine::models::ruaccent::make_ruaccent_loader
++)
++
+ audiocpp_add_model(kitten_tts2
+     SOURCES
+         src/community_models/kitten_tts2/session.cpp
+diff --git a/include/engine/community_models/ruaccent/session.h b/include/engine/community_models/ruaccent/session.h
+new file mode 100644
+index 00000000..31056ea9
+--- /dev/null
++++ b/include/engine/community_models/ruaccent/session.h
+@@ -0,0 +1,11 @@
++#pragma once
++
++#include "engine/framework/runtime/model.h"
++
++#include <memory>
++
++namespace engine::models::ruaccent {
++
++std::shared_ptr<runtime::IVoiceModelLoader> make_ruaccent_loader();
++
++}  // namespace engine::models::ruaccent
+diff --git a/model_specs/ruaccent.json b/model_specs/ruaccent.json
+new file mode 100644
+index 00000000..5a1afaf2
+--- /dev/null
++++ b/model_specs/ruaccent.json
+@@ -0,0 +1,98 @@
++{
++  "schema_version": 1,
++  "family": "ruaccent",
++  "display_name": "RUAccent encoders",
++  "description": "The homograph classifiers (tiny2.1, turbo3.1) and the yo token classifier of RUAccent. Rows of token ids in, logits out; the caller tokenizes and applies the choice.",
++  "category": "community",
++  "status": "community",
++  "tasks": [
++    "stress"
++  ],
++  "modes": [
++    "offline"
++  ],
++  "languages": [
++    "ru"
++  ],
++  "runtime": {
++    "tags": [
++      "gguf"
++    ]
++  },
++  "capabilities": {},
++  "options": {
++    "request": [
++      {
++        "name": "language",
++        "type": "string",
++        "required": false,
++        "default": "ru",
++        "description": "Text language; only Russian."
++      }
++    ],
++    "session": [],
++    "load": []
++  },
++  "package_defaults": {
++    "download": {
++      "kind": "huggingface_snapshot",
++      "repo": "local/ruaccent-gguf-unpublished",
++      "revision": "0000000000000000000000000000000000000000",
++      "gated": false
++    }
++  },
++  "packages": [
++    {
++      "id": "ruaccent_turbo3_1_f32",
++      "display_name": "RUAccent turbo3.1 GGUF",
++      "default": true,
++      "format": "gguf",
++      "precision": "f32",
++      "target_directory": "RUAccent-GGUF",
++      "files": [
++        "model.gguf"
++      ]
++    }
++  ],
++  "dependencies": [],
++  "ui": {
++    "recommended_package": "ruaccent_turbo3_1_f32",
++    "tags": [
++      "GGUF"
++    ],
++    "docs": []
++  },
++  "sources": [
++    {
++      "format": "gguf",
++      "roots": {
++        "model": ".",
++        "weights": "$gguf"
++      },
++      "files": {
++        "config": "model:config.json"
++      },
++      "optional_files": {
++        "notice": "model:NOTICE"
++      },
++      "tensors": {
++        "weights": "weights:"
++      }
++    },
++    {
++      "format": "safetensors",
++      "roots": {
++        "model": "."
++      },
++      "files": {
++        "config": "model:config.json"
++      },
++      "optional_files": {
++        "notice": "model:NOTICE"
++      },
++      "tensors": {
++        "weights": "model:model.safetensors"
++      }
++    }
++  ]
++}
+diff --git a/src/community_models/ruaccent/session.cpp b/src/community_models/ruaccent/session.cpp
+new file mode 100644
+index 00000000..4931b773
+--- /dev/null
++++ b/src/community_models/ruaccent/session.cpp
+@@ -0,0 +1,386 @@
++// The encoders of RUAccent (Den4ikAI/ruaccent, models ruaccent/accentuator, MIT):
++// the homograph classifiers tiny2.1 (DistilBERT) and turbo3.1 (DeBERTa v1) and the ё token
++// classifier (DistilBERT).  The caller tokenizes: the request text holds one row of token ids per
++// line, the result text one line of logits per row (2 per row for a classifier, 3 per token for the
++// ё model).  Each row runs on its own, without padding; a masked batch gives the same numbers.
++
++#include "engine/community_models/ruaccent/session.h"
++
++#include "engine/framework/core/backend_weight_store.h"
++#include "engine/framework/debug/profiler.h"
++#include "engine/framework/io/json.h"
++#include "engine/framework/model_spec/package.h"
++#include "engine/framework/runtime/cache_slots.h"
++#include "engine/framework/runtime/errors.h"
++#include "engine/framework/runtime/session_base.h"
++#include "engine/framework/runtime/spec_backed_model.h"
++
++#include "ggml-alloc.h"
++#include "ggml-backend.h"
++
++#include <algorithm>
++#include <chrono>
++#include <cmath>
++#include <cstdio>
++#include <stdexcept>
++#include <string>
++#include <unordered_map>
++#include <vector>
++
++namespace engine::models::ruaccent {
++namespace {
++
++namespace json = engine::io::json;
++
++constexpr const char * kFamily = "ruaccent";
++constexpr size_t kWeightArenaBytes = 4ULL * 1024ULL * 1024ULL;
++constexpr size_t kGraphArenaBytes = 16ULL * 1024ULL * 1024ULL;
++constexpr size_t kIoArenaBytes = 256ULL * 1024ULL;
++constexpr size_t kCachedGraphs = 16;
++constexpr size_t kMaxTextBytes = 1U << 20;
++
++struct Assets {
++    engine::assets::ResourceBundle resources;
++    std::shared_ptr<const engine::assets::TensorSource> weights;
++    bool deberta = false;
++    bool tokens = false;  // a label per token (ё), not one per row
++    int64_t layers = 0, hidden = 0, heads = 0, ffn = 0, labels = 0, vocab = 0, positions = 0;
++    float eps = 1.0e-12F;
++};
++
++std::shared_ptr<const Assets> load_ruaccent_assets(const std::filesystem::path & model_path) {
++    auto out = std::make_shared<Assets>();
++    out->resources = engine::model_spec::load_resource_bundle_for_family(model_path, kFamily);
++    const auto config = out->resources.parse_json("config");
++    if (json::require_string(config, "format") != "ruaccent_v1") {
++        throw std::runtime_error("RUAccent requires a ruaccent_v1 config");
++    }
++    const auto arch = json::require_string(config, "arch");
++    const auto head = json::require_string(config, "head");
++    if ((arch != "distilbert" && arch != "deberta") || (head != "first_token" && head != "every_token")) {
++        throw std::runtime_error("RUAccent: unknown architecture");
++    }
++    out->deberta = arch == "deberta";
++    out->tokens = head == "every_token";
++    out->layers = json::require_i64(config, "layers");
++    out->hidden = json::require_i64(config, "hidden");
++    out->heads = json::require_i64(config, "heads");
++    out->ffn = json::require_i64(config, "ffn");
++    out->labels = json::require_i64(config, "labels");
++    out->vocab = json::require_i64(config, "vocab_size");
++    out->positions = json::require_i64(config, "positions");
++    out->eps = out->deberta ? 1.0e-7F : 1.0e-12F;
++    if (out->layers < 1 || out->layers > 64 || out->hidden < 1 || out->hidden > 8192 || out->heads < 1 ||
++        out->hidden % out->heads != 0 || out->ffn < 1 || out->ffn > 65536 || out->labels < 2 || out->labels > 64 ||
++        out->vocab < 1 || out->positions < 1 || out->positions > 4096) {
++        throw std::runtime_error("RUAccent: bad model dimensions");
++    }
++    out->weights = out->resources.open_tensor_source("weights");
++    return out;
++}
++
++struct ContextDeleter {
++    void operator()(ggml_context * context) const noexcept {
++        if (context != nullptr) {
++            ggml_free(context);
++        }
++    }
++};
++
++struct Graph {
++    ~Graph() {
++        core::free_backend_graph_plan(backend, plan);
++        core::release_backend_graph_resources(backend, graph);
++        if (allocator != nullptr) {
++            ggml_gallocr_free(allocator);
++        }
++        if (io_buffer != nullptr) {
++            ggml_backend_buffer_free(io_buffer);
++        }
++    }
++    ggml_backend_t backend = nullptr;
++    std::unique_ptr<ggml_context, ContextDeleter> io;
++    std::unique_ptr<ggml_context, ContextDeleter> nodes;
++    ggml_backend_buffer_t io_buffer = nullptr;
++    ggml_gallocr_t allocator = nullptr;
++    ggml_backend_graph_plan_t plan = nullptr;
++    ggml_cgraph * graph = nullptr;
++    ggml_tensor * ids = nullptr;
++    ggml_tensor * output = nullptr;
++};
++
++class Encoder {
++public:
++    Encoder(std::shared_ptr<const Assets> assets, core::BackendConfig config) : assets_(std::move(assets)) {
++        const auto & a = *assets_;
++        config.threads = std::max(1, config.threads);
++        backend_ = core::init_backend(config);
++        core::set_backend_threads(backend_, config.threads);
++        store_ = std::make_shared<core::BackendWeightStore>(backend_, core::backend_type(backend_), "ruaccent.weights",
++                                                            kWeightArenaBytes);
++        const int64_t H = a.hidden;
++        load("embeddings.word.weight", {a.vocab, H});
++        load("embeddings.position.weight", {a.positions, H});
++        load_norm("embeddings.norm");
++        for (int64_t layer = 0; layer < a.layers; ++layer) {
++            const auto l = "layer." + std::to_string(layer) + ".";
++            if (a.deberta) {
++                load(l + "in_proj.weight", {3 * H, H});
++                load(l + "q_bias", {H});
++                load(l + "v_bias", {H});
++            } else {
++                load_linear(l + "q", H, H);
++                load_linear(l + "k", H, H);
++                load_linear(l + "v", H, H);
++            }
++            load_linear(l + "out", H, H);
++            load_norm(l + "norm1");
++            load_linear(l + "ffn1", a.ffn, H);
++            load_linear(l + "ffn2", H, a.ffn);
++            load_norm(l + "norm2");
++        }
++        if (!a.tokens) {
++            load_linear("head.dense", H, H);
++        }
++        load_linear("head.classifier", a.labels, H);
++        store_->upload();
++    }
++
++    ~Encoder() {
++        graphs_.clear();
++        store_.reset();
++        if (backend_ != nullptr) {
++            ggml_backend_free(backend_);
++        }
++    }
++
++    Encoder(const Encoder &) = delete;
++    Encoder & operator=(const Encoder &) = delete;
++
++    std::vector<float> run(const std::vector<int32_t> & ids) {
++        auto & graph = graph_for(static_cast<int64_t>(ids.size()));
++        ggml_backend_tensor_set(graph.ids, ids.data(), 0, ids.size() * sizeof(int32_t));
++        const auto status = core::compute_backend_graph(graph.backend, graph.graph, graph.plan, "RUAccent");
++        ggml_backend_synchronize(graph.backend);
++        if (status != GGML_STATUS_SUCCESS) {
++            throw std::runtime_error("RUAccent: compute failed");
++        }
++        std::vector<float> out(static_cast<size_t>(ggml_nelements(graph.output)));
++        ggml_backend_tensor_get(graph.output, out.data(), 0, out.size() * sizeof(float));
++        return out;
++    }
++
++private:
++    // A tensor of the file, shape in the order of the file (rows first).
++    void load(const std::string & name, const std::vector<int64_t> & shape) {
++        weights_.emplace(name, store_->load_tensor(*assets_->weights, name, assets::TensorStorageType::Native, shape).tensor);
++    }
++    void load_linear(const std::string & name, int64_t out, int64_t in) {
++        load(name + ".weight", {out, in});
++        load(name + ".bias", {out});
++    }
++    void load_norm(const std::string & name) {
++        load(name + ".weight", {assets_->hidden});
++        load(name + ".bias", {assets_->hidden});
++    }
++
++    ggml_tensor * w(const std::string & name) const { return weights_.at(name); }
++
++    ggml_tensor * linear(ggml_context * g, ggml_tensor * x, const std::string & name) const {
++        return ggml_add(g, ggml_mul_mat(g, w(name + ".weight"), x), w(name + ".bias"));
++    }
++
++    ggml_tensor * norm(ggml_context * g, ggml_tensor * x, const std::string & name) const {
++        return ggml_add(g, ggml_mul(g, ggml_norm(g, x, assets_->eps), w(name + ".weight")), w(name + ".bias"));
++    }
++
++    // q, k, v are [hidden, T]
++    ggml_tensor * attend(ggml_context * g, ggml_tensor * q, ggml_tensor * k, ggml_tensor * v) const {
++        const int64_t C = q->ne[0];
++        const int64_t T = q->ne[1];
++        const int64_t heads = assets_->heads;
++        const int64_t d = C / heads;
++        q = ggml_cont(g, ggml_permute(g, ggml_reshape_3d(g, q, d, heads, T), 0, 2, 1, 3));
++        k = ggml_cont(g, ggml_permute(g, ggml_reshape_3d(g, k, d, heads, T), 0, 2, 1, 3));
++        v = ggml_cont(g, ggml_permute(g, ggml_reshape_3d(g, v, d, heads, T), 1, 2, 0, 3));
++        auto * scores = ggml_scale(g, ggml_mul_mat(g, k, q), 1.0F / std::sqrt(static_cast<float>(d)));
++        auto * out = ggml_mul_mat(g, v, ggml_soft_max(g, scores));
++        return ggml_reshape_2d(g, ggml_cont(g, ggml_permute(g, out, 0, 2, 1, 3)), C, T);
++    }
++
++    ggml_tensor * attention(ggml_context * g, ggml_tensor * x, const std::string & l) const {
++        if (!assets_->deberta) {
++            return attend(g, linear(g, x, l + "q"), linear(g, x, l + "k"), linear(g, x, l + "v"));
++        }
++        // DeBERTa v1: one projection, per head [q | k | v]; biases for q and v only
++        const int64_t H = assets_->hidden;
++        const int64_t T = x->ne[1];
++        const int64_t heads = assets_->heads;
++        const int64_t d = H / heads;
++        auto * all = ggml_reshape_3d(g, ggml_mul_mat(g, w(l + "in_proj.weight"), x), 3 * d, heads, T);
++        const auto part = [&](int64_t index) {
++            auto * view = ggml_view_3d(g, all, d, heads, T, all->nb[1], all->nb[2], static_cast<size_t>(index * d) * all->nb[0]);
++            return ggml_reshape_2d(g, ggml_cont(g, view), H, T);
++        };
++        return attend(g, ggml_add(g, part(0), w(l + "q_bias")), part(1), ggml_add(g, part(2), w(l + "v_bias")));
++    }
++
++    Graph & graph_for(int64_t T) {
++        if (auto * cached = graphs_.find(T)) {
++            return **cached;
++        }
++        graphs_.set_capacity(kCachedGraphs - 1);
++        graphs_.set_capacity(kCachedGraphs);
++        const auto & a = *assets_;
++        auto graph = std::make_unique<Graph>();
++        graph->backend = backend_;
++        graph->io.reset(ggml_init({kIoArenaBytes, nullptr, true}));
++        graph->nodes.reset(ggml_init({kGraphArenaBytes, nullptr, true}));
++        auto * g = graph->nodes.get();
++        const int64_t H = a.hidden;
++        graph->ids = ggml_new_tensor_1d(graph->io.get(), GGML_TYPE_I32, T);
++        ggml_set_input(graph->ids);
++        auto * positions = w("embeddings.position.weight");
++        auto * x = ggml_add(g, ggml_get_rows(g, w("embeddings.word.weight"), graph->ids),
++                            ggml_view_2d(g, positions, H, T, positions->nb[1], 0));
++        x = norm(g, x, "embeddings.norm");
++        for (int64_t layer = 0; layer < a.layers; ++layer) {
++            const auto l = "layer." + std::to_string(layer) + ".";
++            x = norm(g, ggml_add(g, linear(g, attention(g, x, l), l + "out"), x), l + "norm1");
++            auto * f = ggml_gelu_erf(g, linear(g, x, l + "ffn1"));
++            x = norm(g, ggml_add(g, linear(g, f, l + "ffn2"), x), l + "norm2");
++        }
++        if (!a.tokens) {
++            x = linear(g, ggml_cont(g, ggml_view_2d(g, x, H, 1, x->nb[1], 0)), "head.dense");
++            x = a.deberta ? ggml_gelu_erf(g, x) : ggml_relu(g, x);
++        }
++        graph->output = ggml_cont(g, linear(g, x, "head.classifier"));
++        ggml_set_output(graph->output);
++        graph->graph = ggml_new_graph_custom(g, 8192, false);
++        ggml_build_forward_expand(graph->graph, graph->output);
++        graph->io_buffer = ggml_backend_alloc_ctx_tensors(graph->io.get(), backend_);
++        graph->allocator = ggml_gallocr_new(ggml_backend_get_default_buffer_type(backend_));
++        if (graph->io_buffer == nullptr || graph->allocator == nullptr ||
++            !ggml_gallocr_reserve(graph->allocator, graph->graph) ||
++            !ggml_gallocr_alloc_graph(graph->allocator, graph->graph)) {
++            throw std::runtime_error("RUAccent: failed to allocate the graph");
++        }
++        graph->plan = core::create_backend_graph_plan_if_host(backend_, graph->graph);
++        auto & out = *graph;
++        graphs_.put(T, std::move(graph));
++        return out;
++    }
++
++    std::shared_ptr<const Assets> assets_;
++    ggml_backend_t backend_ = nullptr;
++    std::shared_ptr<core::BackendWeightStore> store_;
++    std::unordered_map<std::string, ggml_tensor *> weights_;
++    runtime::CacheSlots<int64_t, std::unique_ptr<Graph>> graphs_{kCachedGraphs};
++};
++
++// One row of ids per line, the ids separated by spaces.
++std::vector<std::vector<int32_t>> parse_rows(const std::string & text, const Assets & a) {
++    std::vector<std::vector<int32_t>> rows;
++    std::vector<int32_t> row;
++    int64_t value = -1;
++    for (size_t i = 0; i <= text.size(); ++i) {
++        const char c = i < text.size() ? text[i] : '\n';
++        if (c >= '0' && c <= '9') {
++            value = (value < 0 ? 0 : value * 10) + (c - '0');
++            if (value >= a.vocab) {
++                throw runtime::InvalidRequestError("RUAccent: token id out of the vocabulary");
++            }
++            continue;
++        }
++        if (c != ' ' && c != '\n') {
++            throw runtime::InvalidRequestError("RUAccent: the text must be rows of token ids");
++        }
++        if (value >= 0) {
++            if (static_cast<int64_t>(row.size()) >= a.positions) {
++                throw runtime::InvalidRequestError("RUAccent: a row is longer than the positions of the model");
++            }
++            row.push_back(static_cast<int32_t>(value));
++            value = -1;
++        }
++        if (c == '\n' && !row.empty()) {
++            rows.push_back(std::move(row));
++            row.clear();
++        }
++    }
++    if (rows.empty()) {
++        throw runtime::InvalidRequestError("RUAccent: no token ids");
++    }
++    return rows;
++}
++
++class RuAccentSession final : public runtime::RuntimeSessionBase, public runtime::IOfflineVoiceTaskSession {
++public:
++    RuAccentSession(runtime::TaskSpec task, const runtime::SessionOptions & options, std::shared_ptr<const Assets> assets,
++                    std::shared_ptr<const engine::model_spec::ModelContract> contract)
++        : RuntimeSessionBase(options), task_(task), contract_(std::move(contract)), assets_(assets) {
++        if (task_.task != runtime::VoiceTaskKind::TextStress) {
++            throw std::runtime_error("RUAccent only supports the stress task");
++        }
++        runtime::validate_spec_backed_session_options(options, *contract_, kFamily, "RUAccent");
++        encoder_ = std::make_unique<Encoder>(std::move(assets), options.backend);
++    }
++
++    std::string family() const override { return kFamily; }
++    runtime::VoiceTaskKind task_kind() const override { return task_.task; }
++    runtime::RunMode run_mode() const override { return task_.mode; }
++    void prepare(const runtime::SessionPreparationRequest &) override { mark_prepared(); }
++
++    runtime::TaskResult run(const runtime::TaskRequest & request) override {
++        require_prepared("RUAccent run");
++        runtime::validate_spec_backed_request_options(request.options, request.option_arrays, *contract_, "RUAccent");
++        if (!request.text_input) {
++            throw runtime::InvalidRequestError("RUAccent requires text input");
++        }
++        if (request.text_input->text.size() > kMaxTextBytes) {
++            throw runtime::InvalidRequestError("RUAccent: the text is longer than 1 MiB");
++        }
++        const auto start = std::chrono::steady_clock::now();
++        std::string out;
++        char number[32];
++        for (const auto & row : parse_rows(request.text_input->text, *assets_)) {
++            const auto logits = encoder_->run(row);
++            for (size_t i = 0; i < logits.size(); ++i) {
++                std::snprintf(number, sizeof number, "%.9g", static_cast<double>(logits[i]));
++                if (i > 0) {
++                    out.push_back(' ');
++                }
++                // a decimal point whatever the locale of the process
++                for (const char * p = number; *p != '\0'; ++p) {
++                    out.push_back(*p == ',' ? '.' : *p);
++                }
++            }
++            out.push_back('\n');
++        }
++        debug::timing_log_scalar("ruaccent.run_ms", debug::elapsed_ms(start));
++        runtime::TaskResult result;
++        result.text_output = runtime::Transcript{std::move(out), request.text_input->language};
++        return result;
++    }
++
++private:
++    runtime::TaskSpec task_;
++    std::shared_ptr<const engine::model_spec::ModelContract> contract_;
++    std::shared_ptr<const Assets> assets_;
++    std::unique_ptr<Encoder> encoder_;
++};
++
++}  // namespace
++
++std::shared_ptr<runtime::IVoiceModelLoader> make_ruaccent_loader() {
++    runtime::SpecBackedVoiceModelConfig<Assets> config;
++    config.family = kFamily;
++    config.load_assets = load_ruaccent_assets;
++    config.create_session = [](const runtime::TaskSpec & task, const runtime::SessionOptions & options,
++                               std::shared_ptr<const Assets> assets,
++                               std::shared_ptr<const engine::model_spec::ModelContract> contract) {
++        return std::make_unique<RuAccentSession>(task, options, std::move(assets), std::move(contract));
++    };
++    return runtime::make_spec_backed_voice_loader(std::move(config));
++}
++
++}  // namespace engine::models::ruaccent
+diff --git a/tools/gguf/ruaccent_convert.py b/tools/gguf/ruaccent_convert.py
+new file mode 100644
+index 00000000..0d2938fa
+--- /dev/null
++++ b/tools/gguf/ruaccent_convert.py
+@@ -0,0 +1,135 @@
++#!/usr/bin/env python3
++"""RUAccent ONNX encoders (ruaccent/accentuator, MIT) -> staging dirs for audiocpp_gguf.
++
++Reads model.onnx (tiny2.1 DistilBERT, turbo3.1 DeBERTa v1, nn_yo_homograph_resolver DistilBERT
++token classifier) with the config.json next to it and writes
++
++  <staging>/model.safetensors   the weights in torch layout (out, in) under uniform names
++  <staging>/config.json
++  <staging>/NOTICE
++
++The graphs name Gemm and embedding weights but not the MatMul ones: those take the name of their
++node.  Needs onnx, numpy, safetensors:
++  python3 -I ruaccent_convert.py --onnx-dir in/turbo3.1 --staging-dir out/turbo3.1
++"""
++import argparse, json, shutil
++from pathlib import Path
++
++
++def main():
++    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
++    ap.add_argument("--onnx-dir", required=True, type=Path)
++    ap.add_argument("--staging-dir", required=True, type=Path)
++    args = ap.parse_args()
++
++    import numpy as np, onnx
++    from onnx import numpy_helper
++    from safetensors.numpy import save_file
++
++    graph = onnx.load(args.onnx_dir / "model.onnx").graph
++    cfg = json.loads((args.onnx_dir / "config.json").read_text(encoding="utf-8"))
++    init = {i.name: numpy_helper.to_array(i) for i in graph.initializer}
++    matmul = {}
++    for node in graph.node:
++        if node.op_type != "MatMul":
++            continue
++        weights = [n for n in node.input if n in init]
++        if weights:
++            name = node.name.strip("/").replace("/", ".")
++            assert name.endswith(".MatMul"), name
++            matmul[name[:-len(".MatMul")]] = weights[0]
++
++    out, used = {}, set()
++
++    def take(name, key, transpose=False):
++        a = init[key]
++        used.add(key)
++        out[name] = np.ascontiguousarray((a.T if transpose else a).astype(np.float32))
++
++    def mm(name, path):                      # x @ W in the graph
++        take(name + ".weight", matmul[path], transpose=True)
++
++    def linear(name, path, prefix):
++        mm(name, path)
++        take(name + ".bias", prefix + ".bias")
++
++    def norm(name, prefix):
++        take(name + ".weight", prefix + ".weight")
++        take(name + ".bias", prefix + ".bias")
++
++    deberta = cfg["model_type"] == "deberta"
++    token = "ForTokenClassification" in cfg["architectures"][0]
++    base = "deberta" if deberta else "distilbert"
++    take("embeddings.word.weight", base + ".embeddings.word_embeddings.weight")
++    take("embeddings.position.weight", base + ".embeddings.position_embeddings.weight")
++    norm("embeddings.norm", base + ".embeddings.LayerNorm")
++    layers = cfg["num_hidden_layers"] if deberta else cfg["n_layers"]
++    for i in range(layers):
++        l = f"layer.{i}."
++        if deberta:
++            p = f"deberta.encoder.layer.{i}."
++            mm(l + "in_proj", p + "attention.self.in_proj")
++            for bias in ("q_bias", "v_bias"):
++                key = p + "attention.self." + bias
++                if key not in init:          # an anonymous constant: find it by its Add
++                    adds = [n for n in graph.node if n.op_type == "Add" and n.name.startswith(f"/deberta/encoder/layer.{i}/attention/self/")
++                            and any(x in init for x in n.input)]
++                    assert len(adds) == 2, [n.name for n in adds]
++                    key = [x for x in adds[0 if bias == "q_bias" else 1].input if x in init][0]
++                take(l + bias, key)
++                out[l + bias] = out[l + bias].reshape(-1)
++            linear(l + "out", p + "attention.output.dense", p + "attention.output.dense")
++            norm(l + "norm1", p + "attention.output.LayerNorm")
++            linear(l + "ffn1", p + "intermediate.dense", p + "intermediate.dense")
++            linear(l + "ffn2", p + "output.dense", p + "output.dense")
++            norm(l + "norm2", p + "output.LayerNorm")
++        else:
++            p = f"distilbert.transformer.layer.{i}."
++            for short, long in (("q", "q_lin"), ("k", "k_lin"), ("v", "v_lin"), ("out", "out_lin")):
++                linear(l + short, p + "attention." + long, p + "attention." + long)
++            norm(l + "norm1", p + "sa_layer_norm")
++            linear(l + "ffn1", p + "ffn.lin1", p + "ffn.lin1")
++            linear(l + "ffn2", p + "ffn.lin2", p + "ffn.lin2")
++            norm(l + "norm2", p + "output_layer_norm")
++    if token:
++        linear("head.classifier", "classifier", "classifier")
++        labels = len(cfg["id2label"])
++    else:
++        dense = "pooler.dense" if deberta else "pre_classifier"
++        # Gemm with transB=1: already (out, in)
++        for name, key in (("head.dense", dense), ("head.classifier", "classifier")):
++            node = [n for n in graph.node if n.op_type == "Gemm" and key + ".weight" in n.input]
++            assert len(node) == 1
++            attr = {a.name: onnx.helper.get_attribute_value(a) for a in node[0].attribute}
++            assert attr.get("transB", 0) == 1 and attr.get("alpha", 1.0) == 1.0 and attr.get("beta", 1.0) == 1.0
++            take(name + ".weight", key + ".weight")
++            take(name + ".bias", key + ".bias")
++        labels = 2
++
++    left = sorted(k for k in init if k not in used and init[k].ndim >= 1 and init[k].size > 16 and "position_ids" not in k)
++    assert not left, "unused weights: " + ", ".join(left)
++
++    hidden = cfg["hidden_size"] if deberta else cfg["dim"]
++    meta = {"format": "ruaccent_v1", "arch": "deberta" if deberta else "distilbert",
++            "head": "every_token" if token else "first_token", "layers": layers, "hidden": hidden,
++            "heads": cfg["num_attention_heads"] if deberta else cfg["n_heads"],
++            "ffn": cfg["intermediate_size"] if deberta else cfg["hidden_dim"], "labels": labels,
++            "vocab_size": int(out["embeddings.word.weight"].shape[0]),
++            "positions": int(out["embeddings.position.weight"].shape[0]),
++            "source": "ruaccent/accentuator", "license": "MIT"}
++
++    st = args.staging_dir
++    if st.exists():
++        shutil.rmtree(st)
++    st.mkdir(parents=True)
++    save_file(out, str(st / "model.safetensors"))
++    (st / "config.json").write_text(json.dumps(meta, indent=2) + "\n", encoding="utf-8")
++    (st / "NOTICE").write_text(
++        "RUAccent (https://github.com/Den4ikAI/ruaccent), models from\n"
++        "https://huggingface.co/ruaccent/accentuator, MIT License.\n"
++        "Converted from model.onnx without changes of the weights.\n", encoding="utf-8")
++    print(f"tensors {len(out)} {meta}")
++
++
++if __name__ == "__main__":
++    main()

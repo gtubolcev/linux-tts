@@ -9,7 +9,6 @@ Build-Depends: debhelper-compat (= 13),
                libpcre2-dev,
                libsonic-dev,
                libaudiocpp-tts-dev,
-               libonnxruntime-dev,
                libspeechd-dev (>= 0.12~),
                meson,
                pkgconf,
@@ -37,10 +36,11 @@ Architecture: any
 # the C API of audio.cpp is young (0.x): exactly the version built against
 Depends: speech-dispatcher-kokoro-data (= ${binary:Version}), linux-tts-espeak (>= 1.53.0~git20261215.fe4ad0a-2~), libaudiocpp-tts (= ${audiocpp:Version}), speech-dispatcher (>= 0.12~), ${misc:Depends}, ${shlibs:Depends}
 # python3: the model installer audiocpp-models.py (the settings app runs it);
-# ${ort:Recommends}: the distribution's ONNX Runtime (debian/rules)
-Recommends: speech-dispatcher-text-normalizer, python3, ${ort:Recommends}
+Recommends: speech-dispatcher-text-normalizer, python3
 # python3-numpy, python3-onnx: the installer converts Kokoro, TeraTTS (both) and Silero (numpy) with them
 Suggests: python3-numpy, python3-onnx
+# the RUAccent models as GGUF files
+Breaks: ruaccent-model-tiny (<< 1.0+gitb78ae5e+gguf1~), ruaccent-model-turbo (<< 1.0+gitb78ae5e+gguf1~)
 Description: Speech Dispatcher module for audio.cpp voices (ggml)
  Speaks with the speech models of audio.cpp on ggml: Piper, Kokoro,
  Supertonic, Pocket TTS and Kitten TTS voices in GGUF form. A model is a
@@ -93,8 +93,10 @@ Description: ru-tn-prolog, a second Russian text normalizer for the voices
 Package: linux-tts-text
 Architecture: any
 Depends: ${misc:Depends}, ${shlibs:Depends}
-Recommends: speech-dispatcher-ru-normalizr-data, libzyphra-textnorm-tts, ruaccent-model-tiny, ru-stress-dict, libaudiocpp-tts, ${ort:Recommends}
+Recommends: speech-dispatcher-ru-normalizr-data, libzyphra-textnorm-tts, ruaccent-model-tiny, ru-stress-dict, libaudiocpp-tts
 Suggests: speech-dispatcher-ru-normalizr, ruaccent-model-turbo, vosk-tts-model-ru-0.9-multi
+# RUAccent on audio.cpp: the family "ruaccent" and the models as GGUF files
+Breaks: libaudiocpp-tts (<< 0.9.9+ds-4~), ruaccent-model-tiny (<< 1.0+gitb78ae5e+gguf1~), ruaccent-model-turbo (<< 1.0+gitb78ae5e+gguf1~)
 Description: text normalization and stress marks for other speech-dispatcher modules
  A private library (liblinux-tts-text.so.0 in /usr/lib/<arch>/linux-tts) with
  the text stages of the speech-dispatcher-modules voices, for modules of

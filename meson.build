@@ -10,7 +10,6 @@ add_project_arguments('-Wno-unused-parameter', '-Wno-unused-result', language: '
 
 glib = dependency('glib-2.0', version: '>= 2.70')
 json_glib = dependency('json-glib-1.0', required: false)
-onnxruntime = dependency('libonnxruntime', required: false)
 math = cc.find_library('m')
 threads = dependency('threads')
 
@@ -32,15 +31,6 @@ if zt_lib == ''
   zt_lib = get_option('prefix') / get_option('libdir') / 'linux-tts' / 'libzyphra_textnorm.so.0'
 endif
 add_project_arguments('-DTTS_NORM_ZT_LIB="@0@"'.format(zt_lib), language: 'c')
-# onnxruntime for the homograph models of the stress stage, loaded with dlopen:
-# the ort_lib option first, then the library of the headers it is built with
-# (Debian and Ubuntu name it libonnxruntime.so.1.23)
-add_project_arguments('-DTTS_ORT_LIB="@0@"'.format(get_option('ort_lib')), language: 'c')
-if onnxruntime.found()
-  ort_version = onnxruntime.version().split('.')
-  add_project_arguments('-DTTS_ORT_SONAME="libonnxruntime.so.@0@.@1@"'.format(
-    ort_version[0], ort_version[1]), language: 'c')
-endif
 # the user's module file is read on top of the system one (common/tts-config.c)
 add_project_arguments('-DTTS_SYS_CONF_DIR="@0@"'.format(get_option('prefix') / conf_dir), language: 'c')
 
@@ -135,24 +125,26 @@ if not get_option('audiocpp').disabled()
   endif
 endif
 norm_src = files('common/tts-norm.c', 'common/user-stress.c', 'common/tts-copy.c', 'common/tts-config.c')
-# the stress stage after it (Vosk dictionary; RUAccent homograph models
-# through a dlopen'ed onnxruntime: only its headers at build time, and zlib)
+# the stress stage after it (Vosk dictionary; RUAccent homograph models in
+# audio.cpp, loaded with dlopen; zlib for their dictionaries)
 stress_src = files('common/tts-stress.c', 'common/ru-stress.c', 'common/ru-respell.c', 'common/ru-homograph.c',
   'common/ru-homograph-rules.c', 'common/hf-tok.c')
 zlib = dependency('zlib', required: false)
 stress_deps = [cc.find_library('dl', required: false), math]
-if onnxruntime.found() and zlib.found()
-  stress_deps += [declare_dependency(compile_args: '-DHAVE_ORT_HEADERS',
-    dependencies: [onnxruntime.partial_dependency(compile_args: true), zlib])]
+if zlib.found()
+  stress_deps += [declare_dependency(compile_args: '-DHAVE_ZLIB', dependencies: zlib)]
 endif
-# Silero Stress (TextStressHomographs silero): libaudiocpp is loaded with dlopen
-# from its private directory, so only the header is needed here
+# the text models (RUAccent; Silero Stress for TextStressHomographs silero):
+# libaudiocpp is loaded with dlopen from its private directory, so only the
+# header is needed here
+text_acpp_src = []
 if audiocpp_ok
   acpp_libdir = acpp_rpath
   if acpp_libdir == ''
     acpp_libdir = get_option('prefix') / get_option('libdir') / 'linux-tts' / 'audiocpp'
   endif
-  stress_src += files('common/silero-stress.c')
+  text_acpp_src = files('common/acpp.c')
+  stress_src += text_acpp_src + files('common/silero-stress.c')
   stress_deps += [acpp_dep.partial_dependency(compile_args: true, includes: true),
     declare_dependency(compile_args: ['-DHAVE_AUDIOCPP', '-DACPP_LIBDIR="' + acpp_libdir + '"'])]
 endif
@@ -211,7 +203,7 @@ module_src = files('common/tts-module.c', 'common/tts-keys.c') + norm_src + stre
 if json_glib.found()
   # against the reference dump of RUAccent (tests/ruaccent-dump.py, run in docker with ruaccent); manual
   executable('ru-homograph-test', 'common/ru-homograph-test.c', 'common/ru-homograph.c',
-    'common/ru-homograph-rules.c', 'common/hf-tok.c', 'common/ru-stress.c', include_directories: common_inc,
+    'common/ru-homograph-rules.c', 'common/hf-tok.c', 'common/ru-stress.c', text_acpp_src, include_directories: common_inc,
     dependencies: [glib, json_glib] + stress_deps)
 endif
 # the homograph rules alone: no model files needed
