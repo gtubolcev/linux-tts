@@ -5,6 +5,7 @@
  * rn_run_tech (R27–R30) first. */
 #include "rn-lat.h"
 #include "rn-num.h"
+#include "rn-pre.h"
 #include "rn-pass.h"
 #include "rn-ph.h"
 
@@ -50,6 +51,8 @@ int rn_run_pipeline(const rn_str *in, rn_str *out)
 	rn_str t = {0}, u = {0};
 	int r = -1;
 	if (rn_str_put(&t, in->s, in->n) < 0 || (!t.s && rn_str_put(&t, NULL, 0) < 0) ||
+	    /* first: the passes below take "В12" for "в 12" and "С." for an initial */
+	    ((rn_fixes & RN_FIX_VITAMIN) && step(rn_fix_vitamins, &t) < 0) ||
 	    ((rn_fixes & (RN_FIX_TECH_NUM | RN_FIX_NO_SIGN | RN_FIX_DIV_SLASH | RN_FIX_LAT_WORDS |
 	                  RN_FIX_ACRONYMS | RN_FIX_ABBR_READ | RN_FIX_PAUCAL_NOUN)) &&
 	     step(rn_run_tech, &t) < 0) ||

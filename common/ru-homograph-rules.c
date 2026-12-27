@@ -28,7 +28,8 @@
  *   t may be a class: @gen @acc (prepositions with genitive / accusative),
  *   @pl (plural modifier: мои, эти, новые), @fem (feminine oblique singular
  *   modifier: моей, этой, новой), @mgen (masculine/neuter genitive: моего,
- *   нового), @num (digits), @inf (an infinitive).
+ *   нового), @loc (masculine/neuter prepositional: этом, пятом), @num
+ *   (digits), @inf (an infinitive).
  *   &t            a word as above, ignored if any "!t" word of the sense is
  *                 up to 6 words away
  * Two senses triggered: no decision, the model decides.
@@ -153,6 +154,8 @@ static const gchar *const builtin[] = {
   "доктора | д+о: <@mgen <@gen | доктор+: <@pl",
   "профессора | проф+е: <@mgen <@gen | профессор+: <@pl",
 
+  /* "в этом году", "в 1725 году", "раз в году", but "к Новому году" */
+  "году | год+: <в <во <@loc <же | г+о: <к <ко",
   /* the counting form after два, три, четыре (above the other rules) */
   "часа | час+: <@countadj >@approx | ч+а: <@gen <@mgen <более <менее <больше <меньше <свыше <четверть <течение <раньше <позже",
   "шага | шаг+: <@count >два >три >четыре | ш+а: <@gen <@mgen <более <менее <больше <меньше",
@@ -268,6 +271,8 @@ class_match (const gchar *c, const gchar *w)
           return FALSE;
       return *w != '\0';
     }
+  if (strcmp (c, "loc") == 0)          /* "этом", "пятом", "прошлом" */
+    return len >= 4 && (ends (w, "ом") || ends (w, "ем"));
   if (strcmp (c, "count") == 0)
     return in (two_m, w);
   /* these look at more than one word, see above_all() */
@@ -326,7 +331,7 @@ class_match (const gchar *c, const gchar *w)
 static gboolean
 known_class (const gchar *c)
 {
-  static const gchar *const names[] = { "gen", "acc", "num", "pl", "fem", "mgen", "inf", "count",
+  static const gchar *const names[] = { "gen", "acc", "num", "pl", "fem", "mgen", "loc", "inf", "count",
                                         "countadj", "approx", "nil", "none", "price",
                                         "same", NULL };
   return in (names, c);

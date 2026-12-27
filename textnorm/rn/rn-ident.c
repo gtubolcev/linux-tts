@@ -765,3 +765,247 @@ done:
 	rn_ph_free(&codes);
 	return r;
 }
+
+/* ---- vitamins and hepatitis (R54; rn has no such pass) ---- */
+
+/* the names of the letters, which are Latin ones also when typed in Cyrillic
+ * ("С" is C) */
+static const struct {
+	uint32_t c;
+	const char *name;
+} VITAMINS[] = {
+	{'a', "а"}, {'b', "бэ"}, {'c', "цэ"}, {'d', "дэ"}, {'e', "е"}, {'f', "эф"},
+	{'g', "джи"}, {'h', "аш"}, {'k', "ка"}, {'l', "эль"}, {'m', "эм"}, {'n', "эн"},
+	{'p', "пэ"}, {'q', "ку"}, {'t', "тэ"}, {'u', "у"},
+	{U'а', "а"}, {U'б', "бэ"}, {U'в', "бэ"}, {U'с', "цэ"}, {U'д', "дэ"}, {U'е', "е"},
+	{U'ф', "эф"}, {U'н', "аш"}, {U'к', "ка"}, {U'м', "эм"}, {U'п', "пэ"}, {U'р', "пэ"},
+	{U'т', "тэ"}, {U'у', "у"},
+};
+
+struct vitamin {
+	size_t letter, after, digits, ndigits, end;  /* [letter, after) is replaced */
+	const char *name;
+};
+
+static uint32_t low(uint32_t c)
+{
+	return (c >= 'A' && c <= 'Z') || (c >= U'А' && c <= U'Я') ? c + 32 : c;
+}
+
+static int ascii_digit(uint32_t c)
+{
+	return c >= '0' && c <= '9';
+}
+
+/* is there the word w (lower case) at s[at], with no letter after it? */
+static int word_is(const uint32_t *s, size_t n, size_t at, const uint32_t *w)
+{
+	for (; *w; w++, at++)
+		if (at >= n || low(s[at]) != *w)
+			return 0;
+	return at >= n || !rn_py_isalnum(s[at]);
+}
+
+/* a letter at s[at]: "С", "в12", "«D»", "B-12", "РР".  loose: after "вит. С и" and
+ * the like, where a Russian one-letter word cannot be meant */
+static int vitamin_at(const uint32_t *s, size_t n, size_t at, int strict, struct vitamin *v)
+{
+	size_t p = at;
+	int quote = p < n && one_of(s[p], RN_U("«\"'„“‘"));
+	p += quote;
+	if (p >= n)
+		return 0;
+	uint32_t c = s[p], l = low(c);
+	v->name = NULL;
+	for (size_t i = 0; i < sizeof VITAMINS / sizeof *VITAMINS; i++)
+		if (VITAMINS[i].c == l)
+			v->name = VITAMINS[i].name;
+	if (!v->name)
+		return 0;
+	v->letter = p++;
+	int twice = (l == 'p' || l == U'р') && p < n && low(s[p]) == l;
+	if (twice) {
+		v->name = "пэп+э";
+		p++;
+	}
+	v->after = p;
+	v->digits = p + (p + 1 < n && s[p] == '-' && ascii_digit(s[p + 1]));
+	p = v->digits;
+	while (p < n && ascii_digit(s[p]))
+		p++;
+	v->ndigits = p - v->digits;
+	if (v->ndigits)
+		v->after = p;
+	else
+		p = v->after;
+	if (quote) {
+		if (p >= n || !one_of(s[p], RN_U("»\"'“”’")))
+			return 0;
+		p++;
+	}
+	v->end = p;
+	if (p < n && rn_py_isalnum(s[p]))
+		return 0;
+	int bare = !quote && !v->ndigits;
+	size_t next = p;
+	while (next < n && s[next] == ' ')
+		next++;
+	int ends = p >= n || one_of(s[p], RN_U(".,;:!?)…/+\n")) ||
+	           (next < n && one_of(s[next], RN_U("—–")));
+	/* "витамин с кальцием": a lower-case Russian word, not a letter */
+	if (bare && c >= U'а' && c <= U'я') {
+		if (one_of(c, RN_U("авксу")) && !ends)
+			return 0;
+		if (p + 2 < n && s[p] == '.' && rn_py_isspace(s[p + 1]) && rn_py_islower(s[p + 2]))
+			return 0;                /* "т. е." */
+	}
+	/* after a colon or a dash, "Совет: В холода …" */
+	if (bare && strict && !ends && one_of(c, RN_U("АВКСУ"))) {
+		size_t q = p;
+		while (q < n && rn_py_isspace(s[q]))
+			q++;
+		if (q < n && !ascii_digit(s[q]) && !word_is(s, n, q, RN_U("и")) &&
+		    !word_is(s, n, q, RN_U("или")))
+			return 0;
+	}
+	return 1;
+}
+
+static int put_vitamin(rn_str *out, const uint32_t *s, const struct vitamin *v, size_t from)
+{
+	if (rn_str_put(out, s + from, v->letter - from) < 0 || rn_str_utf8(out, v->name) < 0)
+		return -1;
+	if (v->ndigits && (rn_str_putc(out, ' ') < 0 ||
+	                   rn_put_cardinal(out, s + v->digits, v->ndigits) < 0))
+		return -1;
+	return rn_str_put(out, s + v->after, v->end - v->after);
+}
+
+static size_t skip_blanks(const uint32_t *s, size_t n, size_t p)
+{
+	while (p < n && (s[p] == ' ' || s[p] == '\t' || s[p] == 0xA0))
+		p++;
+	return p;
+}
+
+/* "А — для зрения, С — ...": the next item of such a list, or n */
+static size_t next_dashed(const uint32_t *s, size_t n, size_t p)
+{
+	while (p < n && !one_of(s[p], RN_U(",;.!?…\n")))
+		p++;
+	if (p >= n || (s[p] != ',' && s[p] != ';'))
+		return n;
+	p = skip_blanks(s, n, p + 1);
+	struct vitamin v;
+	if (!vitamin_at(s, n, p, 0, &v))
+		return n;
+	size_t q = skip_blanks(s, n, v.end);
+	return q < n && one_of(s[q], RN_U("—–-")) ? p : n;
+}
+
+/* "витамины группы В", "гепатит С", "вит. D3+K2", "B-витамины": the letters by name */
+int rn_fix_vitamins(const rn_str *in, rn_str *out)
+{
+	static const uint32_t *const FILL[] = {
+		RN_U("группы"), RN_U("группа"), RN_U("группу"), RN_U("группе"), RN_U("группой"),
+		RN_U("комплекс"), RN_U("комплекса"), RN_U("комплексе"), RN_U("комплексом"),
+		RN_U("типа"),
+	};
+	const uint32_t *s = in->s;
+	size_t n = in->n, done = 0;
+	for (size_t i = 0; i < n; i++) {
+		struct vitamin v;
+		if (i && rn_py_isalnum(s[i - 1]))
+			continue;
+		/* "С-витамин" */
+		if (vitamin_at(s, n, i, 0, &v) && v.end + 7 < n && s[v.end] == '-') {
+			static const uint32_t *stem = RN_U("витамин");
+			size_t k = 0;
+			while (k < 7 && low(s[v.end + 1 + k]) == stem[k])
+				k++;
+			if (k == 7) {
+				if (put_vitamin(out, s, &v, done) < 0)
+					return -1;
+				done = v.end;
+				i = v.end;
+				continue;
+			}
+		}
+		uint32_t w[40];
+		size_t j = i, len = 0;
+		while (j < n && rn_py_isalpha(s[j]) && len < 39)
+			w[len++] = low(s[j++]);
+		w[len] = 0;
+		int abbr = len == 3 && !memcmp(w, RN_U("вит"), 12) && j < n && s[j] == '.';
+		int found = abbr || (len >= 7 && !memcmp(w, RN_U("гепатит"), 28));
+		for (size_t k = 0; !found && k + 7 <= len; k++)
+			found = !memcmp(w + k, RN_U("витамин"), 28);
+		if (!found) {
+			if (len)
+				i = j - 1;
+			continue;
+		}
+		size_t p = skip_blanks(s, n, j + abbr);
+		for (size_t k = 0; k < sizeof FILL / sizeof *FILL; k++)
+			if (word_is(s, n, p, FILL[k])) {
+				p = skip_blanks(s, n, p);
+				while (p < n && rn_py_isalpha(s[p]))
+					p++;
+				p = skip_blanks(s, n, p);
+				k = (size_t)-1;          /* "комплекс группы" */
+			}
+		int strict = 0;
+		if (p < n && one_of(s[p], RN_U(":—–-("))) {
+			strict = s[p] != '(' && s[p] != '-';
+			p = skip_blanks(s, n, p + 1);
+		}
+		int any = 0;
+		while (vitamin_at(s, n, p, strict, &v)) {
+			if (abbr && !any) {
+				if (rn_str_put(out, s + done, i - done) < 0 ||
+				    rn_str_utf8(out, s[i] == U'В' ? "Витамин" : "витамин") < 0)
+					return -1;
+				done = j + 1;
+			}
+			any = 1;
+			strict = 0;
+			if (put_vitamin(out, s, &v, done) < 0)
+				return -1;
+			done = v.end;
+			p = skip_blanks(s, n, v.end);
+			if (p < n && (s[p] == '+' || s[p] == '/')) {
+				size_t q = skip_blanks(s, n, p + 1);
+				struct vitamin next;
+				if (!vitamin_at(s, n, q, 0, &next))
+					break;
+				if (rn_str_utf8(out, s[p] == '+' ? " плюс " : ", ") < 0)
+					return -1;
+				done = p = q;
+			} else if (p < n && s[p] == ',') {
+				p = skip_blanks(s, n, p + 1);
+				if (word_is(s, n, p, RN_U("а")) &&
+				    word_is(s, n, skip_blanks(s, n, p + 1), RN_U("также")))
+					p = skip_blanks(s, n, skip_blanks(s, n, p + 1) + 5);
+			} else if (p < n && one_of(s[p], RN_U("—–-")) && next_dashed(s, n, p) < n) {
+				p = next_dashed(s, n, p);
+			} else if (p < n && one_of(s[p], RN_U(":—–("))) {
+				/* "группы В: В1, В6": only when numbered ones follow */
+				struct vitamin next;
+				p = skip_blanks(s, n, p + 1);
+				if (!vitamin_at(s, n, p, 0, &next) || !next.ndigits)
+					break;
+			} else if (word_is(s, n, p, RN_U("и"))) {
+				p = skip_blanks(s, n, p + 1);
+			} else if (word_is(s, n, p, RN_U("или"))) {
+				p = skip_blanks(s, n, p + 3);
+			} else if (word_is(s, n, p, RN_U("а")) &&
+			           word_is(s, n, skip_blanks(s, n, p + 1), RN_U("также"))) {
+				p = skip_blanks(s, n, skip_blanks(s, n, p + 1) + 5);
+			} else {
+				break;
+			}
+		}
+		i = any ? done - 1 : j - 1;
+	}
+	return rn_str_put(out, s + done, n - done);
+}

@@ -968,6 +968,46 @@ static void put_initial(rn_str *o, uint32_t c)
 		nx_fail();
 }
 
+/* one of two initials before the surname: a vowel is stressed, "+и" */
+static void put_first_initial(rn_str *o, uint32_t c)
+{
+	if (nx_inset(c, U"АИОУЭЮЕаиоуэюе"))
+		nx_putc(o, '+');
+	put_initial(o, c);
+}
+
+/* R35: "Дж." before a name or another initial; the patterns know initials of one
+ * letter only */
+static void dzh_initials(rn_str *t)
+{
+	const uint32_t *s = t->s;
+	rn_str o = {0};
+	size_t done = 0;
+	for (size_t i = 0; i + 3 < t->n; i++) {
+		if (s[i] != U'Д' || s[i + 1] != U'ж' || s[i + 2] != '.' ||
+		    (i && (rn_py_isalnum(s[i - 1]) || rn_py_decimal(s[i - 1]) >= 0)))
+			continue;
+		size_t q = i + 3;
+		while (q < t->n && s[q] == ' ')
+			q++;
+		if (!(q + 1 < t->n && s[q] >= U'А' && s[q] <= U'Я' &&
+		      (s[q + 1] == '.' || (s[q + 1] >= U'а' && s[q + 1] <= U'я'))))
+			continue;
+		nx_put(&o, s + done, i - done);
+		nx_lit(&o, U"джэ");
+		if (q == i + 3)
+			nx_lit(&o, U" ");
+		done = i + 3;
+	}
+	if (done) {
+		nx_put(&o, s + done, t->n - done);
+		rn_str tmp = *t;
+		*t = o;
+		o = tmp;
+	}
+	rn_str_free(&o);
+}
+
 static int name_marks(const uint32_t *s, size_t n, int confident)
 {
 	const cmorphy3_form *f;
@@ -1085,12 +1125,17 @@ static int initials_repl(const rn_match *m, rn_str *o, void *ctx)
 			else if (!clause)
 				nx_lit(o, i2 && w < n && rn_py_isalnum(T[w]) ? U" -" : U",");
 		} else {
-			put_initial(o, i1[0]);
-			nx_lit(o, U" - ");
+			/* two initials in one piece, with a dash only before the surname: with
+			 * dashes between them too the pauses were long (listening test
+			 * 2026-12-27); "+" keeps the vowel of "И." from reading as "and" */
 			if (i2) {
-				put_initial(o, i2[0]);
-				nx_lit(o, U" - ");
+				put_first_initial(o, i1[0]);
+				nx_lit(o, U" ");
+				put_first_initial(o, i2[0]);
+			} else {
+				put_initial(o, i1[0]);
 			}
+			nx_lit(o, U" - ");
 			nx_put(o, sur, sn);
 			if (final)
 				put_terminal(o, T, n, en);
@@ -1828,6 +1873,8 @@ int rn_run_abbreviations(const rn_str *in, rn_str *out)
 	                          RN_ABBREVIATIONS_PERSON_INITIALS_SURNAME_PATTERN,
 	                          RN_ABBREVIATIONS_PERSON_SURNAME_SINGLE_INITIAL_PATTERN,
 	                          RN_ABBREVIATIONS_PERSON_SINGLE_INITIAL_SURNAME_PATTERN};
+	if (rn_fixes & RN_FIX_ABBR_READ)
+		dzh_initials(&t);
 	for (int k = 0; k < 4; k++)
 		nx_resub(rn_pat(PAT[k]), &t, initials_repl, (void *)&KINDS[k]);
 	if (rn_resub_tmpl(P(L1173), &t, (const uint32_t *)U" ") < 0)
