@@ -10,3 +10,4 @@ piper-architectures.patch
 piper-espeak-ipa.patch
 piper-conv-direct.patch
 espeak-word-marks.patch
+ggml-sgemm-tails.patch

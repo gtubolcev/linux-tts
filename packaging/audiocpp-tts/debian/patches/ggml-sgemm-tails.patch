@@ -1,0 +1,81 @@
+ggml CPU: the fast matrix product (llamafile sgemm) took only shapes with a
+multiple of 4 rows and of 8 elements per row (AVX2; 16 with AVX-512); all
+others fell back to one dot product per element. Kokoro's shapes follow the
+length of the phrase, so 60% of its time was spent there. Take any shape and
+do the few rows and elements beyond the tiles separately.
+
+--- a/external/ggml/src/ggml-cpu/llamafile/sgemm.cpp
++++ b/external/ggml/src/ggml-cpu/llamafile/sgemm.cpp
+@@ -492,8 +492,19 @@
+     }
+ 
+     bool matmul(int64_t m, int64_t n) {
+-        if (k % KN != 0)
++        // the tiles need a multiple of 4 rows and whole vectors along k,
++        // what is left over is done by tail()
++        const int64_t m0 = m - m % 4;
++        k0 = k - k % KN;
++        if (m0 == 0 || k0 == 0 || !tiles(m0, n))
+             return false;
++        if (m0 != m || k0 != k)
++            tail(m0, m, n);
++        return true;
++    }
++
++  private:
++    bool tiles(int64_t m, int64_t n) {
+         // compute RM for only need tile with size RM&RM-1
+ #if VECTOR_REGISTERS == 32
+         if (m % 16 == 0 && (m/16 >= params->nth)) {
+@@ -531,7 +542,33 @@
+         return false;
+     }
+ 
+-  private:
++    static float to_float(float x) { return x; }
++    static float to_float(ggml_fp16_t x) { return ggml_fp16_to_fp32(x); }
++    static float to_float(ggml_bf16_t x) { return ggml_bf16_to_fp32(x); }
++
++    // the elements of one dot product that do not fill a vector
++    float dot_tail(int64_t i, int64_t j) const {
++        float sum = 0;
++        for (int64_t l = k0; l < k; ++l)
++            sum += to_float(A[lda * i + l]) * to_float(B[ldb * j + l]);
++        return sum;
++    }
++
++    // rows m0..m and elements k0..k; runs after the barrier that ends gemm()
++    void tail(int64_t m0, int64_t m, int64_t n) {
++        for (int64_t j = params->ith; j < n; j += params->nth) {
++            if (k0 != k)
++                for (int64_t i = 0; i < m0; ++i)
++                    C[ldc * j + i] += dot_tail(i, j);
++            for (int64_t i = m0; i < m; ++i) {
++                D c = {};
++                for (int64_t l = 0; l < k0; l += KN)
++                    c = madd(load<V>(A + lda * i + l), load<V>(B + ldb * j + l), c);
++                C[ldc * j + i] = hsum(c) + dot_tail(i, j);
++            }
++        }
++    }
++
+     template <int RM, int RN, int BM>
+     inline void mnpack(int64_t m, int64_t n, int64_t SIZE_N, int64_t BN) {
+         if (SIZE_N == RN) {
+@@ -548,7 +585,7 @@
+     template <int RM, int RN>
+     inline void gemm_bloc(int64_t ii, int64_t jj) {
+         D Cv[RN][RM] = {};
+-        for (int64_t l = 0; l < k; l += KN) {
++        for (int64_t l = 0; l < k0; l += KN) {
+             // help compiler for op order.
+             if constexpr (RM <= RN) {
+                 V Av[RM];
+@@ -636,6 +673,7 @@
+     const TB *const B;
+     TC *const C;
+     const int64_t k;
++    int64_t k0 = 0; // the part of k that the tiles cover
+     const int64_t lda;
+     const int64_t ldb;
+     const int64_t ldc;
