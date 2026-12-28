@@ -56,6 +56,8 @@ typedef struct
   gchar *prolog;        /* TextNormalizationProlog: the swipl program (swipl) */
   gchar *command;       /* TextNormalizationCommand: any program that answers
                          * a line with a line (shell quoting; "" for none) */
+  gboolean read_doi;    /* TextNormalizationReadDOI yes|no (no): read the number of a
+                         * DOI, not only "ди о ай" */
   gboolean latin;       /* TextNormalizationLatin yes|no (yes): read the Latin words
                          * another Russian normalizer left, with rn's latinization */
   gchar *data;          /* TextNormalizationData: the rn data directory */

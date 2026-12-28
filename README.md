@@ -84,6 +84,8 @@ Before a voice reads the text, the modules run the same stages:
    - Russian surnames letter for letter ("Ivanov" → «иванов»);
    - in web and mail addresses a known word is read, anything else is spelled letter by
      letter, and a dot is «точка».
+   A DOI is announced as «ди о ай» without its long number; `TextNormalizationReadDOI yes`
+   has the number read as well.
 
    Not handled yet: English homographs ("read", "wind") get one reading, and CamelCase
    names are read badly.

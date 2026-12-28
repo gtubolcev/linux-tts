@@ -487,11 +487,11 @@ int rn_run_tech(const rn_str *in, rn_str *out)
 	for (size_t k = 0; k < n && !cyr; k++)
 		cyr = is_cyr(s[k]);
 	while (i < n) {
-		/* R36: "$2 млн" → "2 млн $", "$105 000" → "105 000 $", "₽890 млрд" → "890 млрд ₽": the
+		/* R36: "$2 млн" → "2 млн $", "$105 000" → "105 000 $", "₽890 млрд" → "890 млрд ₽", "¥100" too: the
 		 * sign goes after the number and its magnitude word, so the currency agrees with
 		 * them ("два миллиона долларов", "сто пять тысяч долларов") */
 		if ((rn_fixes & RN_FIX_PAUCAL_NOUN) && cyr &&
-		    (s[i] == '$' || s[i] == 0x20AC || s[i] == 0xA3 || s[i] == 0x20BD) &&
+		    (s[i] == '$' || s[i] == 0x20AC || s[i] == 0xA3 || s[i] == 0xA5 || s[i] == 0x20BD) &&
 		    (!i || !word_char(s[i - 1])) && i + 1 < n && rn_is_ascii_digit(s[i + 1])) {
 			size_t d = i + 1, e;
 			while (d < n && rn_is_ascii_digit(s[d]))

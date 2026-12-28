@@ -12,6 +12,8 @@
 /* RN_FIX_* / N2W_FIX_* masks: what rn_open() takes for "all fixes" (QUIRKS.md); 0 gives the
  * output of ru_normalizr itself */
 #define RN_FIXES_ALL 0xFFFFFFFFFFFFFFFFull
+/* "DOI 10.1038/..." is said as "ди о ай" alone; leave the bit out to have the number read */
+#define RN_FIX_DOI_SKIP 0x10000000000ull
 #define RN_N2W_FIXES_ALL 0xFu
 
 /* load the data (morph: cmorphy3-ru.bin, ipa: en-ipa.tsv) and compile the patterns; 0, or -1 with a message in err. Once loaded, later

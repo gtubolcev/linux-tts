@@ -95,6 +95,7 @@ tts_norm_config_init (TtsNormConfig *c)
   c->enabled = TRUE;
   c->engine = TTS_NORM_ENGINE_C;
   c->latin = TRUE;
+  c->read_doi = FALSE;
   c->prolog = g_strdup ("swipl");
   c->command = g_strdup ("");
   c->data = g_strdup (TTS_NORM_DATA);
@@ -155,6 +156,8 @@ tts_norm_config_parse (TtsNormConfig *c, const gchar *key, const gchar *value)
     c->engine = parse_engine (value);
   else if (g_ascii_strcasecmp (key, "TextNormalizationLatin") == 0)
     c->latin = parse_bool (value);
+  else if (!g_ascii_strcasecmp (key, "TextNormalizationReadDOI"))
+    c->read_doi = parse_bool (value);
   else if (g_ascii_strcasecmp (key, "TextNormalizationProlog") == 0 && *value != '\0')
     g_free (c->prolog), c->prolog = g_strdup (value);
   else if (g_ascii_strcasecmp (key, "TextNormalizationCommand") == 0)
@@ -460,8 +463,17 @@ espeak_ipa (const char *word, char *ipa, size_t len)
 }
 #endif
 
+#ifdef HAVE_RN
+static unsigned long long
+rn_fixes_for (const TtsNorm *n)
+{
+  return n->cfg.read_doi ? RN_FIXES_ALL & ~RN_FIX_DOI_SKIP : RN_FIXES_ALL;
+}
+#endif
+
 /* the c engine: loads rn once per process (all TtsNorm share it); FALSE
  * leaves the python engine */
+
 static gboolean
 c_start (TtsNorm *n)
 {
@@ -488,7 +500,7 @@ c_start (TtsNorm *n)
           opened = -1;
         }
       else if (rn_set_g2p (espeak_ipa),
-               rn_open (morph, ipa, RN_FIXES_ALL, RN_N2W_FIXES_ALL, err, sizeof err) < 0)
+               rn_open (morph, ipa, rn_fixes_for (n), RN_N2W_FIXES_ALL, err, sizeof err) < 0)
         {
           g_printerr ("tts-norm: rn: %s; using ru_normalizr (python)\n", err);
           opened = -1;
@@ -1006,7 +1018,7 @@ latin_stage (TtsNorm *n, gchar *text)
       char err[512];
 
       rn_set_g2p (espeak_ipa);
-      open = rn_open (morph, ipa, RN_FIXES_ALL, RN_N2W_FIXES_ALL, err, sizeof err) == 0;
+      open = rn_open (morph, ipa, rn_fixes_for (n), RN_N2W_FIXES_ALL, err, sizeof err) == 0;
       if (!open)
         {
           g_printerr ("tts-norm: Latin words stay as they are: %s\n", err);

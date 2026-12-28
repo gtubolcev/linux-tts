@@ -1081,6 +1081,44 @@ static void put_terminal(rn_str *o, const uint32_t *T, size_t n, size_t end)
 
 enum { SURNAME_INITIALS, INITIALS_SURNAME, SURNAME_SINGLE, SINGLE_SURNAME };
 
+/* "Директор А. В. Винтером": a title is not the surname of the initials after it */
+static int is_title(const uint32_t *s, size_t n)
+{
+	static const char *const STEMS[] = {"директор", "адмирал", "генерал", "капитан",
+		"инженер", "профессор", "академик", "доктор", "художник", "архитектор",
+		"писатель", "поэт", "министр", "полковник", "майор", "командир", "губернатор",
+		"президент", "депутат", "ректор", "конструктор", "композитор", "лётчик",
+		"летчик", "директрис"};
+	for (size_t i = 0; i < sizeof STEMS / sizeof *STEMS; i++) {
+		rn_str k = {0};
+		int same = 0;
+		if (rn_str_utf8(&k, STEMS[i]) == 0 && k.n <= n && n <= k.n + 3) {
+			same = 1;
+			for (size_t j = 0; same && j < k.n; j++)
+				same = (s[j] >= U'А' && s[j] <= U'Я' ? s[j] + 32 : s[j]) == k.s[j];
+		}
+		rn_str_free(&k);
+		if (same)
+			return 1;
+	}
+	return 0;
+}
+
+/* "А. М. 2016": the year, already in words here, starts with a thousand */
+static int at_year(const uint32_t *s, size_t n)
+{
+	static const char *const WORDS[] = {"тысяча ", "две тысяч"};
+	for (size_t i = 0; i < 2; i++) {
+		rn_str k = {0};
+		int same = rn_str_utf8(&k, WORDS[i]) == 0 && k.n <= n &&
+		           !memcmp(k.s, s, k.n * sizeof *s);
+		rn_str_free(&k);
+		if (same)
+			return 1;
+	}
+	return 0;
+}
+
 static int initials_repl(const rn_match *m, rn_str *o, void *ctx)
 {
 	int kind = *(const int *)ctx;
@@ -1097,6 +1135,11 @@ static int initials_repl(const rn_match *m, rn_str *o, void *ctx)
 	int surname_first = kind == SURNAME_INITIALS || kind == SURNAME_SINGLE;
 	if (surname_first && following_name(T, n, en))
 		return nx_whole(m, o);
+	if (surname_first && is_title(sur, sn)) {
+		size_t e = rn_first_non_ws(T, n, en, NULL);
+		if (e + 1 < n && rn_py_isupper(T[e]) && rn_py_islower(T[e + 1]))
+			return nx_whole(m, o);
+	}
 	if (kind >= SURNAME_SINGLE && !name_marks(sur, sn, 0))
 		return nx_whole(m, o);
 	int final, clause;
@@ -1123,7 +1166,8 @@ static int initials_repl(const rn_match *m, rn_str *o, void *ctx)
 			if (final)
 				put_terminal(o, T, n, en);
 			else if (!clause)
-				nx_lit(o, i2 && w < n && rn_py_isalnum(T[w]) ? U" -" : U",");
+				nx_lit(o, i2 && w < n && rn_py_isalnum(T[w]) && !at_year(T + w, n - w) ? U" -"
+				                                                                  : U",");
 		} else {
 			/* no dash and so no pause, neither between the initials nor before the
 			 * surname (listening tests 2026-12-27); "+" keeps the vowel of "И."

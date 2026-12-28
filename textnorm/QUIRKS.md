@@ -90,6 +90,7 @@ Examples marked "core" are from the oracle output `tests/golden/core.jsonl.zst`.
 | R64 | Slashes, Roman letters and initials | "дом 12/66" → "двенадцать шестьдесят шестых"; "M-36-12-А" → amperes; "I. Löbl", "C. Darwin" at a line start → "один", "сто"; "часть I" left a letter or masculine; "Ось V" → "Ось пятый"; "о нем." → "немецкий" | fixed, `RN_FIX_TEXTS` |
 | R65 | Symbols, units, abbreviations and Latin found in wiki articles | "2·10" → "двести десять"; "$180M" → "доллара эм"; "1,488,347" → a decimal; "Г. Г." → "годы"; "А. М." after a year → amperes; "20-мм пушка" → "двадцать миллиметров пушка"; "вып.", "тт.", "S. 389" left as letters | fixed, `RN_FIX_TEXTS` |
 | R66 | Numbers, cases, rulers and dates found in wiki articles | "№ 0492" → without the zero; "королём Максимилиана I" → "первым"; "XXIV Олимпиады" → cardinal; "2017 — наст." → nominative year; "4:23,45" and "1/8 финала" read as punctuation | fixed, `RN_FIX_TEXTS` |
+| R67 | Latin initials, numbers with nothing to decline them, chart places, codes | "M. Gallet" → "Тысяча. Гэлит"; "входят 17 ампхе" → ordinal; "#2" → "двух"; "B2ab(iii)" → letters and a sum; "Директор А.В.Винтером" → the title taken for the surname; a DOI read digit by digit | fixed, `RN_FIX_TEXTS`; the DOI number is skipped by `RN_FIX_DOI_SKIP` |
 
 ## pymorphy3 (`cmorphy3/`)
 

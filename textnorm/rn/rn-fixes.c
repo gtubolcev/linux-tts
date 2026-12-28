@@ -13,6 +13,7 @@
 #include "rn-pass.h"
 #include "rn-pystr.h"
 #include "rn-util.h"
+#include "rn.h"
 
 #define W RN_U
 
@@ -767,14 +768,32 @@ static int fix_drop_cjk(const rn_match *m, rn_str *o, void *ctx)
 static int fix_tracks(const rn_match *m, rn_str *o, void *ctx)
 {
 	(void)ctx;
-	char num[16];
-	long a = number(m, 2, num, sizeof num), b = number(m, 3, num, sizeof num);
-	if (a < 1 || a >= b)
-		return keep(o, m);
-	if (gput(o, m, 1) < 0 || put(o, " с ") < 0 || ordv(o, a, N2W_GENT, N2W_MASC, 0) < 0 ||
-	    put(o, " по ") < 0)
+	if (gput(o, m, 1) < 0 || rn_str_putc(o, ' ') < 0)
 		return -1;
-	return ordv(o, b, N2W_NOMN, N2W_MASC, 0);
+	long v[2];
+	int k = 0;
+	for (size_t i = m->start[2]; i < m->end[2];) {
+		long x = 0;
+		size_t j = i;
+		for (; j < m->end[2] && rn_py_isdecimal(m->s[j]) && j - i < 9; j++)
+			x = x * 10 + rn_py_decimal(m->s[j]);
+		if (j == i) {
+			/* what stands between the ranges stays, the dash inside one goes */
+			if (!k && rn_str_putc(o, m->s[i]) < 0)
+				return -1;
+			i++;
+			continue;
+		}
+		v[k++] = x;
+		i = j;
+		if (k < 2)
+			continue;
+		k = 0;
+		if (put(o, "с ") < 0 || ordv(o, v[0], N2W_GENT, N2W_MASC, 0) < 0 || put(o, " по ") < 0 ||
+		    ordv(o, v[1], N2W_NOMN, N2W_MASC, 0) < 0)
+			return -1;
+	}
+	return 0;
 }
 
 /* "1:0" is a score, "1:5" after "масштаб" or "соотношение" a ratio; times have two digits,
@@ -1064,6 +1083,48 @@ static int fix_noun_roman(const rn_match *m, rn_str *o, void *ctx)
 	            g == rn_g.femn ? N2W_FEMN : g == rn_g.neut ? N2W_NEUT : N2W_MASC, 0);
 }
 
+/* "M. Moynet и I. Löbl", "J. S. Bach": initials before a Latin name run into it, "I" is
+ * "и". 1: the initials, 2: the name */
+static int fix_latin_initials(const rn_match *m, rn_str *o, void *ctx)
+{
+	(void)ctx;
+	static const char *const STARTERS = " The This That It In A An He She They We You I For "
+		"But And So Then There These Those As At On If ";
+	static const char *const CLASSES = " vitamin type class part plan grade hepatitis group "
+		"series appendix annex section model phase point blood level category ";
+	size_t a = m->start[1], p = a, n;
+	const uint32_t *s = rn_group(m, 2, &n);
+	struct word w;
+	w.n = n < 47 ? n : 47;
+	memcpy(w.s, s, w.n * 4);
+	if (word_is(&w, STARTERS))
+		return keep(o, m);
+	/* "vitamin C. The", "Brown K. Title": the letter belongs to the words before it */
+	while (p && m->s[p - 1] == ' ')
+		p--;
+	if (p && m->s[p - 1] < 0x250 && rn_py_isalpha(m->s[p - 1])) {
+		if (word_before(m, a, &w) && (word_is(&w, CLASSES) || rn_py_isupper(m->s[w.start])))
+			return keep(o, m);
+	}
+	/* a numbered list at the start of a line: fix_initial */
+	if (m->end[1] - a <= 3 && (m->s[a] == 'I' || m->s[a] == 'V' || m->s[a] == 'X') &&
+	    (!p || m->s[p - 1] == '\n'))
+		return keep(o, m);
+	/* "англ. O. G. S. Crawford": the letters stay Latin, so that the language label sees a
+	 * Latin name after it */
+	int label = p && m->s[p - 1] == '.' && word_before(m, p - 1, &w) &&
+	            word_is(&w, " англ нем фр франц исп лат укр греч яп кит рум итал болг польск "
+	                        "чеш кор швед араб эст белор норв венг ");
+	for (size_t i = a; i < m->end[1]; i++) {
+		if (!rn_py_isalpha(m->s[i]))
+			continue;
+		if ((label ? rn_str_putc(o, m->s[i]) :
+		     m->s[i] == 'I' ? put(o, "и") : spell(o, m->s[i])) < 0 || rn_str_putc(o, ' ') < 0)
+			return -1;
+	}
+	return 0;
+}
+
 /* "C. Darwin", "I. Löbl", "V. М. Петров" at the start of a line: an initial, not a list
  * number. 1: the indent, 2: the letter */
 static int fix_initial(const rn_match *m, rn_str *o, void *ctx)
@@ -1081,6 +1142,332 @@ static int fix_house(const rn_match *m, rn_str *o, void *ctx)
 	if (gput(o, m, 1) < 0 || gput(o, m, 2) < 0 || rn_str_putc(o, ' ') < 0)
 		return -1;
 	return spell(o, m->s[m->start[3]]);
+}
+
+/* "д. 32/34" is a house, but in an archive reference "оп. 2, д. 3/5" a file */
+static int fix_house_d(const rn_match *m, rn_str *o, void *ctx)
+{
+	(void)ctx;
+	if (nearby(m, 30, 0, "оп.") || nearby(m, 40, 0, "фонд") || nearby(m, 30, 0, " ф."))
+		return keep(o, m);
+	return put(o, "дом ");
+}
+
+/* "Полигонная ул.": 1: the adjective */
+static int fix_street_after(const rn_match *m, rn_str *o, void *ctx)
+{
+	(void)ctx;
+	size_t e = m->end[1];
+	uint32_t a = m->s[e - 2], b = m->s[e - 1];
+	const char *noun = "улица";
+	if (a == U'у' && b == U'ю')
+		noun = "улицу";
+	else if (b == U'й') {
+		struct word w;
+		noun = word_before(m, m->start[1], &w) && word_is(&w, " на по к в при ") ? "улице"
+		                                                                        : "улицы";
+	}
+	if (gput(o, m, 1) < 0 || rn_str_putc(o, ' ') < 0 || put(o, noun) < 0)
+		return -1;
+	return ends_sentence(m, m->end[0]) ? rn_str_putc(o, '.') : 0;
+}
+
+/* "входят 17 ампхе": the subject of such a verb is nominative; 1: before, 2: the number.
+ * 1 and 2 need the gender of the noun and are left to the number rules */
+static int fix_nom_count(const rn_match *m, rn_str *o, void *ctx)
+{
+	(void)ctx;
+	char num[16];
+	long v = number(m, 2, num, sizeof num);
+	if ((v % 10 == 1 || v % 10 == 2) && v % 100 != 11 && v % 100 != 12)
+		return keep(o, m);
+	if (gput(o, m, 1) < 0 || cardv(o, v, N2W_NOMN, N2W_MASC) < 0)
+		return -1;
+	return rn_str_putc(o, ' ');
+}
+
+/* "11 человек были": nominative unless a preposition asks for another case; 1: number */
+static int fix_nom_people(const rn_match *m, rn_str *o, void *ctx)
+{
+	(void)ctx;
+	char num[16];
+	long v = number(m, 1, num, sizeof num);
+	struct word w;
+	if (word_before(m, m->start[1], &w) &&
+	    word_is(&w, " из у для с со без около от до к по о об в на среди более менее свыше не "))
+		return keep(o, m);
+	if (cardv(o, v, N2W_NOMN, N2W_MASC) < 0)
+		return -1;
+	return put(o, " человек");
+}
+
+/* "оценки 5, 3 и 1": the marks are named, not declined; 1: before, 2: the list */
+static int fix_nom_list(const rn_match *m, rn_str *o, void *ctx)
+{
+	(void)ctx;
+	if (gput(o, m, 1) < 0)
+		return -1;
+	for (size_t i = m->start[2]; i < m->end[2];) {
+		long v = 0;
+		size_t j = i;
+		for (; j < m->end[2] && rn_py_isdecimal(m->s[j]) && j - i < 9; j++)
+			v = v * 10 + rn_py_decimal(m->s[j]);
+		if (j == i) {
+			if (rn_str_putc(o, m->s[i++]) < 0)
+				return -1;
+			continue;
+		}
+		if (cardv(o, v, N2W_NOMN, N2W_MASC) < 0)
+			return -1;
+		i = j;
+	}
+	return 0;
+}
+
+/* "Приз 10 000 долларов": the sum is named, not the prize "of" it; 1: before, 2: number */
+static int fix_nom_sum(const rn_match *m, rn_str *o, void *ctx)
+{
+	(void)ctx;
+	long v = 0;
+	for (size_t i = m->start[2]; i < m->end[2] && v < 100000000; i++)
+		if (rn_py_isdecimal(m->s[i]))
+			v = v * 10 + rn_py_decimal(m->s[i]);
+	if (gput(o, m, 1) < 0 || cardv(o, v, N2W_NOMN, N2W_MASC) < 0)
+		return -1;
+	return rn_str_putc(o, ' ');
+}
+
+/* "из которых 96,6 км²": nominative decimal with its unit; 1: before, 2, 3: the number,
+ * 4: the unit */
+static int fix_nom_decimal(const rn_match *m, rn_str *o, void *ctx)
+{
+	(void)ctx;
+	char num[16];
+	long v = number(m, 2, num, sizeof num), f = number(m, 3, num, sizeof num);
+	size_t n;
+	rn_group(m, 3, &n);
+	int one = f % 10 == 1 && f % 100 != 11;
+	if (gput(o, m, 1) < 0 || cardv(o, v, N2W_NOMN, N2W_FEMN) < 0 ||
+	    put(o, v % 10 == 1 && v % 100 != 11 ? " целая " : " целых ") < 0 ||
+	    cardv(o, f, N2W_NOMN, N2W_FEMN) < 0 ||
+	    put(o, n == 1 ? (one ? " десятая " : " десятых ") : (one ? " сотая " : " сотых ")) < 0)
+		return -1;
+	return put(o, is(m, 4, "км²")  ? "квадратного километра"
+	              : is(m, 4, "км") ? "километра"
+	              : is(m, 4, "м²") ? "квадратного метра"
+	              : is(m, 4, "га") ? "гектара"
+	                               : "процента");
+}
+
+/* "с 1966 по 1973 годы": 1, 3: the words between, 2, 4: the years */
+static int fix_from_to_years(const rn_match *m, rn_str *o, void *ctx)
+{
+	(void)ctx;
+	char num[16];
+	long a = number(m, 2, num, sizeof num), b = number(m, 4, num, sizeof num);
+	if (gput(o, m, 1) < 0 || ordv(o, a, N2W_GENT, N2W_MASC, 0) < 0 || gput(o, m, 3) < 0 ||
+	    ordv(o, b, N2W_NOMN, N2W_MASC, 0) < 0)
+		return -1;
+	return put(o, " годы");
+}
+
+/* "Чемпион Норвегии 2009 и 2010 гг.": 1: before, 2, 3: the years */
+static int fix_champion_years(const rn_match *m, rn_str *o, void *ctx)
+{
+	(void)ctx;
+	char num[16];
+	long a = number(m, 2, num, sizeof num), b = number(m, 3, num, sizeof num);
+	if (gput(o, m, 1) < 0 || ordv(o, a, N2W_GENT, N2W_MASC, 0) < 0 || put(o, " и ") < 0 ||
+	    ordv(o, b, N2W_GENT, N2W_MASC, 0) < 0 || put(o, " годов") < 0)
+		return -1;
+	return ends_sentence(m, m->end[0]) ? rn_str_putc(o, '.') : 0;
+}
+
+/* "в сезоне 1998/99 и 2016/17": after the word the years are only named; 1: the word,
+ * 2: the seasons */
+static int fix_season_named(const rn_match *m, rn_str *o, void *ctx)
+{
+	(void)ctx;
+	if (gput(o, m, 1) < 0)
+		return -1;
+	for (size_t i = m->start[2]; i < m->end[2];) {
+		long y = 0, z = 0;
+		size_t j = i, k;
+		for (; j < m->end[2] && rn_py_isdecimal(m->s[j]) && j - i < 9; j++)
+			y = y * 10 + rn_py_decimal(m->s[j]);
+		if (j == i) {
+			if (rn_str_putc(o, m->s[i++]) < 0)
+				return -1;
+			continue;
+		}
+		for (k = j + 1; k < m->end[2] && rn_py_isdecimal(m->s[k]) && k - j < 9; k++)
+			z = z * 10 + rn_py_decimal(m->s[k]);
+		int two = k - j - 1 == 2;
+		/* not a season: the digits stay for the other rules */
+		if (two ? (y + 1) % 100 != z && (y + 2) % 100 != z : z != y + 1) {
+			if (rn_str_put(o, m->s + i, k - i) < 0)
+				return -1;
+		} else if (cardv(o, y, N2W_NOMN, N2W_MASC) < 0 || put(o, " — ") < 0 ||
+		           (two && z < 10 && put(o, "ноль ") < 0) ||
+		           cardv(o, z, N2W_NOMN, N2W_MASC) < 0)
+			return -1;
+		i = k;
+	}
+	return 0;
+}
+
+/* "(2019-наст. время)": "с ... года по настоящее время"; 1: "с ", 2: the month,
+ * 3: the year */
+static int fix_until_now(const rn_match *m, rn_str *o, void *ctx)
+{
+	(void)ctx;
+	char num[16];
+	long y = number(m, 3, num, sizeof num);
+	struct word w;
+	if (m->end[1] == m->start[1] && word_before(m, m->start[0], &w) && word_is(&w, " в во за по до "))
+		return keep(o, m);
+	/* "30 апреля 2017 — наст.": a full date, not "с апреля" */
+	size_t p = m->start[0];
+	while (p && m->s[p - 1] == ' ')
+		p--;
+	if (has(m, 2) && p && rn_py_isdecimal(m->s[p - 1]))
+		return keep(o, m);
+	int from = m->end[1] > m->start[1];
+	if ((from ? gput(o, m, 1) : put(o, "с ")) < 0 || (has(m, 2) && gput(o, m, 2) < 0) ||
+	    ordv(o, y, N2W_GENT, N2W_MASC, 0) < 0 || put(o, " года по настоящее время") < 0)
+		return -1;
+	return m->s[m->end[0] - 1] == '.' && ends_sentence(m, m->end[0]) ? rn_str_putc(o, '.') : 0;
+}
+
+/* "достигла #2": a place in a chart, neuter; ctx: the case */
+static int fix_chart_place(const rn_match *m, rn_str *o, void *ctx)
+{
+	const char *how = ctx;
+	char num[16];
+	long v = number(m, 2, num, sizeof num);
+	enum n2w_case c = *how == 'g' ? N2W_GENT : *how == 'l' ? N2W_LOCT : N2W_ACCS;
+	if (gput(o, m, 1) < 0 || ordv(o, v, c, N2W_NEUT, 0) < 0)
+		return -1;
+	return put(o, *how == 'g' ? " места" : *how == 'l' ? " месте" : " место");
+}
+
+/* "B2ab(iii)", "C2a(i)": IUCN criteria are named letter by letter; 1: the letter,
+ * 2: the digit, 3: the subcriteria */
+static int fix_iucn(const rn_match *m, rn_str *o, void *ctx)
+{
+	(void)ctx;
+	static const char *const BIG[] = {"эй", "би", "си", "ди", "и"};
+	static const char *const SMALL[] = {"а", "бэ", "цэ", "дэ", "е"};
+	size_t a = m->start[3], b = m->end[3], lower = 0;
+	int roman = 0;
+	for (size_t i = a; i < b; i++) {
+		if (m->s[i] == '(')
+			roman = 1;
+		while (roman && i < b && m->s[i] != ')')
+			i++;
+		if (i < b && m->s[i] >= 'a' && m->s[i] <= 'e')
+			lower++;
+	}
+	if (lower < 2 && !roman)
+		return keep(o, m);
+	if (put(o, BIG[m->s[m->start[1]] - 'A']) < 0 || rn_str_putc(o, ' ') < 0 ||
+	    cardv(o, m->s[m->start[2]] - '0', N2W_NOMN, N2W_MASC) < 0)
+		return -1;
+	for (size_t i = a; i < b; i++) {
+		uint32_t c = m->s[i];
+		if (c >= 'a' && c <= 'e') {
+			if (rn_str_putc(o, ' ') < 0 || put(o, SMALL[c - 'a']) < 0)
+				return -1;
+			continue;
+		}
+		if (c != '(')
+			continue;
+		long v = 0;
+		for (i++; i < b; i++) {
+			c = m->s[i];
+			if (c == 'i' || c == 'v' || c == 'x') {
+				long d = c == 'i' ? 1 : c == 'v' ? 5 : 10;
+				uint32_t next = i + 1 < b ? m->s[i + 1] : 0;
+				v += d == 1 && (next == 'v' || next == 'x') ? -d : d;
+				continue;
+			}
+			if (v && (rn_str_putc(o, ' ') < 0 || cardv(o, v, N2W_NOMN, N2W_MASC) < 0 ||
+			          (c == ',' && rn_str_putc(o, ',') < 0)))
+				return -1;
+			v = 0;
+			if (c == ')')
+				break;
+		}
+	}
+	return 0;
+}
+
+/* "SELECT a FROM t WHERE": the two words no dictionary reads right */
+static int fix_sql(const rn_match *m, rn_str *o, void *ctx)
+{
+	(void)ctx;
+	if (!nearby(m, 80, 80, "select ") && !nearby(m, 80, 80, "delete ") &&
+	    !nearby(m, 80, 80, "update ") && !nearby(m, 80, 80, "insert "))
+		return keep(o, m);
+	return put(o, m->s[m->start[0]] == 'F' ? "фром" : "веа");
+}
+
+/* a number below a million in English words */
+static int english_count(rn_str *o, long v)
+{
+	static const char *const ONES[] = {"zero", "one", "two", "three", "four", "five", "six",
+		"seven", "eight", "nine", "ten", "eleven", "twelve", "thirteen", "fourteen",
+		"fifteen", "sixteen", "seventeen", "eighteen", "nineteen"};
+	static const char *const TENS[] = {"twenty", "thirty", "forty", "fifty", "sixty",
+		"seventy", "eighty", "ninety"};
+	if (v >= 1000) {
+		if (english_count(o, v / 1000) < 0 || put(o, " thousand") < 0)
+			return -1;
+		if (!(v %= 1000))
+			return 0;
+		if (rn_str_putc(o, ' ') < 0)
+			return -1;
+	}
+	if (v >= 100) {
+		if (put(o, ONES[v / 100]) < 0 || put(o, " hundred") < 0)
+			return -1;
+		if (!(v %= 100))
+			return 0;
+		if (rn_str_putc(o, ' ') < 0)
+			return -1;
+	}
+	if (v < 20)
+		return put(o, ONES[v]);
+	if (put(o, TENS[v / 10 - 2]) < 0)
+		return -1;
+	return v % 10 ? (rn_str_putc(o, ' ') < 0 ? -1 : put(o, ONES[v % 10])) : 0;
+}
+
+/* "a 2,000-Year-Old computer": read in English as a whole; 1: the number */
+static int fix_year_old(const rn_match *m, rn_str *o, void *ctx)
+{
+	(void)ctx;
+	long v = 0;
+	for (size_t i = m->start[1]; i < m->end[1] && v < 1000000; i++)
+		if (rn_py_isdecimal(m->s[i]))
+			v = v * 10 + rn_py_decimal(m->s[i]);
+	if (v >= 1000000)
+		return keep(o, m);
+	if (english_count(o, v) < 0)
+		return -1;
+	return put(o, " year old");
+}
+
+/* "ОКАТО 09 7 79 228": the groups of a code are read one by one; 1: before, 2: groups */
+static int fix_code_groups(const rn_match *m, rn_str *o, void *ctx)
+{
+	(void)ctx;
+	if (gput(o, m, 1) < 0)
+		return -1;
+	for (size_t i = m->start[2]; i < m->end[2]; i++)
+		if (m->s[i] == ' ' ? put(o, ", ") < 0 : rn_str_putc(o, m->s[i]) < 0)
+			return -1;
+	return 0;
 }
 
 /* "4DX", "4AD": 1: the digit, 2: the letters */
@@ -1526,6 +1913,9 @@ static int code(rn_str *o, const uint32_t *s, size_t n, const char *dot, const c
 static int fix_doi(const rn_match *m, rn_str *o, void *ctx)
 {
 	(void)ctx;
+	/* the number is long and says nothing by ear; read only when asked for */
+	if (rn_fixes & RN_FIX_DOI_SKIP)
+		return put(o, "ди о ай");
 	if (has(m, 1) && put(o, "ди о ай ") < 0)
 		return -1;
 	return code(o, m->s + m->start[2], m->end[2] - m->start[2], " точка ", " слэш ",
@@ -1665,6 +2055,16 @@ static int fix_season(const rn_match *m, rn_str *o, void *ctx)
 	if (q + 6 <= m->n && m->s[q] == ' ' && m->s[q + 1] == U'г' && m->s[q + 2] == U'о' &&
 	    m->s[q + 3] == U'д' && m->s[q + 4] == U'о' && m->s[q + 5] == U'в')
 		c = N2W_GENT;
+	/* "2021/2022 и 2026/2027 годов": the first one too */
+	if (q + 3 < m->n && m->s[q] == ' ' && m->s[q + 1] == U'и' && m->s[q + 2] == ' ') {
+		size_t r = q + 3;
+		while (r < m->n && (rn_py_isdecimal(m->s[r]) || m->s[r] == '/'))
+			r++;
+		if (r > q + 3 && r + 6 <= m->n && m->s[r] == ' ' && m->s[r + 1] == U'г' &&
+		    m->s[r + 2] == U'о' && m->s[r + 3] == U'д' && m->s[r + 4] == U'о' &&
+		    m->s[r + 5] == U'в')
+			c = N2W_GENT;
+	}
 	if (ordv(o, y, (enum n2w_case)c, N2W_MASC, 0) < 0 || put(o, " — ") < 0)
 		return -1;
 	return ordv(o, z, (enum n2w_case)c, N2W_MASC, 0);
@@ -2353,7 +2753,7 @@ static int fix_power(const rn_match *m, rn_str *o, void *ctx)
 		return 0;
 	static const char *const UNIT[][3] = {
 		{"м", " метра", " метров"}, {"км", " километра", " километров"},
-		{"кг", " килограмма", " килограммов"}, {"с", " секунды", " секунд"},
+		{"кг", " килограмма", " килограммов"}, {"секунд", " секунды", " секунд"}, {"с", " секунды", " секунд"},
 		{"К", " кельвина", " кельвинов"},
 	};
 	for (size_t i = 0; i < sizeof UNIT / sizeof UNIT[0]; i++)
@@ -2569,7 +2969,7 @@ static int fix_institute(const rn_match *m, rn_str *o, void *ctx)
 		    put(o, adj_end(1, c, N2W_MASC, 0)) < 0 || put(o, " ") < 0)
 			return -1;
 	}
-	if (gput(o, m, 3) < 0 || put(o, "-т") < 0)
+	if (put(o, is(m, 3, "ун") ? "университет" : "институт") < 0)
 		return -1;
 	return has(m, 4) ? gput(o, m, 4) : 0;
 }
@@ -3461,9 +3861,10 @@ static const struct rule {
 	rn_repl_fn fn;
 	const char *ctx;
 } RULES[] = {
+	{"(?<![\\p{L}])((?:[A-Z]\\. ?){1,3})(?=([A-ZÀ-Þ]\\p{Ll}+))", fix_latin_initials, NULL},
 	{"(?m:^)([ \\t]*)([IVXCDM])(?=\\.\\s?(?:\\p{Latin}{2}|\\p{Latin}\\.|\\p{Lu}\\.))", fix_initial, NULL},
 	/* the wiki findings */
-	{"(?<![\\p{N}.,])10(?:\\^\\{(-?\\d{1,3})\\}|\\^(-?\\d{1,3})|(⁻?[⁰¹²³⁴⁵⁶⁷⁸⁹]+))(?:\\s?(м|км|кг|с|К)(?![\\p{L}\\p{N}²³/]))?", fix_power, NULL},
+	{"(?<![\\p{N}.,])10(?:\\^\\{(-?\\d{1,3})\\}|\\^(-?\\d{1,3})|(⁻?[⁰¹²³⁴⁵⁶⁷⁸⁹]+))(?:\\s?(м|км|кг|секунд|с|К)(?![\\p{L}\\p{N}²³/]))?", fix_power, NULL},
 	{"(?<=\\d)\\s?[⋅·∙×xх]\\s?10 (?=в )", fix_words, " на десять "},
 	{"(?<=\\d)(?:\\s?⋅\\s?|[·∙])(?=\\d)", fix_words, " на "},
 	{"(?<![\\p{N}.,])2\\s?[×xх]\\s?(?=(?:мульти)?платин|чемпион)", fix_words, "дважды "},
@@ -3476,6 +3877,10 @@ static const struct rule {
 	{"([$€£])\\s?(\\d+(?:[.,]\\d+)?)\\s?(?:B|bn)(?![\\p{L}\\p{N}])", NULL, "\\1\\2 млрд"},
 	{"([$€£])\\s?(\\d+(?:[.,]\\d+)?)\\s((?:миллион|миллиард|триллион|тысяч)(?:а|ов|и)?)(?![\\p{L}])(?!\\s(?:долл|евро|фунт|[СС]ША))", fix_money_words, NULL},
 	{"[$€£]\\s?(?=\\d[\\d., \\x{A0}]*\\s(?:долл|евро|фунт))", fix_words, ""},
+	/* "¥100 иен", "50 ₽ руб.": the currency is named already */
+	{"¥\\s?(?=\\d[\\d., \\x{A0}]*\\s(?:иен|йен|юан))", fix_words, ""},
+	{"₽\\s?(?=\\d[\\d., \\x{A0}]*\\sруб)", fix_words, ""},
+	{"(?<=\\d)\\s?₽(?=\\s?руб)", fix_words, ""},
 	{"(?<![\\p{N},.])(\\d{1,3}),(\\d{3}) / (\\d{1,3}),(\\d{3})(?![\\p{N}])", NULL, "\\1\\2 из \\3\\4"},
 	{"(?<![\\p{N},.])(?:\\d{1,3}(?:,\\d{3}){2,}|\\d{2,3},000)(?![\\p{N}]|[,.]\\d)", fix_uncomma, NULL},
 	{"(?<=\\d)⁄(?=\\d)", fix_words, "/"},
@@ -3532,6 +3937,7 @@ static const struct rule {
 	{"(?<![\\p{L}])Iss\\.\\s?(?=\\d)", fix_words, "выпуск "},
 	{"(\\d)\\.e(\\d{1,3})(?![\\p{L}\\p{N}])", NULL, "\\1, и \\2"},
 	{"(?<![\\p{L}])(?:[Pp]|S)\\.\\s?(?=\\d+\\s?[—–-]\\s?\\d)", fix_words, "страницы "},
+	{"(?<![\\p{L}])([Сс]м\\. ?)S\\. ?(?=\\d)", NULL, "\\1стр. "},
 	{"(?<![\\p{L}.])S\\.\\s?(?=\\d)", fix_words, "страница "},
 	{"(?<![\\p{L}])Bd\\.?\\s?(?=\\d+\\s?[—–-]\\s?\\d)", fix_words, "тома "},
 	{"(?<![\\p{L}])Bd\\.?\\s?(?=\\d)", fix_words, "том "},
@@ -3551,12 +3957,21 @@ static const struct rule {
 	{"(?<![\\p{L}])ЦИК(?=(?:а|у|ом|е)?(?![\\p{L}]))", fix_words, "Цик"},
 	{"(?<![\\p{L}\\p{N}])Ö(?=3(?![\\p{N}]))", fix_words, "э "},
 	{"(?<![\\p{L}])(Disney)\\+", NULL, "\\1 плюс"},
+	{"(?<![\\p{L}\\p{N}@./-])Disney(?![\\p{L}\\p{N}’\x27]|\\.\\p{L})", fix_words, "Дисней"},
+	/* chart places, before "#" is read as "номер" */
+	{"((?<![\\p{L}])(?i:достиг)\\p{Ll}* )(?:#|№) ?(\\d{1,3})(?![\\p{N}])", fix_chart_place, "g"},
+	{"((?<![\\p{L}])(?i:до) )# ?(\\d{1,3})(?![\\p{N}])", fix_chart_place, "g"},
+	{"((?<![\\p{L}])(?i:занял)\\p{Ll}* )# ?(\\d{1,3})(?![\\p{N}])", fix_chart_place, "a"},
+	{"((?<![\\p{L}])(?i:поднял)\\p{Ll}*(?: \\p{Ll}+){0,2} на )# ?(\\d{1,3})(?![\\p{N}])", fix_chart_place, "a"},
+	{"((?<![\\p{L}])(?i:дебютировал|был|находил|оказал|стартовал)\\p{Ll}* на )# ?(\\d{1,3})(?![\\p{N}])", fix_chart_place, "l"},
 	{"(?<![\\p{L}\\p{N}&#])#\\s?(?=\\d)", fix_words, "номер "},
 	{"(?<![\\p{L}])N[°º]\\s?(?=\\d)", fix_words, "номер "},
 	{"(?<![\\p{L}\\p{N}])×\\s?(?=[a-z]{3})", fix_words, ""},
 	{"(UTC|GMT|МСК)\\s?([+−–-])\\s?(\\d{1,2})(?::00)?(?![\\p{N}:])", fix_utc, NULL},
+	{"(?<![\\p{L}])(?:FROM|WHERE)(?![\\p{L}])", fix_sql, NULL},
 	{"(?<![\\p{L}\\p{N}])[A-Z]{2,}(?:'[A-Z]+)?(?:[\\s()-]+[A-Z]+(?:'[A-Z]+)?){2,}(?![\\p{L}])", fix_lower, NULL},
 	{"(?<![\\p{L}])(?:SELECT|FROM|WHERE|INSERT|INTO|UPDATE|DELETE|ORDER BY|GROUP BY|JOIN|VALUES)(?![\\p{L}])", fix_lower, "select "},
+	{"(?<![\\p{L}\\p{N}.,])(\\d{1,3}(?:,\\d{3})+|\\d{1,6})-[Yy]ear-[Oo]ld(?![\\p{L}])", fix_year_old, NULL},
 	{"(?<![\\p{L}\\p{N}])(\\d)n(?=\\s?=\\s?\\d)", NULL, "\\1 эн"},
 	{"[ǫǪ]", fix_words, "о"},
 	{"\\*?(?<![\\p{L}])((?=[a-zžščо]*[ьъ])(?=[ьъо]*[a-zžšč])[a-zžščоьъ]{2,})(?![\\p{L}])", fix_yer_word, NULL},
@@ -3570,6 +3985,7 @@ static const struct rule {
 	{"\\{\\s*(\\d[\\d\\s,.…]*?)\\s*\\}", NULL, "\\1"},
 	{"(№\\s?\\d{1,3}) (?=(?:19|20)\\d\\d(?![\\p{N}]))", NULL, "\\1, "},
 	{"(?:(?<=[:,;] )|(?<=[:,;]))→\\s*(?=[\\p{Lu}\\d])", fix_words, ""},
+	{"(?<![\\p{L}.])д\\. ?(?=\\d{1,4}[а-я]?/\\d)", fix_house_d, NULL},
 	{"(?<![\\p{L}\\p{N}])((?:(?i:дом\\p{Ll}{0,2}|д\\.)\\s?(?:№\\s?)?|(?i:ул\\.|улиц\\p{Ll}*|пер\\.|"
 	 "переул\\p{Ll}*|пр\\.|пр-т|просп\\.|проспект\\p{Ll}*|пл\\.|площад\\p{Ll}*|наб\\.|набережн\\p{Ll}*|"
 	 "бульвар\\p{Ll}*|б-р|шоссе|ш\\.|проезд\\p{Ll}*)(?:\\s?[«\"]?(?:\\p{Lu}[\\p{L}-]*\\.?\\s?){1,3}[»\"]?\\s?,?|\\s?,)\\s?"
@@ -3577,17 +3993,25 @@ static const struct rule {
 	 "(?![\\p{L}\\p{N}/]|[.,]\\p{N}|\\s(?:дол|част|стоимост|площад|га|км|кв))", fix_house_slash, NULL},
 	{"(?<![\\p{L}\\p{N}-])([A-Z])((?:-\\d{1,4}){1,4})((?:-(?:[A-ZА-ЯЁ]|[а-г]))+)(?![\\p{L}\\p{N}-])",
 	 fix_sheet, NULL},
-	{"(номер \\d{1,3}) [-—–] (?=\\d{1,2} " MONTH ")", NULL, "\\1, "},
 	{"(?<![\\p{N}.])(?=[\\d.]*?(?<!\\d)0\\d)\\d{1,3}(?:\\.\\d{1,3}){3,}(?![\\p{N}]|\\.\\d)", fix_dotted, NULL},
 	{"(\\+\\d{1,4}) (?=\\d{4}(?![\\p{N}]))", NULL, "\\1, "},
 	{"((?<![\\p{L}])(?i:закон\\p{Ll}*|постановлени\\p{Ll}*|указ\\p{Ll}*|директив\\p{Ll}*|приказ\\p{Ll}*)\\s(?:№\\s?)?|№\\s?|номер\\s)(\\d+(?:/\\d+)+)(?![\\p{L}\\p{N}])", fix_doc_number, NULL},
 	{"(?<![\\p{N}/])(?:(?<![\\p{L}])((?i:в|за))\\s)?1/(2|4|8|16|32|64|128)[\\s-](?=финал(\\p{Ll}*))", fix_final, NULL},
 	{"(?<![\\p{N}.,/])(\\d+),1/2(?![\\p{N}])(?=\\s(\\p{L}+))", fix_one_and_half, NULL},
+	{"(?<![\\p{L}\\p{N}])([A-E])([1-4])((?:[a-e]+(?:\\([ivx]+(?: ?, ?[ivx]+)*\\))?){1,3})(?![\\p{L}\\p{N}])", fix_iucn, NULL},
+	{"(\\p{Lu}\\p{Ll}+(?:ая|яя|ой|ей|ую)) ул\\.", fix_street_after, NULL},
+	{"((?<![\\p{L}])(?:ОКАТО|ОКТМО|ОКПО|ОГРН|ОКВЭД|БИК|ИНН|КПП) )(\\d+(?: \\d+)+)(?![\\p{L}\\p{N}])", fix_code_groups, NULL},
+	{"((?i:вход(?:ит|ят)|включа(?:ет|ют)|насчитыва(?:ет|ют|ется|ются)|име(?:ется|ются))(?: в себя)? )(\\d{1,4}) (?=(?!человек)[а-яё]{4,}(?![\\p{L}.])|(?!человек)[а-яё]{5,}\\.(?:\\s+\\p{Lu}|\\s*$))", fix_nom_count, NULL},
+	{"(?<![\\p{N}.,])(\\d{1,4}) человек(?= (?:был|явля|остал|оказал|состав|работал|прожива|име|получ|погиб|стал))", fix_nom_people, NULL},
+	{"((?<![\\p{L}])(?i:приз|гонорар|штраф|взнос) )(\\d{1,3}(?:[ .]\\d{3})+|\\d{1,8}) (?=(?:долларов|рублей|фунтов|евро)(?![\\p{L}]))", fix_nom_sum, NULL},
+	{"((?<![\\p{L}])(?i:оценк)\\p{Ll}* )(\\d{1,2}(?:, \\d{1,2})+ и \\d{1,2})(?![\\p{N}]|[.,]\\d)", fix_nom_list, NULL},
+	{"((?<![\\p{L}])(?i:из которых|из них|из не[её]) )(\\d{1,6}),(\\d{1,2}) ?(км²|км|м²|га|%)(?![\\p{L}\\p{N}²³/])", fix_nom_decimal, NULL},
+	{"((?<![\\p{L}])(?i:площад)\\p{Ll}* ?[:—–-]? ?\\d+(?:,\\d+)?),(?= ?(?:км|м)²)", NULL, "\\1"},
 	{"(?<![\\p{L}\\p{N}.])С(\\d{1,2})(?![\\p{L}\\p{N}-]|[.,]\\d)", NULL, "эс \\1"},
 	{"(?<![\\p{N}.,])(\\d{2}),\\s?([XY]{2,4})(?![\\p{L}])", fix_karyotype, NULL},
 	{"(?<![\\p{N}/.,])(?!1\\s?/)(\\d{1,3}(?:[.,]\\d)?)\\s?/\\s?100(?![\\p{N}/]|[.,]\\d)", NULL, "\\1 из 100"},
 	{"((?i:оценк|балл|рейтинг)\\p{Ll}*[^.\\n]{0,40}?)(?<![\\p{N}.,/])(\\d{1,2}(?:[.,]\\d)?)/10(?![\\p{N}/]|[.,]\\d)", NULL, "\\1\\2 из 10"},
-	{"(?<![\\p{N}.,/:-])(\\d{1,2})\\s?[—–-]\\s?(\\d{1,2})\\.(\\d{2})\\.((?:19|20)\\d\\d)(?![\\p{N}])", fix_day_range, NULL},
+	{"(?<![\\p{N}.,/:-])(\\d{1,2})\\s?[—–-]\\s?(\\d{1,2})\\.(\\d{2})\\.((?:19|20)\\d\\d)(?![\\p{N}])(?!\\s?[—–-]\\s?\\d{1,2}\\.\\d\\d\\.)", fix_day_range, NULL},
 	{"(?<![\\p{N}:])([01]?\\d|2[0-3]):([0-5]\\d)(?=, \\d{1,2} (?:января|февраля|марта|апреля|мая|июня|июля|августа|сентября|октября|ноября|декабря))", fix_time_before_date, NULL},
 	{"(?<![\\p{N}.,/:-])(\\d{1,2}):([0-5]\\d),(\\d\\d)(?![\\p{N}:])", fix_race_time, NULL},
 	{"(?:номер |№\\s?|#)(\\d{1,3}) [-—–] (?=\\d{1,2} (?:января|февраля|марта|апреля|мая|июня|июля|августа|сентября|октября|ноября|декабря))", fix_issue_number, NULL},
@@ -3604,6 +4028,7 @@ static const struct rule {
 	{"(?<![\\p{N}.,/:-])(\\d{1,2})\\.\\s?([IVX]{1,4})\\.\\s?(1\\d{3}|20\\d\\d)(?![\\p{N}])", fix_roman_month, NULL},
 	{"(?<=— )((?:19|20)\\d\\d)-(0\\d|1[0-2])(?=\\.\\s*(?:—|$))", fix_issue_month, NULL},
 	{"(?<![\\p{N}.,/:-])(\\d{4})г\\.", NULL, "\\1 г."},
+	{"(?<![\\p{L}\\p{N}.,/:-])((?:[Сс] )?)((?:января|февраля|марта|апреля|мая|июня|июля|августа|сентября|октября|ноября|декабря) )?((?:19|20)\\d\\d)(?: ?(?:года?|гг?\\.))? ?[-—–] ?(?:наст\\. ?(?:время|вр\\.)|настоящее время|н\\. ?в\\.|н/в(?![\\p{L}]))", fix_until_now, NULL},
 	{"(?<![\\p{N}.,/:-])(\\d{4})\\s?[-—–]\\s?наст\\.\\s?(?:время|вр\\.)", NULL, "\\1 — настоящее время"},
 	{"(?<![\\p{N}.,/:-])([0-3]?\\d) янв\\.(?=\\s+[\\p{Ll}\\d]|\\s*[,;)—–])", NULL, "\\1 января"},
 	{"(?<![\\p{N}.,/:-])([0-3]?\\d) янв\\.(?=\\s+\\p{Lu}|\\s*$)", NULL, "\\1 января."},
@@ -3627,8 +4052,8 @@ static const struct rule {
 	{"(?<![\\p{L}])([Сс] )((?:19|20)\\d\\d)(?= по н\\.)", fix_ordinal_as, "gmy"},
 	{"((?<![\\p{L}])[Вв] [0-2]?\\d\\.[0-5]\\d и )([0-2]?\\d)\\.([0-5]\\d)(?![\\p{N}])", NULL, "\\1\\2:\\3"},
 	{"((?i:чемпионат|кубк|кубок|первенств|олимпиад|универсиад)\\p{Ll}*(?: (?:мира|Европы|\\p{Lu}\\p{Ll}+)){0,2} )((?:19|20)\\d\\d)(?![\\p{N}\\p{L}]|\\s?[-—–/.,]\\s?\\d| и \\d| (?:год|гг?\\.))", fix_ordinal_as, "gm"},
-	{"((?i:чемпионат)\\p{Ll}*(?: (?:мира|Европы|\\p{Lu}\\p{Ll}+)){0,2} )((?:19|20)\\d\\d)(?= и (?:19|20)\\d\\d гг?\\.)", fix_ordinal_as, "gm"},
-	{"((?i:чемпионат)\\p{Ll}*(?: (?:мира|Европы|\\p{Lu}\\p{Ll}+)){0,2} (?:19|20)\\d\\d и )((?:19|20)\\d\\d) гг\\.", fix_ordinal_as, "gm"},
+	{"((?i:чемпион)\\p{Ll}*(?: (?:мира|Европы|\\p{Lu}\\p{Ll}+)){0,2} )((?:19|20)\\d\\d) и ((?:19|20)\\d\\d) гг?\\.", fix_champion_years, NULL},
+	{"((?<![\\p{L}])[Сс] )((?:1\\d|20)\\d\\d)( по )((?:1\\d|20)\\d\\d) годы(?![\\p{L}])", fix_from_to_years, NULL},
 	{"((?<![\\p{L}])[Вв] )((?:19|20)\\d\\d)\\s?[—–-]\\s?(\\d\\d)(?![\\p{N}\\p{L}]|-\\p{L}|\\s?[-—–/.]\\s?\\d)( гг?\\.(?![\\p{L}]))?", fix_year_pair, "l"},
 	{"\\(\\s*(?:1\\d|20)\\d\\d\\s?[—–-]\\s?(?:1\\d|20)\\d\\d(?:\\s*[,;]\\s*(?:1\\d|20)\\d\\d\\s?[—–-]\\s?(?:1\\d|20)\\d\\d)*\\s*\\)", fix_year_list, NULL},
 	{"(?<![\\p{L}])([IVXL]+)( )(?=(?:летн|зимн)(\\p{Ll}{2}) (?:Универсиад|Олимпиад|Спартакиад))", fix_games_roman, NULL},
@@ -3708,6 +4133,9 @@ static const struct rule {
 	{"(?<![\\p{L}\\p{N}.,/—–-])(\\d{1,3})-й (?=([а-яё]+(?:ой|ей)) ([а-яё]+)(?![\\p{L}]))", fix_ordinal_feminine, NULL},
 	{"(?<![\\p{L}])([Уу] \\d{1,2}) ч\\.(?=\\s*[,:;.\\[—)]|$|\\s+(?:словар|энциклопед|сборник))", NULL, "\\1 частях"},
 	{"([Мм]ежду )(\\d{1,2})\\.([0-5]\\d)(\\s+и\\s+)(\\d{1,2})\\.([0-5]\\d)(?![\\p{N}]|\\.\\d)", fix_clock, NULL},
+	/* "в 2-м сезоне", "с II по IV": the numeral starts with "вт", the preposition takes "о" */
+	{"(?<![\\p{L}\\p{N}])([ВвКкСс]) (?=2-?(?:м|му|го|й|е|я|ю|ой|ом|ым|ых|ые)(?![\\p{L}\\p{N}])|"
+	 "II(?![IVXL\\p{L}\\p{N}])|втор(?:ой|ом|ого|ому|ым|ую|ая|ое|ые|ых)(?![\\p{L}]))", NULL, "\\1о "},
 	{"[↗↘]\\s*(?=\\d)", fix_words, ""},
 	{"(?<![\\p{Latin}\\p{N}])c(?= \\d{1,2} " MONTH ")", fix_words, "с"},
 	{"\\s*\\[неопр\\.[^\\]\\n]*\\]", fix_words, ""},
@@ -3752,12 +4180,17 @@ static const struct rule {
 	{"(?<![\\p{L}])(?:(\\d{1,3})(?:-е|-ое|\\.)?\\s*)?((?:(?:доп|перераб|испр)\\.(?:\\s*и)?\\s*)*)"
 	 "изд\\.(?![\\p{L}-])", fix_edition, NULL},
 	{"(?<![\\p{L}\\p{N}.,-])(\\d{1,3})(\\s+)(?=изд(?:ание|ания)(?![\\p{L}]))", fix_edition_number, NULL},
+	{"(?<![\\p{L}])Лат\\. +(?=\\p{Latin})", fix_words, "Латинское "},
+	{"(?<![\\p{L}])((?:[Оо]б?|[Вв]о?|[Нн]а|[Пп]ри)) нем(?![\\p{L}]|\\. *[\\p{Ll}\\p{Latin}])", NULL, "\\1 нём"},
+	{"(?<![\\p{L}])([Пп]о) сост\\. ?(?=на(?![\\p{L}]))", NULL, "\\1 состоянию "},
+	{"(?<![\\p{L}-])([Уу])н-(?=(?:т|та|те|ту|том|ты|тов|тах|тами|там)(?![\\p{L}]))", NULL, "\\1ниверсите"},
+	{"(?<![\\p{L}-])([Ии])н-(?=(?:т|та|те|ту|том|ты|тов|тах|тами|там)(?![\\p{L}]))", NULL, "\\1нститу"},
 	{"(?<![\\p{L}-])((?i:англ|нем|фр|франц|исп|лат|укр|др\\.-греч|греч|яп|кит|рум|итал|болг|"
 	 "польск|чеш|кор|швед|араб|эст|белор|норв|венг))\\.(?![\\p{L}-])\\s*", fix_language, NULL},
 	{"[ \\t]*\\((?:по-японски|по-китайски|по-корейски)\\s*[\\p{Han}\\p{Hiragana}\\p{Katakana}\\p{Hangul}ー・]+"
 	 "(?:\\s+[\\p{Han}\\p{Hiragana}\\p{Katakana}\\p{Hangul}ー・]+)*\\s*\\)", fix_words, ""},
 	{"[\\p{Han}\\p{Hiragana}\\p{Katakana}\\p{Hangul}ー・]+", fix_drop_cjk, NULL},
-	{"(?<![\\p{L}])([Тт]реки|[Ээ]пизоды) (\\d{1,2})\\s*[—–-]\\s*(\\d{1,2})(?![\\p{N}])", fix_tracks,
+	{"(?<![\\p{L}])([Тт]реки|[Ээ]пизоды) (\\d{1,2} ?[—–-] ?\\d{1,2}(?:(?:,| и) \\d{1,2} ?[—–-] ?\\d{1,2})*)(?![\\p{N}])", fix_tracks,
 	 NULL},
 	{"(?<![\\p{L}\\p{N}:.,])(\\d{1,3}):(\\d)(?![\\p{N}:]|[.,]\\p{N})", fix_score, NULL},
 	{"(?<![\\p{L}\\p{N}])([fg])\\(([xytn])\\)", fix_function, NULL},
@@ -3866,6 +4299,7 @@ static const struct rule {
 	{"(?<![\\p{N}.,/])(\\d{1,2}[.,]\\d)\\s*/\\s*(10|100|5)(?![\\p{N}/]|[.,]\\p{N})", fix_mark, NULL},
 	{"(?<![\\p{N}/.])(\\d{1,2})/(\\d{1,2})/((?:19|20)\\d\\d)(?![\\p{N}/])", fix_slash_date,
 	 NULL},
+	{"((?<![\\p{L}])(?i:сезон)\\p{Ll}* )((?:19|20)\\d\\d/\\d\\d(?:(?:, | и )(?:19|20)\\d\\d/\\d\\d)*)(?![\\p{N}/]|[.,]\\d)(?! ?(?:год|гг?\\.))", fix_season_named, NULL},
 	{"(?<![\\p{N}/.,])((?:19|20)\\d\\d)/((?:19|20)?\\d\\d)(?![\\p{N}/.,]\\d)(?![\\p{N}/])", fix_season,
 	 NULL},
 	{"\\(\\s*(\\d{1,6})\\s*%\\s*\\)", fix_percent_bracket, NULL},
