@@ -506,6 +506,18 @@ int rn_run_tech(const rn_str *in, rn_str *out)
 				while (d < n && rn_is_ascii_digit(s[d]))
 					d++;
 			}
+			/* "$100-200": the sign goes after the whole range */
+			if ((rn_fixes & RN_FIX_MONEY_PRICE) && d + 1 < n &&
+			    (s[d] == '-' || s[d] == 0x2013 || s[d] == 0x2014) &&
+			    rn_is_ascii_digit(s[d + 1])) {
+				size_t r = d + 1;
+				while (r < n && (rn_is_ascii_digit(s[r]) ||
+				                 ((s[r] == ',' || s[r] == '.') && r + 1 < n &&
+				                  rn_is_ascii_digit(s[r + 1]))))
+					r++;
+				if (r == n || !word_char(s[r]))
+					d = r;
+			}
 			size_t w = d;
 			if (d + 1 < n && s[d] == ' ') {
 				e = d + 1;

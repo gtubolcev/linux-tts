@@ -146,7 +146,13 @@ static int range_repl(const rn_match *m, rn_str *o, const rn_unit **unit)
 			break;
 	}
 	free(R);
-	int gcase = fcase >= 0 ? fcase : nx_case_around(T, st, st, st, left, ln, 40);
+	/* "Цена 100–200 руб.": the currency behind the range tells that a sum is named */
+	size_t ra = st, rb = st;
+	if ((rn_fixes & RN_FIX_MONEY_PRICE) && !strcmp(u->category, "money")) {
+		ra = (size_t)(uraw - T);
+		rb = ra + un;
+	}
+	int gcase = fcase >= 0 ? fcase : nx_case_around(T, rb, st, ra, left, ln, 40);
 	char *ld = malloc(ln + 3), *rd = malloc(rgn + 3);
 	int ok = ld && rd && nx_pyint(left, ln, ld, ln + 3) >= 0 &&
 	         nx_pyint(right, rgn, rd, rgn + 3) >= 0;

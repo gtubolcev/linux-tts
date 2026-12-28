@@ -307,7 +307,7 @@ static int decimal_repl(const rn_match *m, rn_str *o, void *ctx)
 	if (nl < 0)
 		nx_fail();
 	else {
-		rn_tok *all = malloc((size_t)(nl + 2) * sizeof *all);
+		rn_tok *all = malloc((size_t)(nl + 3) * sizeof *all);
 		if (!all)
 			nx_fail();
 		else {
@@ -317,6 +317,11 @@ static int decimal_repl(const rn_match *m, rn_str *o, void *ctx)
 			size_t cnt = (size_t)nl + 1;
 			if (unit)
 				all[cnt++] = (rn_tok){unit, un};
+			/* "2,5 млн руб.": the currency tells that a sum is named */
+			const rn_unit *cur = unit && unit2 && (rn_fixes & RN_FIX_MONEY_PRICE)
+			                         ? rn_unit_resolve(unit2, u2n) : NULL;
+			if (cur && !strcmp(cur->category, "money"))
+				all[cnt++] = (rn_tok){unit2, u2n};
 			rn_ncase *c = rn_ncase_new(all, cnt);
 			int r = c ? rn_ncase_get(c, (size_t)nl, SIZE_MAX, NULL) : -1;
 			rn_ncase_free(c);

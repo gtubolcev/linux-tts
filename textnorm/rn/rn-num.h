@@ -47,6 +47,7 @@ extern unsigned long long rn_fixes;
 #define RN_FIX_POWER 0x2000000000ull    /* R52, "10⁶" → "в шестой степени", "x²" */
 #define RN_FIX_VITAMIN 0x4000000000ull  /* R54, "витамин С" → "витамин цэ" */
 #define RN_FIX_TEXTS 0x8000000000ull   /* R55, readings found wrong in articles (rn-fixes.c) */
+#define RN_FIX_MONEY_PRICE 0x20000000000ull /* R68, "Цена $100" → "сто долларов" */
 #define RN_FIX_DATE_NOMN 0x40000000u   /* R3, "Сегодня 23 ноября." → "двадцать третье" */
 #define RN_FIX_ABBR_READ 0x80000000u   /* R35, "ГИБДД" → "гибэдэд+э", "Гашек Я." → "Гашек, йа" */
 

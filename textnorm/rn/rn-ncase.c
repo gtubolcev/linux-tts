@@ -663,6 +663,57 @@ static int prep_case_of(const rn_str *w)
 	return kv ? cmorphy3_grammeme(rn_morph, kv->value) : NONE;
 }
 
+/* The number is a sum of money: a currency sign or an abbreviation of one follows it
+ * ("100 $", "2,5 млн руб.", "100–200 €") */
+static int money_follows(const X *x)
+{
+	static const char32_t *const SKIP[] = {U"тыс",       U"млн",       U"млрд",    U"трлн",
+	                                       U"тысяч",     U"тысячи",    U"миллион", U"миллиона",
+	                                       U"миллионов", U"миллиард",  U"миллиарда",
+	                                       U"миллиардов", NULL};
+	static const char32_t *const MONEY[] = {U"руб", U"р", U"долл", U"дол", U"евро", NULL};
+	for (long off = 1; off <= 5; off++) {
+		size_t n;
+		const uint32_t *s = raw(x, off, &n);
+		if (!n)
+			return 0;
+		if (s[0] == '$' || s[0] == 0xA2 || s[0] == 0xA3 || s[0] == 0xA5 || s[0] == 0x20AC ||
+		    (s[0] >= 0x20B4 && s[0] <= 0x20BD))
+			return 1;
+		const rn_str *w = word(x, off);
+		int skip = !w->n || rn_py_isdecimal(s[0]) || s[0] == '-' || s[0] == 0x2013 ||
+		           s[0] == 0x2014;
+		for (int i = 0; MONEY[i]; i++)
+			if (eq(w->s, w->n, MONEY[i]))
+				return 1;
+		for (int i = 0; SKIP[i] && !skip; i++)
+			skip = eq(w->s, w->n, SKIP[i]);
+		/* "руб." may be written out by now */
+		const cmorphy3_form *f = skip ? NULL : parse(x, off);
+		if (f && (!strcmp(f->normal_form, "рубль") || !strcmp(f->normal_form, "доллар") ||
+		          !strcmp(f->normal_form, "евро") || !strcmp(f->normal_form, "фунт") ||
+		          !strcmp(f->normal_form, "иена") || !strcmp(f->normal_form, "йена")))
+			return 1;
+		if (!skip)
+			return 0;
+	}
+	return 0;
+}
+
+/* "Цена $100", "стоимость $5000", "сумма 300 руб.": the sum is named, it does not
+ * depend on the noun as in "потеря ста долларов" */
+static int sum_named(const X *x, const cmorphy3_form *p)
+{
+	/* "количество 100 шт." the same way */
+	if ((rn_fixes & RN_FIX_MONEY_PRICE) && !strcmp(p->normal_form, "количество") &&
+	    (weq(x, 1, U"шт") || weq(x, 1, U"штук")))
+		return 1;
+	return (rn_fixes & RN_FIX_MONEY_PRICE) &&
+	       (!strcmp(p->normal_form, "цена") || !strcmp(p->normal_form, "стоимость") ||
+	        !strcmp(p->normal_form, "сумма")) &&
+	       money_follows(x);
+}
+
 static int r_range_start_governed_by_left(X *x)
 {
 	if (!(x->idx < x->vlen - 1 && IN(DASH_TOKENS, x->c->t[x->idx + 1].s, x->c->t[x->idx + 1].n) &&
@@ -687,7 +738,7 @@ static int r_range_start_governed_by_left(X *x)
 		    !(x->idx + 2 < x->vlen && is_counting_group(x->c, x->idx + 2, x->vlen)))
 			return rn_g.nomn;
 		if (nf_in(p, RN_T_GENITIVE_QUANTITY_GOVERNORS))
-			return rn_g.gent;
+			return sum_named(x, p) ? rn_g.nomn : rn_g.gent;
 		if (rn_case(p->tag) == rn_g.gent && rn_number(p->tag) == rn_g.plur &&
 		    !WIN(x, -2, PREP_CASE))
 			return rn_g.nomn;
@@ -768,6 +819,10 @@ static int r_genitive_quantity_governor(X *x)
 	const cmorphy3_form *p = parse(x, -1);
 	if (!p)
 		return NONE;
+	/* "в сумме $100": totalling that much */
+	if ((rn_fixes & RN_FIX_MONEY_PRICE) && weq(x, -1, U"сумме") && weq(x, -2, U"в") &&
+	    money_follows(x))
+		return rn_g.nomn;
 	int c = rn_case(p->tag);
 	/* R34: "цена 2 доллара", "цена 2.50 доллара": the written noun has the form a
 	 * nominative number takes (the genitive one would be "долларов"), so the number is
@@ -793,10 +848,10 @@ static int r_genitive_quantity_governor(X *x)
 				return NONE;
 		}
 	}
-	return rn_reliable(p) && nf_in(p, RN_T_GENITIVE_QUANTITY_GOVERNORS) &&
-	               (c == rn_g.nomn || c == rn_g.gent)
-	           ? rn_g.gent
-	           : NONE;
+	if (!rn_reliable(p) || !nf_in(p, RN_T_GENITIVE_QUANTITY_GOVERNORS) ||
+	    (c != rn_g.nomn && c != rn_g.gent))
+		return NONE;
+	return sum_named(x, p) ? rn_g.nomn : rn_g.gent;
 }
 
 static int r_negated_existence(X *x)
