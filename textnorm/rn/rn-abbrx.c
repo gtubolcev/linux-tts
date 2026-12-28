@@ -1103,8 +1103,8 @@ static int initials_repl(const rn_match *m, rn_str *o, void *ctx)
 	choose_tail(T, n, en, &final, &clause);
 	if (rn_fixes & RN_FIX_ABBR_READ) {
 		/* R35, the user's choice: a pause before a single initial after the surname
-		 * ("Гашек, йа"), the two initials set off by dashes ("Петров и - и -"), an initial
-		 * before the surname followed by a dash ("ю - Гагарин", "а - эс - Пушкин") */
+		 * ("Гашек, йа"), the two initials after it set off by dashes ("Петров и - и -"),
+		 * initials before the surname run into it ("ю Гагарин", "а эс Пушкин") */
 		if (surname_first) {
 			/* the comma only at the end of the sentence: "На Б. Шпице", "Инженер Т.
 			 * Петров" are an initial of the next word as often */
@@ -1125,9 +1125,9 @@ static int initials_repl(const rn_match *m, rn_str *o, void *ctx)
 			else if (!clause)
 				nx_lit(o, i2 && w < n && rn_py_isalnum(T[w]) ? U" -" : U",");
 		} else {
-			/* two initials in one piece, with a dash only before the surname: with
-			 * dashes between them too the pauses were long (listening test
-			 * 2026-12-27); "+" keeps the vowel of "И." from reading as "and" */
+			/* no dash and so no pause, neither between the initials nor before the
+			 * surname (listening tests 2026-12-27); "+" keeps the vowel of "И."
+			 * from reading as "and" */
 			if (i2) {
 				put_first_initial(o, i1[0]);
 				nx_lit(o, U" ");
@@ -1135,7 +1135,7 @@ static int initials_repl(const rn_match *m, rn_str *o, void *ctx)
 			} else {
 				put_initial(o, i1[0]);
 			}
-			nx_lit(o, U" - ");
+			nx_lit(o, U" ");
 			nx_put(o, sur, sn);
 			if (final)
 				put_terminal(o, T, n, en);
