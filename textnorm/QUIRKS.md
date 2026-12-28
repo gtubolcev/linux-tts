@@ -94,6 +94,7 @@ Examples marked "core" are from the oracle output `tests/golden/core.jsonl.zst`.
 | R68 | A sum of money after "цена", "стоимость", "сумма" | "Цена $100" → "цена ста долларов"; "$100-200" → "сто долларов — двести"; "количество 100 шт." → "ста штук" | fixed, `RN_FIX_MONEY_PRICE` |
 | R69 | "Н. Э." in capitals is the era too | "Н. Э. Бауман" → "нашей эры. Бауман" | fixed, `RN_FIX_ERA_INITIALS`: initials, except after "до", a century, a year, a millennium |
 | R70 | units are matched ignoring case when the exact form is unknown | "210 Нм", "210 Н·м" → "нанометров"; "Н⋅м", "Н*м" not read | fixed, `RN_FIX_NEWTON_METRE` |
+| R71 | an acronym is read as one word or left to the synthesizer by its shape | "СТЭМ" → "эстэээм", "ГУП" → "гупэ", "АМН", "ЭЭГ" left as is | fixed for a checked list, `RN_FIX_ABBR_DICT` |
 
 ## pymorphy3 (`cmorphy3/`)
 

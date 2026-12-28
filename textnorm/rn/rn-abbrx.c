@@ -1351,6 +1351,34 @@ static int is_real_word_pos(int p)
 	return p == rn_g.NPRO;
 }
 
+/* R71: acronyms the rules above get wrong, checked one by one; value NULL: by the letters */
+static const struct {
+	const char32_t *key;
+	const char *value;
+} DICT_ABBR[] = {
+	{U"АМН", NULL},      {U"АРД", NULL},      {U"АРК", NULL},      {U"АХР", NULL},
+	{U"БИНТИ", NULL},    {U"ИЭМ", NULL},      {U"ОКТМО", NULL},    {U"ОСП", NULL},
+	{U"ТОО", NULL},      {U"ФГБОУ", NULL},    {U"ЭЭГ", NULL},      {U"ГЛИЦ", "глиц"},
+	{U"ГУП", "гуп"},     {U"МАП", "мап"},     {U"МАФ", "маф"},     {U"МИС", "мис"},
+	{U"МЭС", "мэс"},     {U"НАФ", "наф"},     {U"ПАМ", "пам"},     {U"РИЦ", "риц"},
+	{U"СКВО", "скво"},   {U"СМУС", "смус"},   {U"СТЭМ", "стэм"},   {U"ТОФ", "тоф"},
+	{U"ТЭМ", "тэм"},     {U"ФГУП", "фгуп"},
+};
+
+/* the index in DICT_ABBR of a token written in capitals, -1: none */
+static int dict_abbr(const uint32_t *tok, size_t tn, const rn_str *key)
+{
+	if (!(rn_fixes & RN_FIX_ABBR_DICT))
+		return -1;
+	for (size_t i = 0; i < tn; i++)
+		if (rn_py_isalpha(tok[i]) && !rn_py_isupper(tok[i]))
+			return -1;
+	for (size_t i = 0; i < sizeof DICT_ABBR / sizeof *DICT_ABBR; i++)
+		if (nx_eq(key->s, key->n, DICT_ABBR[i].key))
+			return (int)i;
+	return -1;
+}
+
 static int token_repl(const rn_match *m, rn_str *o, void *ctx)
 {
 	int dotted = ((const tokctx *)ctx)->dotted;
@@ -1380,8 +1408,14 @@ static int token_repl(const rn_match *m, rn_str *o, void *ctx)
 		nl += rn_py_isalpha(tok[i]);
 	int whole = 0;
 	const char *custom;
+	int d;
 	if (nl < 2) {
 		whole = 1;
+	} else if (!dotted && (d = dict_abbr(tok, tn, &key)) >= 0) {
+		if (DICT_ABBR[d].value)
+			nx_put8(&reading, DICT_ABBR[d].value);
+		else
+			put_acronym_word(&reading, key.s, key.n);
 	} else if (known_abbr(&key, &custom) && (rn_fixes & RN_FIX_ABBR_READ) && !dotted &&
 	           spelled(custom) && ru_letters(&key)) {
 		put_acronym_word(&reading, key.s, key.n);
