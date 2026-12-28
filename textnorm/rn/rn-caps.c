@@ -3,6 +3,7 @@
 #include <string.h>
 
 #include "rn-morph.h"
+#include "rn-num.h"
 #include "rn-pat.h"
 #include "rn-pre.h"
 #include "rn-pystr.h"
@@ -154,6 +155,25 @@ static int lower_preserve(const uint32_t *s, size_t n, uint32_t *buf, rn_str *ou
 	return rn_py_lower(s, n, out);
 }
 
+/* R71: "ИФ РАН" is a short acronym and its academy: left in capitals in a run of them */
+static int academy(const uint32_t *s, const tok *t, size_t nt, size_t k, uint32_t *buf)
+{
+	if (!(rn_fixes & RN_FIX_ABBR_DICT))
+		return 0;
+	for (int step = 0; step < 2; step++) {
+		size_t ln = letters_only(s + t[k].a, t[k].b - t[k].a, buf);
+		if (ln == 3 && buf[0] == 0x420 && buf[1] == 0x410 && buf[2] == 0x41D)   /* РАН */
+			return 1;
+		if (step || ln > 4)
+			return 0;
+		for (k++; k < nt && tspace(&t[k]); k++)
+			;
+		if (k >= nt)
+			return 0;
+	}
+	return 0;
+}
+
 static int inline_caps(const uint32_t *s, size_t n, rn_str *out)
 {
 	size_t nt;
@@ -203,7 +223,7 @@ static int inline_caps(const uint32_t *s, size_t n, rn_str *out)
 	for (size_t k = 0; k < nt && !r; k++) {
 		const uint32_t *p = s + t[k].a;
 		size_t pn = t[k].b - t[k].a;
-		if (!run[k]) {
+		if (!run[k] || academy(s, t, nt, k, buf)) {
 			r = rn_str_put(out, p, pn);
 		} else if (run[k] == 2) {
 			r = lower_preserve(p, pn, buf, out);
