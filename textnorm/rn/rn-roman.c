@@ -941,6 +941,16 @@ static int name_parse_ok(const cmorphy3_form *f)
 	return rn_has(f->tag, rn_g.NOUN) && rn_has(f->tag, rn_g.anim) && has_name_marker(f->tag);
 }
 
+/* "Ось V" is an axis, no king "Ося": one letter is a number only after a name in the
+ * singular, not after a vocative or a plural that merely looks like a name */
+static int name_for_numeral(const cmorphy3_form *f, size_t roman_n)
+{
+	if ((rn_fixes & RN_FIX_TEXTS) && roman_n == 1 &&
+	    (rn_case(f->tag) == rn_g.voct || rn_number(f->tag) == rn_g.plur))
+		return 0;
+	return name_parse_ok(f);
+}
+
 static int r_names(const rn_match *m, rn_str *o, void *ctx)
 {
 	(void)ctx;
@@ -955,12 +965,12 @@ static int r_names(const rn_match *m, rn_str *o, void *ctx)
 	const cmorphy3_form *f, *first = NULL;
 	int c = rn_mparse(name, name_n, &f);
 	for (int i = 0; i < c && !first; i++)
-		if (name_parse_ok(&f[i]))
+		if (name_for_numeral(&f[i], roman_n))
 			first = &f[i];
 	if (!first && name_n && (name[name_n - 1] == 0x44A || name[name_n - 1] == 0x42A)) {
 		c = rn_mparse(name, name_n - 1, &f);
 		for (int i = 0; i < c && !first; i++)
-			if (name_parse_ok(&f[i]))
+			if (name_for_numeral(&f[i], roman_n))
 				first = &f[i];
 	}
 	if (!first)

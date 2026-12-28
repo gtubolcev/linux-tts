@@ -196,7 +196,7 @@ static const struct {
 	{"чемпионат", 0},   {"кубок", 0},       {"мемориал", 0},   {"фаза", 0},
 	{"стадия", 0},      {"пленум", 0},      {"интернационал", 0}, {"триместр", 0},
 	{"ассамблея", 0},   {"Дума", 0},        {"дума", 0},
-	{"округ", 0},
+	{"округ", 0},          {"место", 0},     {"война", 0},
 };
 
 struct agree {
@@ -668,6 +668,19 @@ static int fix_language(const rn_match *m, rn_str *o, void *ctx)
 	int cyr = c >= 0x400 && c < 0x530;
 	int letter = c && rn_py_isalpha(c);
 	int korean = !strcmp(LANGS[li].abbr, "кор");
+	/* "нем." is "немецкий" only when a word follows: "о нем." is the pronoun */
+	if (!strcmp(LANGS[li].abbr, "нем") && m->s[m->end[1]] == '.' &&
+	    !(m->start[0] && m->s[m->start[0] - 1] == '(')) {
+		struct word w;
+		if (word_before(m, m->start[1], &w) && word_is(&w, " о об обо на в во при ")) {
+			/* after these a Latin or a lower-case word still makes it a label */
+			if (!(letter && (!cyr || c >= U'а')))
+				return keep(o, m);
+		} else if (!c || c == '\n' || c == '.' || c == '!' || c == '?') {
+			if (!word_is(&w, " с со от из "))
+				return keep(o, m);
+		}
+	}
 	/* "пер. с англ.", "от др.-греч. μόνος": the preposition asks for the genitive */
 	struct word before;
 	if (word_before(m, m->start[1], &before)) {
@@ -959,6 +972,106 @@ static int spell(rn_str *o, uint32_t c)
 	if (rn_is_ascii_alpha(c))
 		return put(o, EN_LETTERS[(c | 0x20) - 'a']);
 	return rn_str_putc(o, c);
+}
+
+/* "дом 12/66", "ул. Ленина, 5/2": not a fraction. 1: everything before the numbers,
+ * 2, 3: the first number and its letter, 4, 5: the second */
+static int fix_house_slash(const rn_match *m, rn_str *o, void *ctx)
+{
+	(void)ctx;
+	if (gput(o, m, 1) < 0)
+		return -1;
+	for (int g = 2; g <= 4; g += 2) {
+		char num[16];
+		long v = number(m, g, num, sizeof num);
+		if ((g == 4 && put(o, " дробь ") < 0) || cardv(o, v, N2W_NOMN, N2W_MASC) < 0)
+			return -1;
+		size_t n;
+		const uint32_t *l = rn_group(m, g + 1, &n);
+		if (l && n && (rn_str_putc(o, ' ') < 0 || spell(o, l[0]) < 0))
+			return -1;
+	}
+	return 0;
+}
+
+/* a map sheet or another designation, "O-54-121-C", "M-36-12-А-б": hyphens make the
+ * letters a part of it, never units. 1: the first letter, 2: the numbers, 3: the letters */
+static int fix_sheet(const rn_match *m, rn_str *o, void *ctx)
+{
+	(void)ctx;
+	for (size_t i = m->start[0]; i < m->end[0];) {
+		if (rn_py_decimal(m->s[i]) < 0) {
+			uint32_t c = m->s[i++];
+			if (c == '-' ? rn_str_putc(o, c) < 0 : spell(o, c) < 0)
+				return -1;
+			continue;
+		}
+		long v = 0;
+		for (; i < m->end[0] && rn_py_decimal(m->s[i]) >= 0; i++)
+			v = v * 10 + rn_py_decimal(m->s[i]);
+		if (cardv(o, v, N2W_NOMN, N2W_MASC) < 0)
+			return -1;
+	}
+	return 0;
+}
+
+/* "приложение I", "таблицу V", "Часть I": a single letter after such a noun is a number.
+ * 1: the noun, 2: the space, 3: the numeral */
+static int fix_noun_roman(const rn_match *m, rn_str *o, void *ctx)
+{
+	(void)ctx;
+	size_t n;
+	const uint32_t *s = rn_group(m, 1, &n);
+	long v = roman_of(m, 3);
+	rn_str low = {0};
+	if (v < 0 || rn_py_lower(s, n, &low) < 0)
+		return keep(o, m);
+	struct word before;
+	int prep = word_before(m, m->start[1], &before) ? prep_cases(&before) : 0;
+	const cmorphy3_form *f;
+	int k = rn_mparse(low.s, low.n, &f), best = -1, score = -1;
+	rn_str_free(&low);
+	for (int i = 0; i < k; i++) {
+		static const char *const DIVISIONS = " часть пункт приложение раздел статья "
+			"параграф глава книга ";
+		static const char *const NOUNS = " часть пункт приложение раздел статья параграф "
+			"глава книга таблица тип серия класс категория степень группа стадия фаза ";
+		rn_str lemma = {0};
+		struct word w = {.n = 0};
+		if (rn_pos(f[i].tag) != rn_g.NOUN || rn_str_utf8(&lemma, f[i].normal_form) < 0)
+			continue;
+		w.n = lemma.n < 47 ? lemma.n : 47;
+		memcpy(w.s, lemma.s, w.n * 4);
+		rn_str_free(&lemma);
+		/* "группа X", "тип X" are letters more often than tens */
+		if (!word_is(&w, m->s[m->start[3]] == 'X' ? DIVISIONS : NOUNS))
+			continue;
+		int c = rn_n2w_case(rn_case(f[i].tag));
+		int here = (rn_animacy(f[i].tag) == rn_g.inan ? 8 : 0) +
+		           (rn_number(f[i].tag) == rn_g.sing ? 4 : 0) +
+		           (prep ? (prep >> c & 1) * 2 : c == N2W_NOMN);
+		if (here > score) {
+			score = here;
+			best = i;
+		}
+	}
+	if (best < 0)
+		return keep(o, m);
+	int g = rn_gender(f[best].tag);
+	if (gput(o, m, 1) < 0 || gput(o, m, 2) < 0)
+		return -1;
+	return ordv(o, v, (enum n2w_case)rn_n2w_case(rn_case(f[best].tag)),
+	            g == rn_g.femn ? N2W_FEMN : g == rn_g.neut ? N2W_NEUT : N2W_MASC, 0);
+}
+
+/* "C. Darwin", "I. Löbl", "V. М. Петров" at the start of a line: an initial, not a list
+ * number. 1: the indent, 2: the letter */
+static int fix_initial(const rn_match *m, rn_str *o, void *ctx)
+{
+	(void)ctx;
+	if (gput(o, m, 1) < 0)
+		return -1;
+	return spell(o, m->s[m->start[2]]);
 }
 
 /* "ул. Ленина, 12В": 1: everything before the number, 2: the number, 3: the letter */
@@ -2121,6 +2234,14 @@ static const struct rule {
 	rn_repl_fn fn;
 	const char *ctx;
 } RULES[] = {
+	{"(?m:^)([ \\t]*)([IVXCDM])(?=\\.\\s?(?:\\p{Latin}{2}|\\p{Latin}\\.|\\p{Lu}\\.))", fix_initial, NULL},
+	{"(?<![\\p{L}\\p{N}])((?:(?i:дом\\p{Ll}{0,2}|д\\.)\\s?(?:№\\s?)?|(?i:ул\\.|улиц\\p{Ll}*|пер\\.|"
+	 "переул\\p{Ll}*|пр\\.|пр-т|просп\\.|проспект\\p{Ll}*|пл\\.|площад\\p{Ll}*|наб\\.|набережн\\p{Ll}*|"
+	 "бульвар\\p{Ll}*|б-р|шоссе|ш\\.|проезд\\p{Ll}*)(?:\\s?[«\"]?(?:\\p{Lu}[\\p{L}-]*\\.?\\s?){1,3}[»\"]?\\s?,?|\\s?,)\\s?"
+	 "(?:(?:д\\.|дом\\p{Ll}{0,2})\\s?)?))(\\d{1,4})([а-дА-Д]?)\\s?/\\s?(\\d{1,4})([а-дА-Д]?)"
+	 "(?![\\p{L}\\p{N}/]|[.,]\\p{N}|\\s(?:дол|част|стоимост|площад|га|км|кв))", fix_house_slash, NULL},
+	{"(?<![\\p{L}\\p{N}-])([A-Z])((?:-\\d{1,4}){1,4})((?:-(?:[A-ZА-ЯЁ]|[а-г]))+)(?![\\p{L}\\p{N}-])",
+	 fix_sheet, NULL},
 	/* characters that only confuse */
 	/* readings of the 100-article check */
 	{"(?<=\\d )c\\.(?![\\p{L}])", fix_words, "с."},
@@ -2259,19 +2380,21 @@ static const struct rule {
 	 "раунд\\p{Ll}{0,3}|сезон\\p{Ll}{0,3}|форум\\p{Ll}{0,3}|чтени\\p{Ll}{1,3}|биеннале|"
 	 "салон\\p{Ll}{0,3}|чемпионат\\p{Ll}{0,3}|куб[ко]\\p{Ll}{0,3}|мемориал\\p{Ll}{0,3}|"
 	 "фаз\\p{Ll}{0,3}|стади\\p{Ll}{1,3}|пленум\\p{Ll}{0,3}|интернационал\\p{Ll}{0,3}|"
-	 "триместр\\p{Ll}{0,3}|округ\\p{Ll}{0,3}|ассамбле\\p{Ll}{1,3}|дум\\p{Ll}{1,3}))(?![\\p{L}])",
+	 "триместр\\p{Ll}{0,3}|округ\\p{Ll}{0,3}|мест\\p{Ll}{0,2}|войн\\p{Ll}{0,2}|ассамбле\\p{Ll}{1,3}|дум\\p{Ll}{1,3}))(?![\\p{L}])",
 	 fix_roman_noun, NULL},
 	{"(?<![\\p{L}\\p{N}.,/-])(?<!\\p{N}[—–])(\\d{1,2}) (ранга|гильдии|созыва|разряда|степени|"
 	 "степенью|класса)(?![\\p{L}])", fix_rank_digit, NULL},
 	{"(?<![\\p{L}])([А-ЯЁ]\\p{Ll}+) (" R ")(?![\\p{L}\\p{N}])(?: (\\d{1,2}) (" MONTH "))?",
 	 fix_ruler, NULL},
+	{"(?<![\\p{L}-])(\\p{L}{3,12})( )([IVX])(?![\\p{L}\\p{N}]|-\\p{L}|\\.\\s?(?:\\p{Latin}|\\p{Lu}\\.)|"
+	 "\\s?[a-z]|\\s+(?:в\\.|вв\\.|век|столет)|\\s?(?:[—–-]|,|и)\\s?[IVXL\\d])", fix_noun_roman, NULL},
 	{"(?<=[A-Za-z] )" R "(?= в " MONTH "| в (?:январе|феврале|марте|апреле|мае|июне|июле|"
 	 "августе|сентябре|октябре|ноябре|декабре))", fix_cardinal_roman, NULL},
 	{"(?<![\\p{L}])Х{2,3}(?= (?:лет|года|раз|дней)(?![\\p{L}]))", fix_words, "тридцать"},
 	/* Latin names and letters */
 	{"(?<![\\p{L}\\p{N}.])(\\d{1,2})(DX|AD)(?![\\p{L}\\p{N}])", fix_digit_letters, NULL},
 	{"(?<![\\p{L}\\p{N}])F/(?=\\d)", fix_words, "эф "},
-	{"(?<![\\p{L}\\p{N}/.])(?<!\\p{N} )(?:CMR|CM|MM|ML|MDI|MD|CD|DC|CV|XC|DI|MI|LI|DVI)(?![\\p{L}\\p{N}/²³])", fix_spelled,
+	{"(?<![\\p{L}\\p{N}/.])(?<!\\p{N} )(?:CMR|CM|MM|ML|MDI|MD|CD|DC|CV|XC|DI|MI|LI|DVI|MCI|CC(?!-[а-яё]| (?:лет|век|годо|BY)))(?![\\p{L}\\p{N}/²³])", fix_spelled,
 	 NULL},
 	{"(?<![\\p{L}])CC[ -]BY(-NC)?(?:-(SA|ND))?((?: \\d\\.\\d)?)(?![\\p{L}])", fix_cc, NULL},
 	{"(?<![\\p{L}\\p{N}])\\p{Latin}{2,}(?![\\p{L}\\p{N}])", fix_diacritic, NULL},

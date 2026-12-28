@@ -87,6 +87,7 @@ Examples marked "core" are from the oracle output `tests/golden/core.jsonl.zst`.
 | R61 | A word of weight in the sentence before turns a year into grams | "Масса велика. В 903 г. всё изменилось." → "девятьсот три грамма" | fixed, `RN_FIX_TEXTS`: the context stops at the sentence |
 | R62 | Leftovers of the same articles: "48 p.", a year after a title or between the dashes of a reference, "4DX", "II и III степеней", "СНиП", "изд., доп." | "сорок восемь пи", cardinal years, "четырёх ди экс", "третьих степеней", "эс+эниП" | fixed, `RN_FIX_TEXTS` |
 | R63 | Readings of the 100-article check | "пер. с англ." → "с английский"; "2016 г. (до 57 кг)" → "граммов"; "52″" after minutes → "дюйма"; "2021/2022" → a fraction; "12 (23) декабря" → cardinals; "Ээл2" loses the digit; "$ 75 000" → "…долларов ноль"; "св. лет" → "святых"; "21-й и 23-й армий", "51-м пехотным", "в 1-й городской больнице"; "в 150 км к югу"; "Т. V", "в I округе", "Сагиб I"; "MDI", "H1A1B6", "41К-020", "N 206", "3 ДМ", "у 4 т.", "188 c.", "e.V" (the Roman five), letters with diacritics left inside Cyrillic | fixed, `RN_FIX_TEXTS` |
+| R64 | Slashes, Roman letters and initials | "дом 12/66" → "двенадцать шестьдесят шестых"; "M-36-12-А" → amperes; "I. Löbl", "C. Darwin" at a line start → "один", "сто"; "часть I" left a letter or masculine; "Ось V" → "Ось пятый"; "о нем." → "немецкий" | fixed, `RN_FIX_TEXTS` |
 
 ## pymorphy3 (`cmorphy3/`)
 
