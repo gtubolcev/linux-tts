@@ -2231,6 +2231,8 @@ static const struct rule {
 	{"(?<![\\p{L}])p\\.\\s*(?=\\d)", fix_words, "страница "},
 	{"(?<![\\p{L}])vol\\.\\s*(?=[\\dIVX])", fix_words, "том "},
 	{"(?<![\\p{L}])vs\\.?(?![\\p{L}])", fix_words, "против"},
+	/* eingetragener Verein, "V" is not the Roman five */
+	{"(?<![\\p{L}\\p{N}.])e\\. ?V(?:\\.|(?![\\p{L}\\p{N}]))", fix_words_end, "э фау"},
 	{"(№\\s*\\d+)-(" R ")(?![\\p{L}\\p{N}])", fix_number_roman, NULL},
 	{"(?<![\\p{N}])(\\d{1,4}) (?i:чел)\\.\\s*/\\s*км²", NULL,
 	 "\\1 человек на квадратный километр"},
