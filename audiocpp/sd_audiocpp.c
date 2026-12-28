@@ -1389,6 +1389,356 @@ spelled_units (const gchar *text, GArray *trail, GArray *letter)
   return units;
 }
 
+/* "ИИ", and "и-и" in brackets, are two letters said apart: each "и" alone,
+ * its ends cut by loudness (Silero leaves noise of a few percent after a
+ * short word), a tiny gap between them; listening tests 2026-12-28 */
+#define AI_GAP_MS 20
+#define AI_PAUSE_MS 200          /* at a sign or a bracket next to the word */
+#define AI_FLOOR 0.10f           /* of the loudest frame: the ends of an "и" */
+#define AI_JOINT_FLOOR 0.06f     /* the end of the words next to it */
+
+typedef struct
+{
+  int trail_ms;
+  float head, tail;              /* floors for unit_audio(), 0: the usual */
+  int margin_ms;                 /* kept beyond them, 0: EDGE_MS */
+} Cut;
+
+static gboolean
+has_words (const gchar *text)
+{
+  for (; *text != '\0'; text = g_utf8_next_char (text))
+    if (g_unichar_isalnum (g_utf8_get_char (text)))
+      return TRUE;
+  return FALSE;
+}
+
+/* the units of a text with such a word, and how to cut each; NULL: none */
+static GPtrArray *
+ai_units (const gchar *text, GArray *cuts, gboolean silero)
+{
+  static GRegex *word;
+  const gchar *letter = silero ? "+и" : "и\xcc\x81";   /* each voice's stress mark */
+
+  if (g_once_init_enter_pointer (&word))
+    g_once_init_leave_pointer (&word, g_regex_new (
+      "(?<![\\p{L}\\p{N}\\x{301}])\\+?И\\x{301}?\\+?И\\x{301}?(?![\\p{L}\\x{301}])"
+      "|(?<=\\()\\+?и\\x{301}?-\\+?и\\x{301}?(?=\\))", 0, 0, NULL));
+
+  g_autoptr (GMatchInfo) match = NULL;
+
+  if (!g_regex_match (word, text, 0, &match))
+    return NULL;
+
+  GPtrArray *units = g_ptr_array_new_with_free_func (g_free);
+  const gchar *pos = text;
+
+  while (g_match_info_matches (match))
+    {
+      int start, end;
+
+      g_match_info_fetch_pos (match, 0, &start, &end);
+
+      g_autofree gchar *before = g_strndup (pos, MAX (text + start - pos, 0));
+      gboolean sign = FALSE;
+
+      /* quotes, brackets and hyphens at the joint are not said */
+      for (;;)
+        {
+          g_strchomp (before);
+          gsize len = strlen (before);
+
+          if (len > 0 && strchr ("-\"(", before[len - 1]) != NULL)
+            {
+              sign |= before[len - 1] == '(';
+              before[len - 1] = '\0';
+            }
+          else if (g_str_has_suffix (before, "«"))
+            before[len - strlen ("«")] = '\0';
+          else
+            break;
+        }
+      if (has_words (before))
+        {
+          gboolean closed = strchr (".!?,:;", before[strlen (before) - 1]) != NULL
+                            || g_str_has_suffix (before, "—");
+          Cut cut = { closed || sign ? AI_PAUSE_MS : AI_GAP_MS,
+                      pos == text ? 0 : AI_JOINT_FLOOR, AI_JOINT_FLOOR };
+
+          g_ptr_array_add (units, g_strconcat (before, closed ? "" : ",", NULL));
+          g_array_append_val (cuts, cut);
+        }
+
+      Cut first = { AI_GAP_MS, AI_FLOOR, AI_FLOOR };
+
+      g_ptr_array_add (units, g_strconcat (letter, ".", NULL));
+      g_array_append_val (cuts, first);
+
+      const gchar *rest = text + end;
+      const gchar *final = ".";
+
+      sign = FALSE;
+      while (*rest != '\0')
+        {
+          gunichar c = g_utf8_get_char (rest);
+
+          if (c == '(')
+            {
+              sign = TRUE;
+              break;
+            }
+          if (c < 128 && strchr (".!?,:;)", c) != NULL)
+            sign = TRUE;
+          else if (c == 0x2014 || c == 0x2013)          /* dashes */
+            sign = TRUE;
+          else if (c != ' ' && c != '\n' && c != '"' && c != '-' && c != 0xbb)
+            break;
+          if (c == '?')
+            final = "?";
+          rest = g_utf8_next_char (rest);
+        }
+
+      Cut second = { *rest == '\0' ? (sign ? AI_PAUSE_MS : 0)
+                                   : sign ? AI_PAUSE_MS : AI_GAP_MS,
+                     AI_FLOOR, AI_FLOOR };
+
+      g_ptr_array_add (units, g_strconcat (letter, final, NULL));
+      g_array_append_val (cuts, second);
+      pos = rest;
+      g_match_info_next (match, NULL);
+    }
+  if (has_words (pos))
+    {
+      Cut cut = { 0, AI_JOINT_FLOOR, 0 };
+
+      g_ptr_array_add (units, g_strdup (pos));
+      g_array_append_val (cuts, cut);
+    }
+  return units;
+}
+
+/* Silero rattles off a list of vitamins read by letter names, and letters
+ * synthesized one by one are clipped: each alone with its vowel doubled
+ * ("аа, бээ, цээ"), the ends cut softly (chosen by ear 2026-12-28) */
+#define VITAMIN_GAP_MS 70
+#define VITAMIN_MARGIN_MS 45
+#define VITAMIN_FLOOR 0.025f
+#define VOWELS "аеёиоуыэюя"
+
+/* a regex for one of @words, whatever stress marks they carry */
+static gchar *
+marked_words (const gchar *const *words)
+{
+  GString *re = g_string_new ("(?:");
+
+  for (; *words != NULL; words++)
+    {
+      for (const gchar *p = *words; *p != '\0'; p = g_utf8_next_char (p))
+        {
+          gunichar c = g_utf8_get_char (p);
+          gboolean vowel = g_utf8_strchr (VOWELS, -1, c) != NULL;
+
+          if (vowel)
+            g_string_append (re, "\\+?");
+          g_string_append_unichar (re, c);
+          if (vowel)
+            g_string_append (re, "\\x{301}?");
+        }
+      g_string_append_c (re, '|');
+    }
+  g_string_truncate (re, re->len - 1);
+  return g_string_free (g_string_append_c (re, ')'), FALSE);
+}
+
+/* the names that are no Russian words: "и бэ полезны" goes on a list, "и у
+ * детей" does not */
+static const gchar *const sure_letters[] = {
+  "пэ пэ", "бэ", "вэ", "гэ", "дэ", "е", "жэ", "зэ", "ка", "эль", "эл", "эм",
+  "эн", "пэпэ", "пэ", "эр", "эс", "тэ", "эф", "аш", "ха", "цэ", NULL
+};
+
+static const gchar *const vitamin_letters[] = {
+  "пэ пэ", "а", "бэ", "вэ", "гэ", "дэ", "е", "жэ", "зэ", "ка", "эль", "эл",
+  "эм", "эн", "о", "пэпэ", "пэ", "эр", "эс", "тэ", "у", "эф", "аш", "ха", "цэ", NULL
+};
+
+/* @item with the vowel doubled that ends its last letter name */
+static gchar *
+long_letter (const gchar *item)
+{
+  static GRegex *re;
+
+  if (g_once_init_enter_pointer (&re))
+    {
+      g_autofree gchar *name = marked_words (vitamin_letters);
+      g_autofree gchar *pattern = g_strdup_printf ("(?<![а-яё])%s(?![а-яё+\\x{301}])", name);
+
+      g_once_init_leave_pointer (&re, g_regex_new (pattern, 0, 0, NULL));
+    }
+
+  g_autoptr (GMatchInfo) match = NULL;
+  int at = -1;
+  gunichar vowel = 0;
+
+  for (g_regex_match (re, item, 0, &match); g_match_info_matches (match);
+       g_match_info_next (match, NULL))
+    {
+      int end;
+
+      g_match_info_fetch_pos (match, 0, NULL, &end);
+
+      const gchar *last = g_utf8_prev_char (item + end);
+
+      if (g_utf8_get_char (last) == 0x301)
+        last = g_utf8_prev_char (last);
+      if (g_utf8_strchr (VOWELS, -1, g_utf8_get_char (last)) != NULL)
+        {
+          at = end;
+          vowel = g_utf8_get_char (last);
+        }
+    }
+
+  GString *out = g_string_new (item);
+
+  if (at >= 0)
+    g_string_insert_unichar (out, at, vowel);
+  return g_string_free (out, FALSE);
+}
+
+/* the end of the piece before was inside such a list (the first piece of a
+ * message is cut at a comma after some 40 characters) */
+static gboolean vitamin_open;
+
+/* the units of a text with a list of vitamins ("витамины а, бэ и цэ"), and
+ * how to cut each; NULL: there is none */
+static GPtrArray *
+vitamin_units (const gchar *text, GArray *cuts)
+{
+  static GRegex *word, *item, *between;
+
+  if (g_once_init_enter_pointer (&word))
+    {
+      static const gchar *const numbers[] = {
+        "один", "два", "три", "четыре", "пять", "шесть", "семь", "восемь",
+        "девять", "двенадцать", NULL
+      };
+      static const gchar *const vitamin[] = { "витамин", NULL };
+      g_autofree gchar *name = marked_words (vitamin_letters);
+      g_autofree gchar *number = marked_words (numbers);
+      g_autofree gchar *stem = marked_words (vitamin);
+      static const gchar *const and_word[] = { "и", NULL };
+      g_autofree gchar *and = marked_words (and_word);
+      g_autofree gchar *sure = marked_words (sure_letters);
+      /* a letter is one only before a sign, the end or "и" (not "а также"),
+       * or after "и" when it is no word */
+      g_autofree gchar *one = g_strdup_printf (
+        "(?:%s )?%s(?: %s)?(?=\\s*(?:[,;.!?:()\"«»—]|$)| %s )"
+        "|%s %s(?: %s)?(?![а-яё+\\x{301}])",
+        and, name, number, and, and, sure, number);
+      g_autofree gchar *sep = g_strdup_printf ("[,;]\\s*| (?=%s )", and);
+      g_autofree gchar *any = g_strdup_printf ("%s([а-яё+\\x{301}]*)[:,]?\\s*", stem);
+
+      item = g_regex_new (one, G_REGEX_CASELESS, 0, NULL);
+      between = g_regex_new (sep, 0, 0, NULL);
+      g_once_init_leave_pointer (&word, g_regex_new (any, G_REGEX_CASELESS, 0, NULL));
+    }
+
+  gboolean open = vitamin_open;
+  g_autoptr (GPtrArray) found = g_ptr_array_new_with_free_func (g_free);
+  g_autoptr (GMatchInfo) match = NULL;
+  int start = 0, end = 0;
+  gboolean plural = FALSE;
+
+  vitamin_open = FALSE;
+  if (!open)
+    g_regex_match (word, text, 0, &match);
+  while (open || (match != NULL && g_match_info_matches (match)))
+    {
+      if (!open)
+        {
+          int from, to;
+
+          g_match_info_fetch_pos (match, 0, NULL, &start);
+          g_match_info_fetch_pos (match, 1, &from, &to);
+          plural = to > from;
+        }
+
+      int at = start;
+
+      for (;;)
+        {
+          g_autoptr (GMatchInfo) one = NULL;
+          g_autoptr (GMatchInfo) sep = NULL;
+          int from, to;
+
+          if (!g_regex_match_full (item, text, -1, at, G_REGEX_MATCH_ANCHORED, &one, NULL))
+            break;
+          g_match_info_fetch_pos (one, 0, &from, &to);
+          g_ptr_array_add (found, g_strndup (text + from, to - from));
+          end = to;
+          if (!g_regex_match_full (between, text, -1, to, G_REGEX_MATCH_ANCHORED, &sep, NULL))
+            break;
+          g_match_info_fetch_pos (sep, 0, NULL, &at);
+        }
+      /* one letter is a list only when its beginning or its end is elsewhere:
+       * "витамин цэ" alone is read well as it is */
+      if (found->len >= 2 || (found->len == 1
+                              && (open || (plural && g_str_has_suffix (text, ",")))))
+        break;
+      if (found->len == 0 && !open && text[start] == '\0'
+          && (g_str_has_suffix (text, ":") || (plural && g_str_has_suffix (text, ","))))
+        vitamin_open = TRUE;            /* the list is all in the next piece */
+      g_ptr_array_set_size (found, 0);
+      if (open)
+        return NULL;
+      g_match_info_next (match, NULL);
+    }
+  if (found->len == 0)
+    return NULL;
+
+  GPtrArray *units = g_ptr_array_new_with_free_func (g_free);
+  g_autofree gchar *head = g_strchomp (g_strndup (text, start));
+  const gchar *rest = text + end;
+  Cut cut = { VITAMIN_GAP_MS, 0, VITAMIN_FLOOR, VITAMIN_MARGIN_MS };
+
+  if (*head != '\0')
+    {
+      g_ptr_array_add (units, g_strconcat (head, strchr (",:", head[strlen (head) - 1])
+                                                 ? "" : ",", NULL));
+      g_array_append_val (cuts, cut);
+      cut.head = VITAMIN_FLOOR;
+    }
+  for (guint i = 0; i < found->len; i++)
+    {
+      GString *item_text = g_string_new (g_ptr_array_index (found, i));
+
+      /* "PP" comes as one word, "пэп+э" */
+      g_string_replace (item_text, "пэп+э", "п+э п+э", 0);
+      g_string_replace (item_text, "пэпэ", "пэ пэ", 0);
+
+      g_autofree gchar *letters = g_string_free (item_text, FALSE);
+      g_autofree gchar *longer = long_letter (letters);
+
+      if (i + 1 < found->len)
+        g_ptr_array_add (units, g_strconcat (longer, ",", NULL));
+      else if (!has_words (rest) && g_str_has_suffix (rest, ","))
+        {
+          vitamin_open = TRUE;
+          g_ptr_array_add (units, g_strconcat (longer, ",", NULL));
+        }
+      else
+        {
+          /* the last one goes on with the rest of the sentence */
+          cut.trail_ms = 0;
+          cut.tail = 0;
+          g_ptr_array_add (units, g_strconcat (longer, *rest != '\0' ? rest : ".", NULL));
+        }
+      g_array_append_val (cuts, cut);
+      cut.head = VITAMIN_FLOOR;
+    }
+  return units;
+}
+
 /* a letter unit with the name "и" made long: alone it is too short to hear */
 static gchar *
 long_i (const gchar *unit)
@@ -1434,12 +1784,47 @@ tail_end (const float *s, gsize n, int rate, int ms)
   return MIN (n, end + (gsize) rate * ms / 1000);
 }
 
+/* >= 0 while a unit of a spelled run is synthesized: its trailing silence */
+static int unit_trail_ms = -1;
+/* > 0: cut that end of the unit at this part of the loudest 5 ms frame */
+static float unit_head_floor, unit_tail_floor;
+static int unit_margin_ms;       /* 0: EDGE_MS */
+
+/* the first (or with @last the last) sample of the frames of @s louder than
+ * @ratio of the loudest one */
+static gsize
+loud_edge (const float *s, gsize n, int rate, float ratio, gboolean last)
+{
+  gsize step = MAX (rate / 200, 1), first = n, end = 0;
+  float top = 0;
+
+  for (int pass = 0; pass < 2; pass++)
+    for (gsize at = 0; at < n; at += step)
+      {
+        float sum = 0;
+        gsize len = MIN (step, n - at);
+
+        for (gsize k = at; k < at + len; k++)
+          sum += s[k] * s[k];
+        sum = sqrtf (sum / len);
+        if (pass == 0)
+          top = MAX (top, sum);
+        else if (sum > top * ratio)
+          {
+            first = MIN (first, at);
+            end = at + len;
+          }
+      }
+  return last ? end : first;
+}
+
 /* @s without the silence at its ends, and @trail_ms of silence after it */
 static GArray *
 unit_audio (const float *s, gsize n, int rate, int trail_ms)
 {
   GArray *out = g_array_sized_new (FALSE, TRUE, sizeof (float), n);
-  gsize margin = (gsize) rate * EDGE_MS / 1000, from = 0, to = n;
+  gsize margin = (gsize) rate * (unit_margin_ms > 0 ? unit_margin_ms : EDGE_MS) / 1000;
+  gsize from = 0, to = n;
   float peak = 0, quiet;
 
   for (gsize k = 0; k < n; k++)
@@ -1449,15 +1834,28 @@ unit_audio (const float *s, gsize n, int rate, int trail_ms)
     from++;
   while (to > from && ABS (s[to - 1]) <= quiet)
     to--;
+  if (unit_head_floor > 0)
+    from = loud_edge (s, n, rate, unit_head_floor, FALSE);
+  if (unit_tail_floor > 0)
+    to = loud_edge (s, n, rate, unit_tail_floor, TRUE);
   from = from > margin ? from - margin : 0;
-  to = MIN (to + margin, n);
+  to = MAX (MIN (to + margin, n), from);
   g_array_append_vals (out, s + from, to - from);
+  /* a cut through sound clicks */
+  gsize fade = MIN ((gsize) rate * 8 / 1000, out->len / 2);
+  float *o = (float *) out->data;
+
+  for (gsize k = 0; k < fade; k++)
+    {
+      if (unit_head_floor > 0)
+        o[k] *= (float) k / fade;
+      if (unit_tail_floor > 0)
+        o[out->len - 1 - k] *= (float) k / fade;
+    }
   g_array_set_size (out, out->len + (gsize) rate * trail_ms / 1000);
   return out;
 }
 
-/* >= 0 while a unit of a spelled run is synthesized: its trailing silence */
-static int unit_trail_ms = -1;
 static int unit_tail_ms = -1;   /* the most silence left at the end; -1: as it is */
 
 static gboolean
@@ -1714,6 +2112,29 @@ close_sentence (const gchar *text)
 
 
 /* in the worker */
+/* @units one by one, each cut and followed by silence as @cuts say */
+static gboolean
+synthesize_cut (Model *m, TtsVoice *tv, GPtrArray *units, GArray *cuts, double speed,
+                double tempo, GError **error)
+{
+  gboolean ok = TRUE;
+
+  for (guint i = 0; ok && i < units->len && !tts_stopped (); i++)
+    {
+      Cut *cut = &g_array_index (cuts, Cut, i);
+
+      unit_trail_ms = cut->trail_ms / speed;
+      unit_head_floor = cut->head;
+      unit_tail_floor = cut->tail;
+      unit_margin_ms = cut->margin_ms;
+      ok = synthesize (m, tv, g_ptr_array_index (units, i), speed, tempo, TRUE, error);
+    }
+  unit_trail_ms = -1;
+  unit_head_floor = unit_tail_floor = 0;
+  unit_margin_ms = 0;
+  return ok;
+}
+
 static gboolean
 audiocpp_speak (const TtsPiece *p, GError **error)
 {
@@ -1728,6 +2149,16 @@ audiocpp_speak (const TtsPiece *p, GError **error)
   double speed = m->speed ? tts_model_speed (p->settings) : 1.0;
   double tempo = tts_playback_speed (p->settings) / speed;
 
+  if (p->first)
+    vitamin_open = FALSE;
+  if (!m->streaming && silero)
+    {
+      g_autoptr (GArray) cuts = g_array_new (FALSE, FALSE, sizeof (Cut));
+      g_autoptr (GPtrArray) list = vitamin_units (p->text, cuts);
+
+      if (list != NULL)
+        return synthesize_cut (m, p->voice, list, cuts, speed, tempo, error);
+    }
   if (!m->streaming && (silero || g_strcmp0 (m->family, "piper_tts") == 0))
     {
       g_autoptr (GArray) trail = g_array_new (FALSE, FALSE, sizeof (int));
@@ -1751,6 +2182,12 @@ audiocpp_speak (const TtsPiece *p, GError **error)
           unit_trail_ms = -1;
           return ok;
         }
+
+      g_autoptr (GArray) cuts = g_array_new (FALSE, FALSE, sizeof (Cut));
+      g_autoptr (GPtrArray) apart = ai_units (p->text, cuts, silero);
+
+      if (apart != NULL)
+        return synthesize_cut (m, p->voice, apart, cuts, speed, tempo, error);
     }
 
   g_autofree gchar *closed = NULL;
