@@ -939,6 +939,15 @@ static int fix_words(const rn_match *m, rn_str *o, void *ctx)
 	return put(o, ctx);
 }
 
+/* R70: "210 Н м", "Н⋅м", "Н*м", "Н-м" as the "Нм" the units know; 1: the space, 2: kilo */
+static int fix_newton(const rn_match *m, rn_str *o, void *ctx)
+{
+	(void)ctx;
+	if (!(rn_fixes & RN_FIX_NEWTON_METRE))
+		return keep(o, m);
+	return gput(o, m, 1) < 0 || gput(o, m, 2) < 0 || put(o, "Нм") < 0 ? -1 : 0;
+}
+
 /* the same, keeping the dot where the abbreviation ends a sentence */
 static int fix_words_end(const rn_match *m, rn_str *o, void *ctx)
 {
@@ -3870,6 +3879,7 @@ static const struct rule {
 	{"(?<![\\p{N}.,])10(?:\\^\\{(-?\\d{1,3})\\}|\\^(-?\\d{1,3})|(⁻?[⁰¹²³⁴⁵⁶⁷⁸⁹]+))(?:\\s?(м|км|кг|секунд|с|К)(?![\\p{L}\\p{N}²³/]))?", fix_power, NULL},
 	{"(?<=\\d)\\s?[⋅·∙×xх]\\s?10 (?=в )", fix_words, " на десять "},
 	{"(?<=\\d)(?:\\s?⋅\\s?|[·∙])(?=\\d)", fix_words, " на "},
+	{"(?<=\\d)(\\s?)(к?)Н(?:\\s?[·⋅∙*×]\\s?|[ -])м(?![\\p{L}\\p{N}²³])", fix_newton, NULL},
 	{"(?<![\\p{N}.,])2\\s?[×xх]\\s?(?=(?:мульти)?платин|чемпион)", fix_words, "дважды "},
 	{"(?<![\\p{N}.,])3\\s?[×xх]\\s?(?=(?:мульти)?платин|чемпион)", fix_words, "трижды "},
 	{"(?<![\\p{N}.,])4\\s?[×xх]\\s?(?=(?:мульти)?платин|чемпион)", fix_words, "четырежды "},

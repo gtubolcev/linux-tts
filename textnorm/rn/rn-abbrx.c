@@ -905,7 +905,9 @@ static int rule_repl(const rn_match *m, rn_str *o, void *ctx)
 		nx_fail();
 	size_t fa = first_alpha(s, n);
 	size_t xa = first_alpha(x.s, x.n);
-	if (nwords >= 2 && single && fa < n && rn_py_isupper(s[fa]) &&
+	if (!strcmp(ctx, "нашей эры") && rn_era_initials(m->s, m->start[0], m->end[0]))
+		nx_put(o, s, n);
+	else if (nwords >= 2 && single && fa < n && rn_py_isupper(s[fa]) &&
 	    starts_sentence(m->s, m->start[0]) && xa < x.n)
 		put_upper_at(o, x.s, x.n, xa);
 	else

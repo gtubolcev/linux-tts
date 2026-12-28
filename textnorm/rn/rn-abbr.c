@@ -1,5 +1,6 @@
 /* abbreviation_context.py and the abbreviation helpers of preprocess_utils.py */
 #include <stdlib.h>
+#include <string.h>
 
 #include "rn-num.h"
 #include "rn-pat.h"
@@ -95,6 +96,44 @@ static int legal_repl(const rn_match *m, rn_str *out, void *ctx)
 	               : 0;
 }
 
+/* R69: "Н. Э. Бауман": the era is written in small letters; capitals are initials, except
+ * after "до", a century, a year or a millennium. 1: the match [at, end) is initials */
+int rn_era_initials(const uint32_t *s, size_t at, size_t end)
+{
+	static const char *const WORDS[] = {
+		"до",   "тыс",    "в",      "вв",    "г",     "гг",    "век",   "века",  "веке",
+		"веку", "веком",  "веков",  "веках", "год",   "года",  "году",  "годы",  "годов",
+		"годах", "тысяч", "тысячи", "тысячелетие", "тысячелетия", "тысячелетии",
+		"тысячелетий",
+	};
+	if (!(rn_fixes & RN_FIX_ERA_INITIALS) || s[at] == U'д' || s[at] == U'Д')
+		return 0;
+	int caps = 0;
+	for (size_t i = at; i < end; i++) {
+		if (s[i] == U'н' || s[i] == U'э' || s[i] == U'д' || s[i] == U'о')
+			return 0;
+		caps += s[i] == U'Н' || s[i] == U'Э';
+	}
+	if (caps != 2)
+		return 0;
+	while (at && (rn_py_isspace(s[at - 1]) || s[at - 1] == '.'))
+		at--;
+	size_t a = at;
+	while (a && rn_py_isalpha(s[a - 1]))
+		a--;
+	rn_str low = {0}, w = {0};
+	int found = 0;
+	if (a < at && rn_py_lower(s + a, at - a, &low) == 0)
+		for (size_t i = 0; !found && i < sizeof WORDS / sizeof *WORDS; i++) {
+			w.n = 0;
+			found = rn_str_utf8(&w, WORDS[i]) == 0 && w.n == low.n &&
+			        !memcmp(w.s, low.s, w.n * sizeof *w.s);
+		}
+	rn_str_free(&low);
+	rn_str_free(&w);
+	return !found;
+}
+
 static int era_repl(const rn_match *m, rn_str *out, void *ctx)
 {
 	(void)ctx;
@@ -109,6 +148,8 @@ static int era_repl(const rn_match *m, rn_str *out, void *ctx)
 	rn_str_free(&low);
 	const uint32_t *s = m->s;
 	size_t n = m->n, i = rn_first_non_ws(s, n, m->end[0], NULL);
+	if (rn_era_initials(s, m->start[0], m->end[0]))
+		return rn_str_put(out, s + m->start[0], m->end[0] - m->start[0]);
 	int keep = 0;
 	size_t a, b;
 	rn_py_strip(abbr, an, &a, &b);   /* rstrip; abbr starts with a letter */

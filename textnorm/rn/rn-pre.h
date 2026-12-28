@@ -74,4 +74,6 @@ int rn_fix_powers(const rn_str *in, rn_str *out);
 /* R54, only with RN_FIX_VITAMIN */
 int rn_fix_vitamins(const rn_str *in, rn_str *out);
 
+int rn_era_initials(const uint32_t *s, size_t at, size_t end);
+
 #endif

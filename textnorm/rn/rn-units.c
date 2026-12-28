@@ -4,6 +4,7 @@
 #include <string.h>
 
 #include "rn-morph.h"
+#include "rn-num.h"
 #include "rn-pat.h"
 #include "rn-pystr.h"
 
@@ -59,6 +60,13 @@ const rn_unit *rn_unit_resolve(const uint32_t *s, size_t n)
 		return NULL;
 	if (cn != on && (u = lookup(RN_UNITS_EXACT, N(RN_UNITS_EXACT), B2)))
 		return u;
+	/* the capital tells newtons from nano: "Нм" (also what is left of "Н·м") */
+	if (rn_fixes & RN_FIX_NEWTON_METRE) {
+		if (!strcmp(B2, "Нм"))
+			return rn_unit_by_lemma("ньютон-метр");
+		if (!strcmp(B2, "кНм"))
+			return rn_unit_by_lemma("килоньютон-метр");
+	}
 	if ((u = lookup(RN_UNITS_FOLDED, N(RN_UNITS_FOLDED), B1)))
 		return u;
 	if (cn != on && (u = lookup(RN_UNITS_FOLDED, N(RN_UNITS_FOLDED), B2)))
