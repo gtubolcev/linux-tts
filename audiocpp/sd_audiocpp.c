@@ -1463,13 +1463,13 @@ ai_units (const gchar *text, GArray *cuts, gboolean silero)
           gboolean closed = strchr (".!?,:;", before[strlen (before) - 1]) != NULL
                             || g_str_has_suffix (before, "—");
           Cut cut = { closed || sign ? AI_PAUSE_MS : AI_GAP_MS,
-                      pos == text ? 0 : AI_JOINT_FLOOR, AI_JOINT_FLOOR };
+                      pos == text ? 0 : AI_JOINT_FLOOR, AI_JOINT_FLOOR, 0 };
 
           g_ptr_array_add (units, g_strconcat (before, closed ? "" : ",", NULL));
           g_array_append_val (cuts, cut);
         }
 
-      Cut first = { AI_GAP_MS, AI_FLOOR, AI_FLOOR };
+      Cut first = { AI_GAP_MS, AI_FLOOR, AI_FLOOR, 0 };
 
       g_ptr_array_add (units, g_strconcat (letter, ".", NULL));
       g_array_append_val (cuts, first);
@@ -1500,7 +1500,7 @@ ai_units (const gchar *text, GArray *cuts, gboolean silero)
 
       Cut second = { *rest == '\0' ? (sign ? AI_PAUSE_MS : 0)
                                    : sign ? AI_PAUSE_MS : AI_GAP_MS,
-                     AI_FLOOR, AI_FLOOR };
+                     AI_FLOOR, AI_FLOOR, 0 };
 
       g_ptr_array_add (units, g_strconcat (letter, final, NULL));
       g_array_append_val (cuts, second);
@@ -1509,7 +1509,7 @@ ai_units (const gchar *text, GArray *cuts, gboolean silero)
     }
   if (has_words (pos))
     {
-      Cut cut = { 0, AI_JOINT_FLOOR, 0 };
+      Cut cut = { 0, AI_JOINT_FLOOR, 0, 0 };
 
       g_ptr_array_add (units, g_strdup (pos));
       g_array_append_val (cuts, cut);
