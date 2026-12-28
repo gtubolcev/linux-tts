@@ -2221,6 +2221,552 @@ static int fix_reference_pages(const rn_match *m, rn_str *o, void *ctx)
 
 /* ---- the rules, in order ---- */
 
+/* ---- readings of the wiki findings: symbols, units, abbreviations, Latin ---- */
+
+/* the ending of an adjective; velar: "ий, ого", else "ый, ого" */
+static const char *adj_end(int velar, int c, int gender, int plural)
+{
+	static const char *const E[4][6] = {
+		{"ый", "ого", "ому", "ый", "ым", "ом"},
+		{"ая", "ой", "ой", "ую", "ой", "ой"},
+		{"ое", "ого", "ому", "ое", "ым", "ом"},
+		{"ые", "ых", "ым", "ые", "ыми", "ых"},
+	};
+	static const char *const K[4][6] = {
+		{"ий", "ого", "ому", "ий", "им", "ом"},
+		{"ая", "ой", "ой", "ую", "ой", "ой"},
+		{"ое", "ого", "ому", "ое", "им", "ом"},
+		{"ие", "их", "им", "ие", "ими", "их"},
+	};
+	int row = plural ? 3 : gender == N2W_FEMN ? 1 : gender == N2W_NEUT ? 2 : 0;
+	return (velar ? K : E)[row][c];
+}
+
+static int cyr(uint32_t c)
+{
+	return (c >= 0x430 && c <= 0x44F) || (c >= 0x410 && c <= 0x42F) || c == 0x451 || c == 0x401;
+}
+
+/* the noun at or after position p (adjectives skipped), in a case the preposition
+ * allows; else nominative, or genitive if asked */
+static int noun_after(const rn_match *m, size_t p, int prep, int genitive, struct agree *a)
+{
+	for (int step = 0; step < 3; step++) {
+		while (p < m->n && (m->s[p] == ' ' || m->s[p] == 0xA0))
+			p++;
+		size_t q = p;
+		while (q < m->n && (cyr(m->s[q]) || m->s[q] == '-'))
+			q++;
+		if (q == p)
+			return 0;
+		const cmorphy3_form *f;
+		int k = rn_mparse(m->s + p, q - p, &f), best = 0, adj = 0;
+		for (int i = 0; i < k; i++) {
+			if (rn_pos(f[i].tag) != rn_g.NOUN) {
+				adj |= i == 0;
+				continue;
+			}
+			int c = rn_n2w_case(rn_case(f[i].tag)), score;
+			if (prep)
+				score = prep >> c & 1 ? (c == N2W_LOCT ? 9 : 8) : 0;
+			else if (genitive)
+				score = c == N2W_GENT ? 9 : c == N2W_NOMN ? 5 : 1;
+			else
+				score = c == N2W_NOMN ? 9 : c == N2W_ACCS ? 5 : c == N2W_GENT ? 2 : 1;
+			if (score <= best)
+				continue;
+			best = score;
+			a->c = c;
+			a->plural = rn_number(f[i].tag) != rn_g.sing;
+			a->gender = rn_gender(f[i].tag) == rn_g.femn   ? N2W_FEMN
+			            : rn_gender(f[i].tag) == rn_g.neut ? N2W_NEUT
+			                                               : N2W_MASC;
+		}
+		if (best && !adj)
+			return 1;
+		p = q;
+	}
+	return 0;
+}
+
+/* "20-мм пушка": the unit's adjective, agreeing with the noun; 1: number, 2: unit,
+ * 3: further numbers of the same kind */
+static int fix_unit_adjective(const rn_match *m, rn_str *o, void *ctx)
+{
+	(void)ctx;
+	struct word w;
+	struct agree a;
+	int hp = word_before(m, m->start[1], &w);
+	int prep = hp ? prep_cases(&w) : 0;
+	size_t p = m->start[1];
+	while (p && rn_py_isspace(m->s[p - 1]))
+		p--;
+	/* "два 20-мм пулемёта": the adjective is genitive plural after 2, 3, 4 */
+	int paucal = (hp && word_is(&w, " два две три четыре оба обе ")) ||
+	             (p && m->s[p - 1] >= '2' && m->s[p - 1] <= '4' && p < m->start[1] &&
+	              (p < 2 || rn_py_decimal(m->s[p - 2]) != 1));
+	if (!noun_after(m, m->end[3], paucal ? 0 : prep, paucal, &a))
+		return keep(o, m);
+	const char *stem = is(m, 2, "мм")   ? "миллиметров"
+	                   : is(m, 2, "см") ? "сантиметров"
+	                   : is(m, 2, "км") ? "километров"
+	                   : is(m, 2, "кг") ? "килограммов"
+	                                    : "фунтов";
+	if (paucal && a.c == N2W_GENT)
+		a.plural = 1;
+	return gput(o, m, 1) < 0 || put(o, "-") < 0 || put(o, stem) < 0
+	               ? -1
+	               : put(o, adj_end(0, a.c, a.gender, a.plural));
+}
+
+/* "10⁻¹²", "10^{9}": the power in words before the case of the ten is guessed */
+static int fix_power(const rn_match *m, rn_str *o, void *ctx)
+{
+	(void)ctx;
+	int g = has(m, 1) ? 1 : has(m, 2) ? 2 : 3, minus = 0;
+	long v = 0;
+	static const uint32_t SUP[] = {0x2070, 0xB9, 0xB2, 0xB3, 0x2074,
+	                               0x2075, 0x2076, 0x2077, 0x2078, 0x2079};
+	for (size_t i = m->start[g]; i < m->end[g]; i++) {
+		uint32_t c = m->s[i];
+		int d = c >= '0' && c <= '9' ? (int)(c - '0') : -1;
+		for (int k = 0; d < 0 && k < 10; k++)
+			if (c == SUP[k])
+				d = k;
+		if (d < 0)
+			minus = 1;
+		else if (v < 1000)
+			v = v * 10 + d;
+	}
+	/* "в квадрате", "в кубе" stay as they are */
+	if (!minus && v <= 3)
+		return keep(o, m);
+	if (put(o, minus ? "10 в минус " : "10 в ") < 0 || ordv(o, v, N2W_LOCT, N2W_FEMN, 0) < 0)
+		return -1;
+	if (put(o, " степени") < 0)
+		return -1;
+	if (!has(m, 4))
+		return 0;
+	static const char *const UNIT[][3] = {
+		{"м", " метра", " метров"}, {"км", " километра", " километров"},
+		{"кг", " килограмма", " килограммов"}, {"с", " секунды", " секунд"},
+		{"К", " кельвина", " кельвинов"},
+	};
+	for (size_t i = 0; i < sizeof UNIT / sizeof UNIT[0]; i++)
+		if (is(m, 4, UNIT[i][0]))
+			return put(o, UNIT[i][minus ? 1 : 2]);
+	return 0;
+}
+
+/* "$4,1 миллиона": the currency goes behind the words; 1: sign, 2: number, 3: word */
+static int fix_money_words(const rn_match *m, rn_str *o, void *ctx)
+{
+	(void)ctx;
+	uint32_t c = m->s[m->start[1]];
+	if (gput(o, m, 2) < 0 || put(o, " ") < 0 || gput(o, m, 3) < 0)
+		return -1;
+	return put(o, c == '$' ? " долларов" : c == 0x20AC ? " евро" : " фунтов стерлингов");
+}
+
+/* "1,488,347", "120,000": the English grouping of thousands */
+static int fix_uncomma(const rn_match *m, rn_str *o, void *ctx)
+{
+	(void)ctx;
+	for (size_t i = m->start[0]; i < m->end[0]; i++)
+		if (m->s[i] != ',' && rn_str_putc(o, m->s[i]) < 0)
+			return -1;
+	return 0;
+}
+
+/* a number (group 1, maybe a fraction) and the noun's forms after it */
+static int counted_noun(const rn_match *m, rn_str *o, const char *one, const char *few,
+                        const char *many)
+{
+	char num[16];
+	long v = number(m, 1, num, sizeof num);
+	int frac = 0;
+	for (size_t i = m->start[1]; i < m->end[1]; i++)
+		frac |= m->s[i] == ',' || m->s[i] == '.';
+	if (gput(o, m, 1) < 0 || put(o, " ") < 0)
+		return -1;
+	return put(o, frac ? few : counted(v, one, few, many));
+}
+
+/* "4 × 18-фн": "4 по 18 фунтов" */
+static int fix_pounders(const rn_match *m, rn_str *o, void *ctx)
+{
+	(void)ctx;
+	char num[16];
+	long v = number(m, 2, num, sizeof num);
+	if (gput(o, m, 1) < 0 || put(o, " по ") < 0 || gput(o, m, 2) < 0 || put(o, " ") < 0)
+		return -1;
+	return put(o, counted(v, "фунту", "фунта", "фунтов"));
+}
+
+/* "Gliese 777 A": a component of a star */
+static int fix_component(const rn_match *m, rn_str *o, void *ctx)
+{
+	(void)ctx;
+	uint32_t c = m->s[m->start[2]];
+	if (gput(o, m, 1) < 0)
+		return -1;
+	return put(o, c == 'A' ? " а" : c == 'B' ? " бэ" : " цэ");
+}
+
+/* "0,96 M⊙", "2,35 R⊙" */
+static int fix_solar(const rn_match *m, rn_str *o, void *ctx)
+{
+	(void)ctx;
+	uint32_t c = m->s[m->start[2]];
+	int r = c == 'M'   ? counted_noun(m, o, "масса", "массы", "масс")
+	        : c == 'R' ? counted_noun(m, o, "радиус", "радиуса", "радиусов")
+	                   : counted_noun(m, o, "светимость", "светимости", "светимостей");
+	return r < 0 ? -1 : put(o, " Солнца");
+}
+
+static int fix_kelvin(const rn_match *m, rn_str *o, void *ctx)
+{
+	(void)ctx;
+	if (!nearby(m, 80, 0, "температур"))
+		return keep(o, m);
+	return counted_noun(m, o, "кельвин", "кельвина", "кельвинов");
+}
+
+static int fix_mg_percent(const rn_match *m, rn_str *o, void *ctx)
+{
+	(void)ctx;
+	return counted_noun(m, o, "миллиграмм-процент", "миллиграмм-процента",
+	                    "миллиграмм-процентов");
+}
+
+/* "10 км ЮВ села": 1: the word before, 2: the side */
+static int fix_compass(const rn_match *m, rn_str *o, void *ctx)
+{
+	(void)ctx;
+	int north = is(m, 2, "СВ") || is(m, 2, "СЗ"), east = is(m, 2, "СВ") || is(m, 2, "ЮВ");
+	if (gput(o, m, 1) < 0 || put(o, north ? " северо-" : " юго-") < 0 ||
+	    put(o, east ? "восто" : "запад") < 0)
+		return -1;
+	if (is(m, 1, "к"))
+		return put(o, east ? "ку" : "у");
+	if (is(m, 1, "на"))
+		return put(o, east ? "к" : "");
+	return put(o, east ? "чнее" : "нее");
+}
+
+/* "орденом … 3 ст." */
+static int fix_degree(const rn_match *m, rn_str *o, void *ctx)
+{
+	(void)ctx;
+	if (gput(o, m, 1) < 0 || gput(o, m, 2) < 0 || put(o, "-й степени") < 0)
+		return -1;
+	return ends_sentence(m, m->end[0]) ? rn_str_putc(o, '.') : 0;
+}
+
+/* 1: what stays, 2: the letters to spell */
+static int fix_spell_tail(const rn_match *m, rn_str *o, void *ctx)
+{
+	(void)ctx;
+	if (gput(o, m, 1) < 0 || put(o, " ") < 0)
+		return -1;
+	for (size_t i = m->start[2]; i < m->end[2]; i++)
+		if ((i > m->start[2] && put(o, " ") < 0) || spell(o, m->s[i]) < 0)
+			return -1;
+	return 0;
+}
+
+/* "группы 4А": a letter, no amperes */
+static int fix_class_letter(const rn_match *m, rn_str *o, void *ctx)
+{
+	(void)ctx;
+	char num[16];
+	long v = number(m, 1, num, sizeof num);
+	if (!nearby(m, 60, 0, "групп") && !nearby(m, 60, 0, " класс"))
+		return keep(o, m);
+	if (cardv(o, v, N2W_NOMN, N2W_MASC) < 0 || put(o, " ") < 0)
+		return -1;
+	return spell(o, m->s[m->start[2]]);
+}
+
+/* "480 с." in a reference: pages; 1: what stands before, 2: the number */
+static int fix_reference_size(const rn_match *m, rn_str *o, void *ctx)
+{
+	(void)ctx;
+	char num[16];
+	long v = number(m, 2, num, sizeof num);
+	/* "2006. — 152 с.": the year before keeps its "год" */
+	for (size_t i = m->start[1]; has(m, 1) && i < m->end[1]; i++) {
+		if (rn_str_putc(o, m->s[i]) < 0)
+			return -1;
+		if (i >= m->start[1] + 3 && i + 1 < m->end[1] && m->s[i + 1] == '.' &&
+		    rn_py_decimal(m->s[i]) >= 0 && rn_py_decimal(m->s[i - 3]) >= 0 &&
+		    put(o, " год") < 0)
+			return -1;
+	}
+	/* "—239 с.": not a minus */
+	uint32_t before = m->start[2] ? m->s[m->start[2] - 1] : 0;
+	if ((before == 0x2014 || before == 0x2013 || before == '-') && put(o, " ") < 0)
+		return -1;
+	if (gput(o, m, 2) < 0 || put(o, " ") < 0 || put(o, counted(v, "страница", "страницы", "страниц")) < 0)
+		return -1;
+	return ends_sentence(m, m->end[0]) ? rn_str_putc(o, '.') : 0;
+}
+
+static int fix_leaves(const rn_match *m, rn_str *o, void *ctx)
+{
+	(void)ctx;
+	char num[16];
+	long v = number(m, 1, num, sizeof num);
+	if (cardv(o, v, N2W_NOMN, N2W_MASC) < 0 || put(o, " ") < 0 ||
+	    put(o, counted(v, "лист", "листа", "листов")) < 0)
+		return -1;
+	return put(o, " ");
+}
+
+/* "авт. область", "гл. роли": 1: capital or small first letter, 2: the rest of the stem */
+static int fix_short_adjective(const rn_match *m, rn_str *o, void *ctx)
+{
+	struct word w;
+	struct agree a;
+	int hp = word_before(m, m->start[0], &w);
+	int prep = hp ? prep_cases(&w) : 0, genitive = 0;
+	if (hp && !prep) {
+		const cmorphy3_form *f;
+		genitive = rn_mparse(w.s, w.n, &f) > 0 && rn_pos(f[0].tag) == rn_g.NOUN;
+	}
+	if (!noun_after(m, m->end[0], prep, genitive, &a))
+		return keep(o, m);
+	const char *stem = ctx;
+	int upper = rn_py_isupper(m->s[m->start[0]]);
+	rn_str s = {0};
+	int r = rn_str_utf8(&s, stem);
+	if (!r && upper && s.n)
+		s.s[0] -= s.s[0] == 0x451 ? 0x50 : 0x20;
+	if (!r)
+		r = rn_str_put(o, s.s, s.n);
+	rn_str_free(&s);
+	if (r < 0 || put(o, adj_end(0, a.c, a.gender, a.plural)) < 0)
+		return -1;
+	return put(o, " ");
+}
+
+/* "гос. педагогич. ун-та": 1: г/Г, 2: the second adjective, 3: ун/ин, 4: the ending */
+static int fix_institute(const rn_match *m, rn_str *o, void *ctx)
+{
+	(void)ctx;
+	int c = is(m, 4, "а") ? N2W_GENT : is(m, 4, "у") ? N2W_DATV
+	        : is(m, 4, "ом") ? N2W_ABLT : is(m, 4, "е") ? N2W_LOCT : N2W_NOMN;
+	if (put(o, is(m, 1, "Г") ? "Государственн" : "государственн") < 0 ||
+	    put(o, adj_end(0, c, N2W_MASC, 0)) < 0 || put(o, " ") < 0)
+		return -1;
+	if (has(m, 2)) {
+		uint32_t s = m->s[m->start[2]];
+		if (put(o, s == U'п' ? "педагогическ" : s == U'т' ? "техническ" : "медицинск") < 0 ||
+		    put(o, adj_end(1, c, N2W_MASC, 0)) < 0 || put(o, " ") < 0)
+			return -1;
+	}
+	if (gput(o, m, 3) < 0 || put(o, "-т") < 0)
+		return -1;
+	return has(m, 4) ? gput(o, m, 4) : 0;
+}
+
+/* a key-value list in ctx, "|key=value|"; group 1 is the key */
+static int fix_mapped(const rn_match *m, rn_str *o, void *ctx)
+{
+	rn_str l = {0}, k = {0};
+	int found = 0;
+	if (rn_str_utf8(&l, ctx) == 0 && rn_str_putc(&k, '|') == 0 &&
+	    rn_str_put(&k, m->s + m->start[1], m->end[1] - m->start[1]) == 0 &&
+	    rn_str_putc(&k, '=') == 0)
+		for (size_t i = 0; !found && i + k.n <= l.n; i++)
+			if (!memcmp(l.s + i, k.s, k.n * 4)) {
+				found = 1;
+				for (i += k.n; i < l.n && l.s[i] != '|'; i++)
+					if (rn_str_putc(o, l.s[i]) < 0) {
+						rn_str_free(&l);
+						rn_str_free(&k);
+						return -1;
+					}
+			}
+	rn_str_free(&l);
+	rn_str_free(&k);
+	return found ? 0 : keep(o, m);
+}
+
+static int fix_acting(const rn_match *m, rn_str *o, void *ctx)
+{
+	(void)ctx;
+	struct word w;
+	const char *form = "исполняющий";
+	if (word_before(m, m->start[0], &w)) {
+		if (word_is(&w, " назначен назначил назначили стал был являлся работал "))
+			form = "исполняющим";
+		else if (word_is(&w, " назначена стала была являлась работала "))
+			form = "исполняющей";
+		else if (word_is(&w, " у от для без после "))
+			form = "исполняющего";
+		else if (word_is(&w, " к ко по "))
+			form = "исполняющему";
+		else if (word_is(&w, " с со "))
+			form = "исполняющим";
+	}
+	return put(o, form) < 0 ? -1 : put(o, " обязанности");
+}
+
+/* "в 4 тт." */
+static int fix_volumes(const rn_match *m, rn_str *o, void *ctx)
+{
+	(void)ctx;
+	char num[16];
+	long v = number(m, 1, num, sizeof num);
+	struct word w;
+	int r;
+	if (word_before(m, m->start[1], &w) && word_is(&w, " в во о "))
+		r = gput(o, m, 1) < 0 || put(o, v % 10 == 1 && v % 100 != 11 ? " томе" : " томах") < 0;
+	else
+		r = counted_noun(m, o, "том", "тома", "томов") < 0;
+	if (r)
+		return -1;
+	return ends_sentence(m, m->end[0]) ? rn_str_putc(o, '.') : 0;
+}
+
+/* "UTC+3:00": 1: the zone, 2: the sign, 3: hours */
+static int fix_utc(const rn_match *m, rn_str *o, void *ctx)
+{
+	(void)ctx;
+	if (gput(o, m, 1) < 0 || put(o, m->s[m->start[2]] == '+' ? " плюс " : " минус ") < 0)
+		return -1;
+	return gput(o, m, 3);
+}
+
+/* shouted English: "THE BEST SONGS" is no row of acronyms */
+/* "MINIX 1.0": "один точка ноль" */
+static int fix_version(const rn_match *m, rn_str *o, void *ctx)
+{
+	(void)ctx;
+	char num[16];
+	if (put(o, "миникс ") < 0 || cardv(o, number(m, 1, num, sizeof num), N2W_NOMN, N2W_MASC) < 0 ||
+	    put(o, " точка ") < 0)
+		return -1;
+	return cardv(o, number(m, 2, num, sizeof num), N2W_NOMN, N2W_MASC);
+}
+
+static int fix_lower(const rn_match *m, rn_str *o, void *ctx)
+{
+	const char *near = ctx;
+	if (near && !nearby(m, 80, 80, near))
+		return keep(o, m);
+	if (!near) {
+		/* a run of English words, not of codes: "CDS ID II" stays */
+		int words = 0;
+		size_t i = m->start[0], end = m->end[0];
+		while (i < end) {
+			size_t j = i;
+			int vowel = 0;
+			for (; j < end && m->s[j] >= 'A' && m->s[j] <= 'Z'; j++)
+				vowel |= strchr("AEIOUY", (int)m->s[j]) != NULL;
+			words += vowel && j - i >= 4;
+			i = j > i ? j : i + 1;
+		}
+		if (words < 2)
+			return keep(o, m);
+		for (i = m->start[0]; i < end;) {
+			size_t j = i;
+			int vowel = 0, roman = 1;
+			for (; j < end && m->s[j] >= 'A' && m->s[j] <= 'Z'; j++) {
+				vowel |= strchr("AEIOUY", (int)m->s[j]) != NULL;
+				roman &= strchr("IVX", (int)m->s[j]) != NULL;
+			}
+			if (j == i) {
+				if (rn_str_putc(o, m->s[i++]) < 0)
+					return -1;
+				continue;
+			}
+			int low = vowel && !(roman && j - i > 1);
+			for (; i < j; i++)
+				if (rn_str_putc(o, low ? m->s[i] + 32 : m->s[i]) < 0)
+					return -1;
+		}
+		return 0;
+	}
+	rn_str low = {0};
+	int r = rn_py_lower(m->s + m->start[0], m->end[0] - m->start[0], &low);
+	if (!r)
+		r = rn_str_put(o, low.s, low.n);
+	rn_str_free(&low);
+	return r < 0 ? -1 : 0;
+}
+
+/* "*grьkъ": Latin letters in a word with yers are read as Cyrillic */
+static int fix_yer_word(const rn_match *m, rn_str *o, void *ctx)
+{
+	(void)ctx;
+	static const char *const TO[26] = {
+		"а", "б", "ц", "д", "е", "ф", "г", "х", "и", "й", "к", "л", "м",
+		"н", "о", "п", "к", "р", "с", "т", "у", "в", "в", "кс", "ы", "з",
+	};
+	for (size_t i = m->start[1]; i < m->end[1]; i++) {
+		uint32_t c = m->s[i];
+		int r = c >= 'a' && c <= 'z' ? put(o, TO[c - 'a'])
+		        : c == 0x17E ? put(o, "ж") : c == 0x161 ? put(o, "ш")
+		        : c == 0x10D ? put(o, "ч") : rn_str_putc(o, c);
+		if (r < 0)
+			return -1;
+	}
+	return 0;
+}
+
+/* "2,2′ × 0,5′": 1, 2: the sizes */
+static int fix_arc_minutes(const rn_match *m, rn_str *o, void *ctx)
+{
+	(void)ctx;
+	char num[16];
+	long v = number(m, 2, num, sizeof num);
+	int frac = 0;
+	for (size_t i = m->start[2]; i < m->end[2]; i++)
+		frac |= m->s[i] == ',' || m->s[i] == '.';
+	if (gput(o, m, 1) < 0 || put(o, " на ") < 0 || gput(o, m, 2) < 0)
+		return -1;
+	return put(o, frac ? " угловой минуты"
+	                   : counted(v, " угловая минута", " угловые минуты", " угловых минут"));
+}
+
+/* "20th Century Fox" in English words */
+static int fix_ordinal_english_words(const rn_match *m, rn_str *o, void *ctx)
+{
+	(void)ctx;
+	static const char *const O[] = {
+		"zeroth", "first", "second", "third", "fourth", "fifth", "sixth", "seventh",
+		"eighth", "ninth", "tenth", "eleventh", "twelfth", "thirteenth", "fourteenth",
+		"fifteenth", "sixteenth", "seventeenth", "eighteenth", "nineteenth",
+		"twentieth", "twenty first", "twenty second", "twenty third", "twenty fourth",
+		"twenty fifth", "twenty sixth", "twenty seventh", "twenty eighth",
+		"twenty ninth", "thirtieth", "thirty first",
+	};
+	char num[16];
+	long v = number(m, 1, num, sizeof num);
+	return v > 31 ? keep(o, m) : put(o, O[v]);
+}
+
+/* "+14,1m" of a star */
+static int fix_magnitude(const rn_match *m, rn_str *o, void *ctx)
+{
+	(void)ctx;
+	if (!nearby(m, 80, 40, "звёздн") && !nearby(m, 80, 40, "величин") &&
+	    !nearby(m, 80, 40, "блеск"))
+		return keep(o, m);
+	return gput(o, m, 1) < 0 ? -1 : put(o, " звёздной величины");
+}
+
+static int fix_house_word(const rn_match *m, rn_str *o, void *ctx)
+{
+	(void)ctx;
+	if (!nearby(m, 60, 0, "ул.") && !nearby(m, 60, 0, "улиц") && !nearby(m, 60, 0, "пер.") &&
+	    !nearby(m, 60, 0, "просп"))
+		return keep(o, m);
+	return gput(o, m, 1) < 0 ? -1 : put(o, "дом");
+}
+
 #define R "[IVXL]+"
 #define ROMAN "(?<![\\p{L}\\p{N}])"
 #define MONTH "(?:января|февраля|марта|апреля|мая|июня|июля|августа|сентября|октября|" \
@@ -2235,6 +2781,114 @@ static const struct rule {
 	const char *ctx;
 } RULES[] = {
 	{"(?m:^)([ \\t]*)([IVXCDM])(?=\\.\\s?(?:\\p{Latin}{2}|\\p{Latin}\\.|\\p{Lu}\\.))", fix_initial, NULL},
+	/* the wiki findings */
+	{"(?<![\\p{N}.,])10(?:\\^\\{(-?\\d{1,3})\\}|\\^(-?\\d{1,3})|(⁻?[⁰¹²³⁴⁵⁶⁷⁸⁹]+))(?:\\s?(м|км|кг|с|К)(?![\\p{L}\\p{N}²³/]))?", fix_power, NULL},
+	{"(?<=\\d)\\s?[⋅·∙×xх]\\s?10 (?=в )", fix_words, " на десять "},
+	{"(?<=\\d)(?:\\s?⋅\\s?|[·∙])(?=\\d)", fix_words, " на "},
+	{"(?<![\\p{N}.,])2\\s?[×xх]\\s?(?=(?:мульти)?платин|чемпион)", fix_words, "дважды "},
+	{"(?<![\\p{N}.,])3\\s?[×xх]\\s?(?=(?:мульти)?платин|чемпион)", fix_words, "трижды "},
+	{"(?<![\\p{N}.,])4\\s?[×xх]\\s?(?=(?:мульти)?платин|чемпион)", fix_words, "четырежды "},
+	{"(?<![\\p{N}.,])([348])\\s?[xх×]\\s?(100|200|400|800|1500)(?=\\s?(?:м(?![\\p{L}²³])|метр|вольн|комплексн))", NULL, "\\1 по \\2"},
+	{"(?<![\\p{N}.,])(\\d{1,2})\\s?[xх×]\\s?(\\d{1,3})-фн(?![\\p{L}])", fix_pounders, NULL},
+	{"(?<![\\p{L}\\p{N}.,])(\\d{1,4})-(мм|см|км|кг|фн)(?![\\p{L}\\p{N}²³/])(?=((?:\\s?(?:и|,|—|–)\\s?\\d{1,4}(?:,\\d+)?-(?:мм|см|км|кг|фн)(?![\\p{L}\\p{N}]))*))", fix_unit_adjective, NULL},
+	{"([$€£])\\s?(\\d+(?:[.,]\\d+)?)\\s?M(?![\\p{L}\\p{N}])", NULL, "\\1\\2 млн"},
+	{"([$€£])\\s?(\\d+(?:[.,]\\d+)?)\\s?(?:B|bn)(?![\\p{L}\\p{N}])", NULL, "\\1\\2 млрд"},
+	{"([$€£])\\s?(\\d+(?:[.,]\\d+)?)\\s((?:миллион|миллиард|триллион|тысяч)(?:а|ов|и)?)(?![\\p{L}])(?!\\s(?:долл|евро|фунт|[СС]ША))", fix_money_words, NULL},
+	{"[$€£]\\s?(?=\\d[\\d., \\x{A0}]*\\s(?:долл|евро|фунт))", fix_words, ""},
+	{"(?<![\\p{N},.])(\\d{1,3}),(\\d{3}) / (\\d{1,3}),(\\d{3})(?![\\p{N}])", NULL, "\\1\\2 из \\3\\4"},
+	{"(?<![\\p{N},.])(?:\\d{1,3}(?:,\\d{3}){2,}|\\d{2,3},000)(?![\\p{N}]|[,.]\\d)", fix_uncomma, NULL},
+	{"(?<=\\d)⁄(?=\\d)", fix_words, "/"},
+	{"(?<![\\p{L}\\p{N}])([OBAFGKM]\\d(?:[.,]\\d)?)\\s?V(?![\\p{L}\\p{N}])", NULL, "\\1 ви"},
+	{"(?<![\\p{L}])((?:[A-Z][a-z]+|(?i:звезд|компонент)\\p{Ll}*) \\d{1,6}) ([ABC])(?![\\p{L}\\p{N}])", fix_component, NULL},
+	{"(?<![\\p{L}\\p{N}.,])(\\d+(?:[.,]\\d+)?)\\s?([MRL])\\s?[⊙☉]", fix_solar, NULL},
+	{"(?<![\\p{N}.,])(\\d{3,6}) K(?![\\p{L}\\p{N}])", fix_kelvin, NULL},
+	{"(?<![\\p{N}.,])(\\d+(?:[.,]\\d+)?)\\s?мг\\s?%", fix_mg_percent, NULL},
+	{"[▲▼△▽]\\s?", fix_words, ""},
+	{"(?<![\\p{L}])на км(?:²|2(?!\\d))", fix_words, "на квадратный километр"},
+	{"(?<![\\p{L}])на м(?:²|2(?!\\d))", fix_words, "на квадратный метр"},
+	{"(?<![\\p{L}])на м(?:³|3(?!\\d))", fix_words, "на кубический метр"},
+	{"(?<![\\p{L}])чел(?=\\s?/\\s?км)", fix_words, "чел."},
+	{"(?<=\\d )м\\s?/\\s?сек\\.(?=\\s+[а-яё]|\\s*[,;)])", fix_words, "м/с"},
+	{"(?<=\\d )м\\s?/\\s?сек(?![\\p{L}])", fix_words, "м/с"},
+	{"(?<![\\p{L}])([Пп])раслав\\.(?=\\s\\*)", NULL, "\\1раславянское"},
+	{"(?<![\\p{L}])(км|метрах|метров|к|на) (СВ|СЗ|ЮВ|ЮЗ)(?![\\p{L}])", fix_compass, NULL},
+	{"((?:\\d\\s?м|метр\\p{Ll}*) )с/п(?![\\p{L}])", NULL, "\\1с препятствиями"},
+	{"((?:\\d\\s?м|метр\\p{Ll}*) )с/б(?![\\p{L}])", NULL, "\\1с барьерами"},
+	{"((?i:орден|медал|крест)\\p{Ll}*[^.;\\n]{0,60}?\\s)([1-4]) ст\\.", fix_degree, NULL},
+	{"(?<![\\p{L}])((?:Ту|Ил|Ан|Як|Су|Ми|Ка|Ли|Ла|Бе|МиГ|Пе)-\\d{1,3})([А-ЯЁ]{1,3})(?![\\p{L}])", fix_spell_tail, NULL},
+	{"(\\d\\s?[—–-]?\\s)([А-ЯЁ])\\.(?=\\s?[А-ЯЁ]\\.\\s?[А-ЯЁ]\\p{Ll})", fix_spell_tail, NULL},
+	{"(?<![\\p{L}\\p{N}.])Г\\.\\s?Г\\.(?![\\p{L}])", fix_words, "гэ гэ"},
+	{"(?<![\\p{L}\\p{N}])([+−-]?\\d{1,2}[.,]\\d{1,2})\\s?[mᵐ](?![\\p{L}\\p{N}²³/])(?![^.]*метр)", fix_magnitude, NULL},
+	{"(\\d{1,2}[′']\\s?\\d{1,2}[.,]\\d+)\\s?[″\"]", NULL, "\\1 секунды"},
+	{"(, )д\\.(?=\\s?\\d{1,4}[а-яА-Я]?(?![\\p{L}\\p{N}]))", fix_house_word, NULL},
+	{"(?<![\\p{L}\\p{N}])(\\d{1,2})([АБВГ])(?![\\p{L}\\p{N}])", fix_class_letter, NULL},
+	{"((?:(?:1[5-9]|20)\\d\\d\\.\\s?[—–-]|\\.\\s?—|(?:фронт|ил|портр|табл|карт|схем)\\.,|(?i:объ[её]м)\\p{Ll}*(?:\\s?[—–:-])?)\\s?)(\\d{1,4}) ?[сc]\\.(?![\\p{L}])", fix_reference_size, NULL},
+	{"(?<![\\p{N}.,])()(\\d{2,4}) c\\.(?![\\p{L}])", fix_reference_size, NULL},
+	{"(?<![\\p{N}.,])(\\d{1,3}) л\\.\\s?(?=(?:фронт|ил|портр|карт)\\.)", fix_leaves, NULL},
+	{"(?<=лист |листа |листов )фронт\\.", fix_words_end, "фронтиспис"},
+	{"(?<![\\p{L}])[Аа]вт\\.\\s?(?=област|округ|республик)", fix_short_adjective, "автономн"},
+	{"(?<![\\p{L}])([Гг])ос\\.\\s?(?:(пед(?:агогич)?|техн?(?:ич)?|мед(?:иц)?)\\.\\s?)?(ун|ин)-т(а|у|ом|е)?(?![\\p{L}])", fix_institute, NULL},
+	{"(?<![\\p{L}])([Гг])лав\\.\\s?ред\\.", NULL, "\\1лавный редактор"},
+	{"(?<![\\p{L}])[Гг]л\\.\\s(?!ред|обр)(?=[а-яё]{3})", fix_short_adjective, "главн"},
+	{"([Пп]од )общ\\.\\s?ред\\.", NULL, "\\1общей редакцией"},
+	{"([Пп]од )общ\\.\\s?(?=ред)", NULL, "\\1общей "},
+	{"((?:редакцией|[Пп]од ред\\.) )акад\\.", NULL, "\\1академика"},
+	{"((?:редакцией|[Пп]од ред\\.) )проф\\.", NULL, "\\1профессора"},
+	{"\\((?=(?:укр|бел|белор|болг|серб|каз|тат|башк)\\.\\s\\p{Lu}\\p{Cyrillic})(укр|бел|белор|болг|серб|каз|тат|башк)\\.", fix_mapped,
+	 "|укр=(по-украински|бел=(по-белорусски|белор=(по-белорусски|болг=(по-болгарски|серб=(по-сербски|каз=(по-казахски|тат=(по-татарски|башк=(по-башкирски|"},
+	{"\\(((?:(?:амер|брит)\\.\\s?англ|серб|хорв|лит|латыш|эст|бел|белор|рус)\\.)\\)", fix_mapped,
+	 "|амер. англ.=(американский английский)|амер.англ.=(американский английский)|брит. англ.=(британский английский)|брит.англ.=(британский английский)|серб.=(сербский)|хорв.=(хорватский)|лит.=(литовский)|латыш.=(латышский)|эст.=(эстонский)|бел.=(белорусский)|белор.=(белорусский)|рус.=(русский)|"},
+	{"(?<=[;,:] )б/г(?![\\p{L}])", fix_words, "без года"},
+	{"(?<=[;,:] )к/г(?![\\p{L}])", fix_words, "картон, гуашь"},
+	{"(?<=[;,:] )к/м(?![\\p{L}])", fix_words, "картон, масло"},
+	{"(?<=[;,:] )х/м(?![\\p{L}])", fix_words, "холст, масло"},
+	{"(?<![\\p{L}\\p{N}])DB2(?![\\p{L}\\p{N}])", fix_words, "ди би 2"},
+	{"(?<![\\p{L}])([Вв])ып\\.\\s?(?=[\\dIVX№])", NULL, "\\1ыпуск "},
+	{"(?<![\\p{L}])и\\.\\s?о\\.(?=\\s[а-яё]|\\))", fix_acting, NULL},
+	{"(?<![\\p{N}.,])(\\d{1,2}) тт\\.(?![\\p{L}])", fix_volumes, NULL},
+	{"(?<![\\p{L}])тт\\.\\s?(?=[\\dIVX])", fix_words, "тома "},
+	{"(?<![\\p{L}])([Кк])н\\.\\s?изд-во", NULL, "\\1нижное издательство"},
+	{"(?<![\\p{L}])Iss\\.\\s?(?=\\d)", fix_words, "выпуск "},
+	{"(\\d)\\.e(\\d{1,3})(?![\\p{L}\\p{N}])", NULL, "\\1, и \\2"},
+	{"(?<![\\p{L}])(?:[Pp]|S)\\.\\s?(?=\\d+\\s?[—–-]\\s?\\d)", fix_words, "страницы "},
+	{"(?<![\\p{L}.])S\\.\\s?(?=\\d)", fix_words, "страница "},
+	{"(?<![\\p{L}])Bd\\.?\\s?(?=\\d+\\s?[—–-]\\s?\\d)", fix_words, "тома "},
+	{"(?<![\\p{L}])Bd\\.?\\s?(?=\\d)", fix_words, "том "},
+	{"(?<![\\p{L}])Nr\\.\\s?(?=\\d)", fix_words, "номер "},
+	{"(?<![\\p{L}])([Пп])ер\\.(?=\\sс\\s)", NULL, "\\1еревод"},
+	{"((?<![\\p{L}])[Сс]\\s\\d{1,2}-го\\s(?:\\p{Ll}+\\.?\\s){0,2}?)изд\\.", NULL, "\\1издания"},
+	{"(?<![\\p{L}])subsp\\.", fix_words, "подвид"},
+	{"(?<![\\p{L}])s\\.\\s?l\\.(?![\\p{L}])", fix_words_end, "сенсу лато"},
+	{"(?<![\\p{L}])s\\.\\s?str\\.(?![\\p{L}])", fix_words_end, "сенсу стрикто"},
+	{"(?<![\\p{L}\\p{N}])LEGO(?![\\p{L}])", fix_words, "Лего"},
+	{"(?<![\\p{L}\\p{N}])CERN(?![\\p{L}])", fix_words, "Церн"},
+	{"(?<![\\p{L}\\p{N}])POSIX(?![\\p{L}])", fix_words, "позикс"},
+	{"(?<![\\p{L}\\p{N}])UNIX(?![\\p{L}])", fix_words, "юникс"},
+	{"(?<![\\p{L}\\p{N}])MINIX (\\d)\\.(\\d)(?![\\p{N}]|\\.\\d)", fix_version, NULL},
+	{"(?<![\\p{L}\\p{N}])MINIX(?![\\p{L}])", fix_words, "миникс"},
+	{"(?<![\\p{L}])МКАД(?=(?:а|у|ом|е)?(?![\\p{L}]))", fix_words, "Мкад"},
+	{"(?<![\\p{L}])ЦИК(?=(?:а|у|ом|е)?(?![\\p{L}]))", fix_words, "Цик"},
+	{"(?<![\\p{L}\\p{N}])Ö(?=3(?![\\p{N}]))", fix_words, "э "},
+	{"(?<![\\p{L}])(Disney)\\+", NULL, "\\1 плюс"},
+	{"(?<![\\p{L}\\p{N}&#])#\\s?(?=\\d)", fix_words, "номер "},
+	{"(?<![\\p{L}])N[°º]\\s?(?=\\d)", fix_words, "номер "},
+	{"(?<![\\p{L}\\p{N}])×\\s?(?=[a-z]{3})", fix_words, ""},
+	{"(UTC|GMT|МСК)\\s?([+−–-])\\s?(\\d{1,2})(?::00)?(?![\\p{N}:])", fix_utc, NULL},
+	{"(?<![\\p{L}\\p{N}])[A-Z]{2,}(?:'[A-Z]+)?(?:[\\s()-]+[A-Z]+(?:'[A-Z]+)?){2,}(?![\\p{L}])", fix_lower, NULL},
+	{"(?<![\\p{L}])(?:SELECT|FROM|WHERE|INSERT|INTO|UPDATE|DELETE|ORDER BY|GROUP BY|JOIN|VALUES)(?![\\p{L}])", fix_lower, "select "},
+	{"(?<![\\p{L}\\p{N}])(\\d)n(?=\\s?=\\s?\\d)", NULL, "\\1 эн"},
+	{"[ǫǪ]", fix_words, "о"},
+	{"\\*?(?<![\\p{L}])((?=[a-zžščо]*[ьъ])(?=[ьъо]*[a-zžšč])[a-zžščоьъ]{2,})(?![\\p{L}])", fix_yer_word, NULL},
+	{"(\\d+(?:[.,]\\d+)?)\\s?[′']\\s?[×x]\\s?(\\d+(?:[.,]\\d+)?)\\s?[′'](?![\\p{L}\\p{N}])", fix_arc_minutes, NULL},
+	{"(?<![\\p{L}])Z(?=[а-яё]{2})", fix_words, "З"},
+	{"(?<![\\p{L}\\p{N}])PS/?(?=[1-5](?![\\p{L}\\p{N}]))", fix_words, "пи эс "},
+	{"(?<![\\p{L}\\p{N}.,])(\\d{1,2})(?:st|nd|rd|th)(?=\\s[A-Za-z])", fix_ordinal_english_words, NULL},
+	{"(?<=\\d )(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\\.?(?= (?:19|20)\\d\\d)", fix_mapped,
+	 "|Jan=января|Feb=февраля|Mar=марта|Apr=апреля|May=мая|Jun=июня|Jul=июля|Aug=августа|Sep=сентября|Oct=октября|Nov=ноября|Dec=декабря|"},
+	{"(?<=[а-яё] )c(?= \\d)", fix_words, "с"},
+	{"\\{\\s*(\\d[\\d\\s,.…]*?)\\s*\\}", NULL, "\\1"},
+	{"(№\\s?\\d{1,3}) (?=(?:19|20)\\d\\d(?![\\p{N}]))", NULL, "\\1, "},
+	{"(?:(?<=[:,;] )|(?<=[:,;]))→\\s*(?=[\\p{Lu}\\d])", fix_words, ""},
 	{"(?<![\\p{L}\\p{N}])((?:(?i:дом\\p{Ll}{0,2}|д\\.)\\s?(?:№\\s?)?|(?i:ул\\.|улиц\\p{Ll}*|пер\\.|"
 	 "переул\\p{Ll}*|пр\\.|пр-т|просп\\.|проспект\\p{Ll}*|пл\\.|площад\\p{Ll}*|наб\\.|набережн\\p{Ll}*|"
 	 "бульвар\\p{Ll}*|б-р|шоссе|ш\\.|проезд\\p{Ll}*)(?:\\s?[«\"]?(?:\\p{Lu}[\\p{L}-]*\\.?\\s?){1,3}[»\"]?\\s?,?|\\s?,)\\s?"
@@ -2261,7 +2915,7 @@ static const struct rule {
 	{"(?<![\\p{L}\\p{N}])Opera(?![\\p{L}\\p{N}])", fix_words, "Опера"},
 	{"(?<![\\p{L}\\p{N}])V(\\d{1,2})(?![\\p{L}\\p{N}]|[.,]\\d)", fix_engine, NULL},
 	{"(?<![\\p{L}\\p{N}.,])(?:(?:[A-Z]\\d{1,2}){3,}|\\d{1,4}[A-Z]\\d{3,}[a-z]?)(?![\\p{L}\\p{N}])", fix_letter_digits, NULL},
-	{"(?<![\\p{L}\\p{N}])(\\d{1,4})\\s?[xх]\\s?(?=\\d{1,4}(?![\\p{L}\\p{N}]))", NULL, "\\1 на "},
+	{"(?:(?<![\\p{L}\\p{N}])|(?<=\\d[xх]))(\\d{1,4})\\s?[xх]\\s?(?=\\d{1,4}(?![\\p{L}\\p{N}])|\\d{1,4}[xх]\\d)", NULL, "\\1 на "},
 	{"(?<![\\p{L}\\p{N}«-])([А-ЯЁ][а-яё]{1,3})(\\d{1,2})(?![\\p{L}\\p{N}])", fix_model_digit, NULL},
 	{"(?<![\\p{L}])(Т\\.|[Тт]ом) ([IVXL]+)(?![\\p{L}\\p{N}])", fix_volume_roman, NULL},
 	{"(?<![\\p{N}.,/])(\\d{1,2}) \\((\\d{1,2})\\) (" MONTH ")", fix_two_styles, NULL},
@@ -2270,7 +2924,7 @@ static const struct rule {
 	{"(?<![\\p{L}\\p{N}.,])(\\d{1,3})-й(\\s+и\\s+)(\\d{1,3})-й((?:\\s+\\p{Ll}+(?:ые|ие|ых|их)){0,2}\\s+)(\\p{Ll}+)(?![\\p{L}])", fix_ordinal_pair, NULL},
 	{"(?<![\\p{L}\\p{N}.,/—–-])(\\d{1,3})-(й|м) (?=([а-яё]+(?:ый|ий|ым|им))(?![\\p{L}]))", fix_ordinal_adjective, NULL},
 	{"(?<![\\p{L}\\p{N}.,/—–-])(\\d{1,3})-й (?=([а-яё]+(?:ой|ей)) ([а-яё]+)(?![\\p{L}]))", fix_ordinal_feminine, NULL},
-	{"(?<![\\p{L}])([Уу] \\d{1,2}) ч\\.(?=\\s*[,:;.\\[—)]|$)", NULL, "\\1 частях"},
+	{"(?<![\\p{L}])([Уу] \\d{1,2}) ч\\.(?=\\s*[,:;.\\[—)]|$|\\s+(?:словар|энциклопед|сборник))", NULL, "\\1 частях"},
 	{"([Мм]ежду )(\\d{1,2})\\.([0-5]\\d)(\\s+и\\s+)(\\d{1,2})\\.([0-5]\\d)(?![\\p{N}]|\\.\\d)", fix_clock, NULL},
 	{"[↗↘]\\s*(?=\\d)", fix_words, ""},
 	{"(?<![\\p{Latin}\\p{N}])c(?= \\d{1,2} " MONTH ")", fix_words, "с"},
@@ -2278,7 +2932,7 @@ static const struct rule {
 	/* footnote marks "[5]", before "[" becomes "(" and R51 keeps it */
 	{"[ \\t]*(?<![A-Za-z0-9_])\\[\\s*\\d{1,3}(?:\\s*[,—–-]\\s*\\d{1,3})*\\s*\\]", fix_words, ""},
 	{"(?<=\\S) //(?= \\S)", fix_words, "."},
-	{"(?<=\\S) / (?=(?i:под|пер|ред|сост|отв)\\b)", fix_words, ", "},
+	{"(?<=\\S) / (?=(?i:под|пер|перевод|ред|сост|отв)\\b)", fix_words, ", "},
 	{"(?<![\\p{L}.])СПб\\.?(?![\\p{L}])", fix_words_end, "Санкт-Петербург"},
 	/* codes, before anything reads their digits */
 	{"(?<![\\p{L}\\p{N}/.])((?i:doi):?\\s*)?(10\\.\\d{4,9}/[^\\s]*[^\\s.,;:)\\]»\"])",
@@ -2295,9 +2949,9 @@ static const struct rule {
 	{"([А-ЯЁ]\\p{Ll}+(?:ом|ое|ому|им)) ш\\.", fix_highway, NULL},
 	{"(?<![\\p{L}])(в|во|В|Во|из|Из|близ|у|около|под|Под) с\\. (?=[А-ЯЁ]\\p{Ll})", fix_village,
 	 NULL},
-	{"(?<=[°′″\\d])\\s*с\\.\\s*ш\\.", fix_words_end, " северной широты"},
-	{"(?<=[°′″\\d])\\s*ю\\.\\s*ш\\.", fix_words_end, " южной широты"},
-	{"(?<=[°′″\\d])\\s*в\\.\\s*д\\.", fix_words_end, " восточной долготы"},
+	{"(?<=[°′″\\d]|секунды)\\s*с\\.\\s*ш\\.", fix_words_end, " северной широты"},
+	{"(?<=[°′″\\d]|секунды)\\s*ю\\.\\s*ш\\.", fix_words_end, " южной широты"},
+	{"(?<=[°′″\\d]|секунды)\\s*в\\.\\s*д\\.", fix_words_end, " восточной долготы"},
 	{"(?<=[°′″\\d])\\s*з\\.\\s*д\\.", fix_words_end, " западной долготы"},
 	/* editors and editions */
 	{"(?<![\\p{L}])([Гг]л?)\\.\\s?ред\\.\\s?(хим|физ\\.-мат|мед|техн)\\.\\s?лит\\.",
