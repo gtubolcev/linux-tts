@@ -856,6 +856,16 @@ int rn_fix_files(const rn_str *in, rn_str *out)
 			i += k;
 			continue;
 		}
+		/* "ru-voices": two words, the first as "ру" */
+		if (n - i > 3 && ((s[i] == 'r' && s[i + 1] == 'u') || (s[i] == 'R' && s[i + 1] == 'U')) &&
+		    s[i + 2] == '-' && rn_is_ascii_alpha(s[i + 3]) &&
+		    (!i || (!rn_py_isalpha(s[i - 1]) && !rn_py_isdigit(s[i - 1]) && s[i - 1] != '.' &&
+		            s[i - 1] != '-'))) {
+			if (rn_str_utf8(out, "ру ") < 0)
+				return -1;
+			i += 3;
+			continue;
+		}
 		if (s[i] == '_') {
 			size_t e = i;
 			while (e < n && s[e] == '_')
