@@ -150,8 +150,14 @@ static int latin_stages(const rn_str *in, rn_str *out)
 	int r = rn_run_urls(in, &a);
 	if (r >= 0)
 		r = rn_run_noscheme(&a, &b);
-	if (r >= 0)
+	if (r >= 0 && (rn_fixes & RN_FIX_FILES)) {
+		a.n = 0;
+		r = rn_fix_files(&b, &a);
+		if (r >= 0)
+			r = rn_run_latinization(&a, out);
+	} else if (r >= 0) {
 		r = rn_run_latinization(&b, out);
+	}
 	rn_str_free(&a);
 	rn_str_free(&b);
 	return r;

@@ -58,7 +58,8 @@ int rn_run_pipeline(const rn_str *in, rn_str *out)
 	                  RN_FIX_ACRONYMS | RN_FIX_ABBR_READ | RN_FIX_PAUCAL_NOUN)) &&
 	     step(rn_run_tech, &t) < 0) ||
 	    step(rn_run_urls, &t) < 0 ||
-	    ((rn_fixes & RN_FIX_NO_SCHEME) && step(rn_run_noscheme, &t) < 0))
+	    ((rn_fixes & RN_FIX_NO_SCHEME) && step(rn_run_noscheme, &t) < 0) ||
+	    ((rn_fixes & RN_FIX_FILES) && step(rn_fix_files, &t) < 0))
 		goto done;
 	if (rn_protect_paths(&t, &u, &paths) < 0 || (!u.s && rn_str_put(&u, NULL, 0) < 0))
 		goto done;

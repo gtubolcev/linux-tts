@@ -30,6 +30,7 @@
 #include <string.h>
 
 #include "rn-num.h"
+#include "rn-nx.h"
 #include "rn-pass.h"
 #include "rn-pystr.h"
 #include "rn-util.h"
@@ -47,6 +48,7 @@ static const struct {
 	{"ansible", RN_U("+ансибл")},
 	{"anthropic", RN_U("антр+опик")},
 	{"apache", RN_U("ап+ач")},
+	{"apk", RN_U("эй пи кей")},
 	{"asus", RN_U("+асус")},
 	{"audacity", RN_U("од+эсити")},
 	{"bash", RN_U("баш")},
@@ -119,6 +121,9 @@ static const struct {
 	{"qwen", RN_U("квен")},
 	{"qwerty", RN_U("кв+ерти")},
 	{"redis", RN_U("р+эдис")},
+	{"release", RN_U("рэл+ис")},       /* hard "р" and "с", the user's choice */
+	{"releases", RN_U("рэл+исэс")},
+	{"ru", RN_U("ру")},
 	{"rust", RN_U("раст")},
 	{"samsung", RN_U("самсунг")},
 	{"siemens", RN_U("с+именс")},
@@ -725,4 +730,146 @@ int rn_run_noscheme(const rn_str *in, rn_str *out)
 		}
 	}
 	return rn_str_put(out, s + done, n - done);
+}
+
+/* R72: extensions of file names, codes of locales and "_" between Latin words.  Runs after the
+ * addresses are read, so their dots and underscores are words by now */
+static const struct {
+	const char *ext;
+	const char *reading;
+} EXTENSIONS[] = {
+	{"7z", "семь зэт"},      {"apk", "эй пи кей"},   {"appimage", "эп имидж"}, {"avi", "ави"},
+	{"bin", "бин"},          {"bz2", "би зэт два"},  {"cfg", "си эф джи"},     {"conf", "конф"},
+	{"cpp", "си пи пи"},     {"css", "си эс эс"},    {"csv", "си эс ви"},      {"deb", "дэб"},
+	{"desktop", "дэсктоп"},  {"djvu", "дежав+ю"},    {"dll", "ди эл эл"},      {"dmg", "ди эм джи"},
+	{"doc", "док"},          {"docx", "док икс"},    {"epub", "епаб"},         {"exe", "экз+э"},
+	{"fb2", "эф бэ два"},    {"flac", "флак"},       {"flatpak", "флэтпак"},   {"gguf", "джи джи ю эф"},
+	{"gif", "гиф"},          {"gz", "джи зэт"},      {"html", "эйч ти эм эл"}, {"img", "ай эм джи"},
+	{"ini", "ини"},          {"ipa", "ай пи эй"},    {"iso", "исо"},           {"jar", "джар"},
+	{"jpeg", "джейп+эг"},    {"jpg", "джей пи джи"}, {"js", "джей эс"},        {"json", "джейсон"},
+	{"log", "лог"},          {"md", "эм ди"},        {"mkv", "эм кей ви"},     {"mp3", "эм пэ три"},
+	{"mp4", "эм пэ четыре"}, {"msi", "эм эс ай"},    {"odt", "о ди ти"},       {"ogg", "огг"},
+	{"onnx", "оникс"},       {"pdf", "пи ди эф"},    {"png", "пи эн джи"},     {"py", "пи уай"},
+	{"rar", "рар"},          {"rpm", "ар пи эм"},    {"rs", "ар эс"},          {"service", "сервис"},
+	{"sh", "эс эйч"},        {"snap", "снэп"},       {"so", "эс о"},           {"svg", "эс ви джи"},
+	{"sys", "сис"},          {"tar", "тар"},         {"toml", "томл"},         {"ts", "ти эс"},
+	{"txt", "ти экс ти"},    {"wav", "вав"},         {"webm", "вэб эм"},       {"webp", "вэб пи"},
+	{"xls", "икс эл эс"},    {"xlsx", "икс эл эс икс"}, {"xml", "икс эм эл"},  {"xz", "икс зэт"},
+	{"yaml", "ямл"},         {"yml", "ямл"},         {"zip", "зип"},           {"zst", "зэт эс ти"},
+};
+
+static int ascii_alnum(uint32_t c)
+{
+	return rn_is_ascii_alpha(c) || (c >= '0' && c <= '9');
+}
+
+static int put_letters(rn_str *out, const uint32_t *s, size_t n)
+{
+	static const char *const NAMES[26] = {
+		"эй", "би", "си", "ди", "и", "эф", "джи", "эйч", "ай", "джей", "кей", "эл", "эм",
+		"эн", "о", "пи", "кью", "ар", "эс", "ти", "ю", "ви", "дабл ю", "икс", "уай", "зэт",
+	};
+	if (n == 2 && (s[0] | 0x20) == 'r' && (s[1] | 0x20) == 'u')
+		return rn_str_utf8(out, "ру");   /* said as a word in Russian */
+	/* the language of a locale: "en_US" is "эн ю эс", "de_DE" "дэ ди и" */
+	if (n == 2 && s[0] == 'e' && s[1] == 'n')
+		return rn_str_utf8(out, "эн");
+	if (n == 2 && s[0] == 'd' && s[1] == 'e')
+		return rn_str_utf8(out, "дэ");
+	for (size_t i = 0; i < n; i++)
+		if ((i && rn_str_putc(out, ' ') < 0) || rn_str_utf8(out, NAMES[(s[i] | 0x20) - 'a']) < 0)
+			return -1;
+	return 0;
+}
+
+/* "en_US", "de-DE" at i: its length, 0: not one */
+static size_t locale_at(const uint32_t *s, size_t n, size_t i)
+{
+	static const char *const LANG[] = {
+		"ar", "be", "cs", "da", "de", "el", "en", "es", "fi", "fr", "he", "hi", "it", "ja",
+		"kk", "ko", "nb", "nl", "no", "pl", "pt", "ru", "sv", "tr", "uk", "zh",
+	};
+	if (n - i < 5 || (s[i + 2] != '_' && s[i + 2] != '-') || (i && ascii_alnum(s[i - 1])) ||
+	    s[i + 3] < 'A' || s[i + 3] > 'Z' || s[i + 4] < 'A' || s[i + 4] > 'Z' ||
+	    (n - i > 5 && ascii_alnum(s[i + 5])))
+		return 0;
+	for (size_t k = 0; k < sizeof LANG / sizeof *LANG; k++)
+		if (s[i] == (uint32_t)LANG[k][0] && s[i + 1] == (uint32_t)LANG[k][1])
+			return 5;
+	return 0;
+}
+
+/* ".apk" at i: its length with the dot and the reading, 0: not one */
+static size_t extension_at(const uint32_t *s, size_t n, size_t i, const char **reading, int *js)
+{
+	char a[10];
+	size_t k = 0;
+	int lower = 0, upper = 0;
+	while (i + 1 + k < n && ascii_alnum(s[i + 1 + k]) && k < sizeof a - 1) {
+		uint32_t c = s[i + 1 + k];
+		lower |= c >= 'a' && c <= 'z';
+		upper |= c >= 'A' && c <= 'Z';
+		a[k++] = (char)(rn_is_ascii_alpha(c) ? c | 0x20 : c);
+	}
+	a[k] = 0;
+	size_t e = i + 1 + k;
+	if (!k || (lower && upper) || (e < n && (rn_py_isalpha(s[e]) || rn_py_isdigit(s[e]) || s[e] == '_')))
+		return 0;
+	for (size_t j = 0; j < sizeof EXTENSIONS / sizeof *EXTENSIONS; j++)
+		if (!strcmp(a, EXTENSIONS[j].ext)) {
+			*reading = EXTENSIONS[j].reading;
+			*js = !strcmp(a, "js");
+			return 1 + k;
+		}
+	return 0;
+}
+
+int rn_fix_files(const rn_str *in, rn_str *out)
+{
+	const uint32_t *s = in->s;
+	size_t n = in->n;
+	for (size_t i = 0; i < n;) {
+		const char *reading = NULL;
+		int js = 0, r = 0;
+		size_t k;
+		if (s[i] == '.' && (k = extension_at(s, n, i, &reading, &js))) {
+			uint32_t prev = i ? s[i - 1] : ' ';
+			/* after a number ("71-7.pdf") the dot stays: the numerals would agree
+			 * with "точка" */
+			int name = rn_py_isalpha(prev);
+			if (name || rn_py_isspace(prev) || nx_inset(prev, U"([{«\"'„“—–-/,:;")) {
+				/* "setup.exe" keeps its dot as a word, "Node.js" is one name */
+				if (name)
+					r = rn_str_utf8(out, js ? " " : " точка ");
+				if (r >= 0)
+					r = rn_str_utf8(out, reading);
+				i += k;
+				if (r < 0)
+					return -1;
+				continue;
+			}
+		}
+		if ((k = locale_at(s, n, i))) {
+			if (put_letters(out, s + i, 2) < 0 || rn_str_putc(out, ' ') < 0 ||
+			    put_letters(out, s + i + 3, 2) < 0)
+				return -1;
+			i += k;
+			continue;
+		}
+		if (s[i] == '_') {
+			size_t e = i;
+			while (e < n && s[e] == '_')
+				e++;
+			int left = i && ascii_alnum(s[i - 1]), right = e < n && ascii_alnum(s[e]);
+			if (left || right) {
+				if (left && right && rn_str_putc(out, ' ') < 0)
+					return -1;
+				i = e;
+				continue;
+			}
+		}
+		if (rn_str_putc(out, s[i++]) < 0)
+			return -1;
+	}
+	return !out->s && rn_str_put(out, NULL, 0) < 0 ? -1 : 0;
 }
