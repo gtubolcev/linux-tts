@@ -569,25 +569,443 @@ static int fix_either_year(const rn_match *m, rn_str *o, void *ctx)
 	return has(m, 4) ? put_template(m, o, "{o:gm:4}") : 0;
 }
 
-/* "(род. 1954)"; 1: the year */
+/* "род." and "ум." before a date. Who is meant decides "родился" or "родилась"; when
+ * nothing tells, or the signs disagree, it is "год рождения", "дата смерти" */
+enum { G_NONE = 0, G_MASC = 1, G_FEMN = 2 };
+
+struct pword {
+	uint32_t s[48];   /* lower case, stress marks dropped */
+	size_t n;
+};
+
+static void pword_set(struct pword *w, const uint32_t *s, size_t n)
+{
+	w->n = 0;
+	for (size_t i = 0; i < n && w->n < 47; i++) {
+		if (s[i] == 0x301)
+			continue;
+		uint32_t c = s[i];
+		if (c >= U'А' && c <= U'Я')
+			c += 32;
+		else if (c == U'Ё')
+			c = U'ё';
+		w->s[w->n++] = c;
+	}
+}
+
+static int pword_is(const struct pword *w, const char *list)
+{
+	struct word t = {.n = w->n};
+	memcpy(t.s, w->s, w->n * 4);
+	return word_is(&t, list);
+}
+
+static int pword_ends(const struct pword *w, const char *suffix)
+{
+	rn_str s = {0};
+	int r = rn_str_utf8(&s, suffix) == 0 && w->n > s.n &&
+	        !memcmp(w->s + w->n - s.n, s.s, s.n * 4);
+	rn_str_free(&s);
+	return r;
+}
+
+/* the genders of the nominative parses that carry the grammeme: "Name", "Patr" */
+static int tagged_genders(const struct pword *w, const char *grammeme, int nominative)
+{
+	/* "Мария-Франсуаза", "Жан-Поль": the first half tells */
+	if (w->n && !strcmp(grammeme, "Name") && !rn_word_is_known(w->s, w->n))
+		for (size_t i = 1; i < w->n; i++)
+			if (w->s[i] == '-') {
+				struct pword head = *w;
+				head.n = i;
+				return tagged_genders(&head, grammeme, nominative);
+			}
+	if (!w->n || !rn_word_is_known(w->s, w->n))
+		return 0;   /* a guessed tag says nothing about a surname */
+	const cmorphy3_form *f;
+	int n = rn_mparse(w->s, w->n, &f), g = 0;
+	for (int i = 0; i < n; i++) {
+		if (!rn_tag_has(f[i].tag, grammeme) || !rn_tag_has(f[i].tag, "sing") ||
+		    (nominative && !rn_tag_case_is(f[i].tag, "nomn")))
+			continue;
+		if (rn_tag_has(f[i].tag, "ms-f"))
+			g |= G_MASC | G_FEMN;
+		else if (rn_tag_has(f[i].tag, "femn"))
+			g |= G_FEMN;
+		else if (rn_tag_has(f[i].tag, "masc"))
+			g |= G_MASC;
+	}
+	return g;
+}
+
+static int patronymic(const struct pword *w)
+{
+	int g = tagged_genders(w, "Patr", 1);
+	if (g == G_MASC || g == G_FEMN)
+		return g;
+	static const char *const F[] = {"овна", "евна", "ёвна", "ична", "ишна"};
+	static const char *const M[] = {"ович", "евич", "ёвич"};
+	for (size_t i = 0; i < sizeof F / sizeof *F; i++)
+		if (pword_ends(w, F[i]))
+			return G_FEMN;
+	for (size_t i = 0; i < sizeof M / sizeof *M; i++)
+		if (pword_ends(w, M[i]))
+			return G_MASC;
+	return G_NONE;
+}
+
+/* 0 for a dictionary word that is no part of anybody's name: "Портрет Петрова" */
+static int may_be_name(const struct pword *w)
+{
+	if (!rn_word_is_known(w->s, w->n))
+		return 1;
+	const cmorphy3_form *f;
+	int n = rn_mparse(w->s, w->n, &f);
+	for (int i = 0; i < n; i++)
+		if (rn_tag_has(f[i].tag, "Name") || rn_tag_has(f[i].tag, "Surn") ||
+		    rn_tag_has(f[i].tag, "Patr"))
+			return 1;
+	return 0;
+}
+
+/* the head of "— грузинская актриса" after the dash; strong: a feminine form */
+static int described(const rn_match *m, size_t q)
+{
+	while (q < m->n && m->s[q] == ' ')
+		q++;
+	if (q >= m->n || (m->s[q] != U'—' && m->s[q] != U'–' && m->s[q] != '-'))
+		return G_NONE;
+	q++;
+	int adj = G_NONE;
+	for (int words = 0; words < 6; words++) {
+		while (q < m->n && (m->s[q] == ' ' || (m->s[q] == ',' && adj)))
+			q++;
+		size_t e = q;
+		while (e < m->n && (rn_py_isalpha(m->s[e]) || m->s[e] == '-' || m->s[e] == 0x301))
+			e++;
+		if (e == q)
+			break;
+		struct pword w;
+		pword_set(&w, m->s + q, e - q);
+		q = e;
+		if (pword_is(&w, " одна "))
+			return G_FEMN;
+		if (pword_is(&w, " один "))
+			return G_MASC;
+		const cmorphy3_form *f;
+		int n = rn_mparse(w.s, w.n, &f);
+		if (n < 1)
+			break;
+		if (rn_tag_has(f[0].tag, "NOUN")) {
+			if (!rn_tag_has(f[0].tag, "anim") || !rn_tag_has(f[0].tag, "sing") ||
+			    !rn_tag_case_is(f[0].tag, "nomn"))
+				return G_NONE;
+			return adj == G_FEMN || rn_tag_has(f[0].tag, "femn") ? G_FEMN : G_MASC;
+		}
+		if (rn_tag_has(f[0].tag, "ADJF") || rn_tag_has(f[0].tag, "PRTF")) {
+			for (int i = 0; i < n; i++)
+				if ((rn_tag_has(f[i].tag, "ADJF") || rn_tag_has(f[i].tag, "PRTF")) &&
+				    rn_tag_case_is(f[i].tag, "nomn") && rn_tag_has(f[i].tag, "sing")) {
+					if (adj != G_FEMN)
+						adj = rn_tag_has(f[i].tag, "femn") ? G_FEMN : G_MASC;
+					break;
+				}
+		} else if (!rn_tag_has(f[0].tag, "ADVB") && !rn_tag_has(f[0].tag, "CONJ") &&
+		           !rn_tag_has(f[0].tag, "PRCL")) {
+			break;
+		}
+	}
+	/* "— российская телеведущая" */
+	return adj == G_FEMN ? G_FEMN : G_NONE;
+}
+
+static int person_gender(const rn_match *m)
+{
+	/* the name stands before the brackets the abbreviation is in */
+	size_t p = m->start[0];
+	int depth = 0;
+	struct word pronoun;
+	if (word_before(m, p, &pronoun)) {
+		if (word_is(&pronoun, " он "))
+			return G_MASC;
+		if (word_is(&pronoun, " она "))
+			return G_FEMN;
+	}
+	for (size_t i = p; i > 0 && p - i < 200;) {
+		uint32_t c = m->s[--i];
+		if (c == '\n')
+			break;
+		if (c == ')' || c == ']')
+			depth++;
+		else if (c == '(' || c == '[') {
+			if (!depth) {
+				p = i;
+				break;
+			}
+			depth--;
+		}
+	}
+
+	/* the capitalised words before it, the nearest first */
+	struct pword w[6];
+	int count = 0, comma = -1;
+	size_t first = p;
+	int line = 0;
+	while (count < 6) {
+		/* the name may stand on the line above: an entry of a list */
+		while (p && (m->s[p - 1] == ' ' || m->s[p - 1] == 0xA0 ||
+		             (!count && line < 2 && (m->s[p - 1] == '\n' || m->s[p - 1] == '\r')))) {
+			line += m->s[p - 1] == '\n';
+			p--;
+		}
+		if (!p)
+			break;
+		uint32_t c = m->s[p - 1];
+		if (!count && (c == ')' || c == ']')) {
+			size_t i = p - 1;
+			while (i && m->s[i] != '(' && m->s[i] != '[')
+				i--;
+			p = i;
+			continue;
+		}
+		if (!count && (c == ',' || c == ';' || c == U'—' || c == U'–')) {
+			p--;
+			continue;
+		}
+		if (count && c == ',' && comma < 0) {
+			comma = count;
+			p--;
+			continue;
+		}
+		size_t e = p;
+		if (c == '.') {
+			/* an initial */
+			if (p >= 2 && rn_py_isupper(m->s[p - 2]) &&
+			    (p == 2 || !rn_py_isalpha(m->s[p - 3]))) {
+				p -= 2;
+				continue;
+			}
+			break;
+		}
+		while (p && (rn_py_isalpha(m->s[p - 1]) || m->s[p - 1] == '-' || m->s[p - 1] == 0x301))
+			p--;
+		if (p == e)
+			break;
+		struct pword t;
+		pword_set(&t, m->s + p, e - p);
+		if (!rn_py_isupper(m->s[p])) {
+			if (pword_is(&t, " де фон ван дер ди да ла ле эль аль ибн "))
+				continue;
+			p = e;
+			break;
+		}
+		if (count && !may_be_name(&t)) {
+			p = e;
+			break;
+		}
+		w[count++] = t;
+		first = p;
+	}
+	/* "Шарапова, Мария Юрьевна": one word before the comma, the name after it */
+	if (comma >= 0 && count > comma + 1)
+		count = comma;
+	int names_from = comma >= 0 && count == comma + 1 ? 1 : 0;
+
+	/* a lower case word right before the name: "у художника Петрова" */
+	struct word before;
+	int has_before = count && word_before(m, first, &before);
+	int oblique = 0;
+	if (has_before) {
+		const cmorphy3_form *f;
+		int n = rn_mparse(before.s, before.n, &f);
+		struct pword b = {.n = before.n};
+		memcpy(b.s, before.s, before.n * 4);
+		oblique = 1;
+		for (int i = 0; i < n; i++)
+			if (rn_tag_case_is(f[i].tag, "nomn") &&
+			    (rn_tag_has(f[i].tag, "anim") || rn_tag_has(f[i].tag, "ADJF")))
+				oblique = 0;
+		if (pword_is(&b, " сын дочь жена муж брат сестра внук внучка отец мать вдова "
+		                 "племянник племянница ученик ученица "))
+			oblique = 1;
+	}
+
+	/* reading order: r(0) is the first word of the name */
+#define WORD(i) w[count - 1 - (i)]
+	for (int i = 1; i < count; i++) {
+		int g = patronymic(&WORD(i));
+		/* "Марина Абрамович": a surname, not a patronymic */
+		if (g == G_MASC && tagged_genders(&WORD(i - 1), "Name", 1) == G_FEMN)
+			continue;
+		if (g)
+			return g;
+	}
+
+	int name = G_NONE;
+	for (int i = names_from; i < count; i++) {
+		int g = tagged_genders(&WORD(i), "Name", 1);
+		if (!g)
+			continue;
+		/* said of both, whatever the dictionary has */
+		if (pword_is(&WORD(i), " саша женя валя паша шура мишель ким тони алекс "))
+			break;
+		/* "жена Петра": the genitive of a man's name */
+		if (g == G_FEMN && oblique && (tagged_genders(&WORD(i), "Name", 0) & G_MASC))
+			g = G_NONE;
+		name = g == G_MASC || g == G_FEMN ? g : G_NONE;   /* "Саша", "Мишель" */
+		break;
+	}
+
+	/* the description follows the brackets; their opening one may have been in the
+	 * piece of text before this one */
+	size_t q = m->end[0];
+	int d = 0;
+	for (size_t i = q; i < m->n && i - q < 200; i++) {
+		if (m->s[i] == '(' || m->s[i] == '[') {
+			d++;
+		} else if (m->s[i] == ')' || m->s[i] == ']') {
+			if (!d--) {
+				q = i + 1;
+				break;
+			}
+		}
+	}
+	int desc = described(m, q);
+	if (name)
+		return name == G_MASC && desc == G_FEMN ? G_NONE : name;
+
+	int surname = G_NONE;
+	static const char *const F[] = {"ова", "ева", "ёва", "ская", "цкая"};
+	static const char *const M[] = {"ов", "ев", "ёв", "ский", "цкий"};
+	for (int i = 0; i < count; i++) {
+		if (tagged_genders(&w[i], "Name", 0))
+			continue;
+		for (size_t k = 0; k < sizeof F / sizeof *F; k++) {
+			if (!oblique && pword_ends(&w[i], F[k]))
+				surname |= G_FEMN;
+			if (pword_ends(&w[i], M[k]))
+				surname |= G_MASC;
+		}
+	}
+#undef WORD
+	if (desc == G_FEMN)
+		return surname & G_MASC ? G_NONE : G_FEMN;
+	if (surname)
+		return surname == G_MASC || surname == G_FEMN ? surname : G_NONE;
+	/* "русский математик" is said of a woman too: the weakest sign */
+	return desc;
+}
+
+static int month_number(const rn_match *m, int g)
+{
+	static const char *const STEM[] = {"янв", "фев", "март", "апр", "ма", "июн", "июл", "авг",
+		"сен", "окт", "ноя", "дек"};
+	size_t n;
+	const uint32_t *s = rn_group(m, g, &n);
+	struct pword w;
+	pword_set(&w, s, n);
+	for (int i = 0; i < 12; i++) {
+		rn_str t = {0};
+		int hit = rn_str_utf8(&t, STEM[i]) == 0 && w.n >= t.n &&
+		          !memcmp(w.s, t.s, t.n * 4);
+		rn_str_free(&t);
+		if (hit)
+			return i;
+	}
+	return 0;
+}
+
+/* 1: "род"/"ум"; a date: 2 day, 3 the day in the other calendar, 4 month, 5-10 the whole
+ * date in the other calendar, 11 year; 12-14 in digits; 15 month and 16 year; 17 a year
+ * alone; 18: "года", "г." */
 static int fix_born(const rn_match *m, rn_str *o, void *ctx)
 {
 	(void)ctx;
-	/* a patronymic or a surname of a woman shortly before */
-	static const char *const FEMALE[] = {"вна", "чна", "ова,", "ева,", "ина,", "ская,"};
-	size_t from = m->start[0] > 60 ? m->start[0] - 60 : 0;
-	int female = 0;
-	for (size_t k = 0; !female && k < sizeof FEMALE / sizeof *FEMALE; k++) {
-		rn_str s = {0};
-		if (rn_str_utf8(&s, FEMALE[k]) < 0)
-			return -1;
-		for (size_t i = from; !female && i + s.n <= m->start[0]; i++)
-			female = !memcmp(m->s + i, s.s, s.n * 4) &&
-			         (s.s[s.n - 1] == ',' || !rn_py_isalpha(m->s[i + s.n]));
-		rn_str_free(&s);
+	size_t n;
+	const uint32_t *head = rn_group(m, 1, &n);
+	int death = head[0] == U'у' || head[0] == U'У';
+	int upper = head[0] == U'У' || head[0] == U'Р';
+	/* "особый род. 1985…": the end of a sentence */
+	struct word before;
+	if (!upper && word_before(m, m->start[0], &before)) {
+		const cmorphy3_form *f;
+		int k = rn_mparse(before.s, before.n, &f);
+		if (k > 0 && rn_tag_has(f[0].tag, "ADJF") && rn_tag_has(f[0].tag, "masc"))
+			return keep(o, m);
 	}
-	return put_template(m, o, female ? "родилась в {o:lm:1} году"
-	                                 : "родился в {o:lm:1} году");
+	int g = person_gender(m);
+	int year_only = has(m, 17);
+	const char *text;
+	if (!death)
+		text = g == G_MASC ? (upper ? "Родился " : "родился ") :
+		       g == G_FEMN ? (upper ? "Родилась " : "родилась ") :
+		       year_only ? (upper ? "Год рождения " : "год рождения ") :
+		                   (upper ? "Дата рождения " : "дата рождения ");
+	else
+		text = g == G_MASC ? (upper ? "Умер " : "умер ") :
+		       g == G_FEMN ? (upper ? "Умерла " : "умерла ") :
+		       year_only ? (upper ? "Год смерти " : "год смерти ") :
+		                   (upper ? "Дата смерти " : "дата смерти ");
+	if (put(o, text) < 0)
+		return -1;
+
+	char num[16];
+	enum n2w_case day_case = g ? N2W_GENT : N2W_NOMN;
+	if (year_only) {
+		long y = case_number(m, 17, num, sizeof num);
+		if (g) {
+			if (put(o, "в ") < 0 || ordv(o, y, N2W_LOCT, N2W_MASC, 0) < 0 ||
+			    put(o, " году") < 0)
+				return -1;
+		} else if (ordv(o, y, N2W_NOMN, N2W_MASC, 0) < 0) {
+			return -1;
+		}
+	} else if (has(m, 15)) {
+		static const char *const LOCT[] = {"январе", "феврале", "марте", "апреле", "мае",
+			"июне", "июле", "августе", "сентябре", "октябре", "ноябре", "декабре"};
+		int mo = month_number(m, 15);
+		if ((g && put(o, "в ") < 0) || put(o, g ? LOCT[mo] : MONTH_NOM[mo]) < 0 ||
+		    rn_str_putc(o, ' ') < 0 ||
+		    ordv(o, case_number(m, 16, num, sizeof num), N2W_GENT, N2W_MASC, 0) < 0 ||
+		    put(o, " года") < 0)
+			return -1;
+	} else {
+		int digits = has(m, 12);
+		long d = case_number(m, digits ? 12 : 2, num, sizeof num);
+		long mo = digits ? case_number(m, 13, num, sizeof num) : month_number(m, 4) + 1;
+		if (ordv(o, d, day_case, N2W_NEUT, 0) < 0)
+			return -1;
+		/* "11 (23) июня": the day in both calendars */
+		if (has(m, 3) &&
+		    (rn_str_putc(o, ' ') < 0 || rn_str_putc(o, m->s[m->start[3] - 1]) < 0 ||
+		     ordv(o, case_number(m, 3, num, sizeof num), day_case, N2W_NEUT, 0) < 0 ||
+		     rn_str_putc(o, m->s[m->end[3]]) < 0))
+			return -1;
+		if (rn_str_putc(o, ' ') < 0 || put(o, MONTH_GEN[mo - 1]) < 0)
+			return -1;
+		if (has(m, 7)) {
+			long d2 = case_number(m, 7, num, sizeof num);
+			if (rn_str_putc(o, ' ') < 0 || gput(o, m, 6) < 0 ||
+			    ordv(o, d2, day_case, N2W_NEUT, 0) < 0 ||
+			    rn_str_putc(o, ' ') < 0 || gput(o, m, 8) < 0)
+				return -1;
+			if (has(m, 9) &&
+			    (rn_str_putc(o, ' ') < 0 ||
+			     ordv(o, case_number(m, 9, num, sizeof num), N2W_GENT, N2W_MASC, 0) < 0 ||
+			     put(o, " года") < 0))
+				return -1;
+			if (gput(o, m, 10) < 0)
+				return -1;
+		}
+		int yg = digits ? 14 : has(m, 11) ? 11 : 0;
+		if (yg && (rn_str_putc(o, ' ') < 0 ||
+		           ordv(o, case_number(m, yg, num, sizeof num), N2W_GENT, N2W_MASC, 0) < 0 ||
+		           put(o, " года") < 0))
+			return -1;
+	}
+	if (has(m, 18) && m->s[m->end[18] - 1] == '.' && ends_sentence(m, m->end[0]))
+		return rn_str_putc(o, '.');
+	return 0;
 }
 
 /* "Указом Николая 1.": a ruler's number written in arabic (a frequent slip). Written back
@@ -863,6 +1281,9 @@ static int fix_letter_f(const rn_match *m, rn_str *o, void *ctx)
 	"ма[йяюе]|июн[ьяюе]м?|июл[ьяюе]м?|августа|августе|августу|август|сентябр[ьяюе]м?|" \
 	"октябр[ьяюе]м?|ноябр[ьяюе]м?|декабр[ьяюе]м?)"
 #define T(pattern, template) {pattern, fix_template, template}
+#define BORN_HEAD "(?<![\\p{L}-])([Рр]од|[Уу]м)\\.[  ]?(?:в )?"
+#define MONTH_GENITIVE "января|февраля|марта|апреля|мая|июня|июля|августа|сентября|" \
+	"октября|ноября|декабря"
 
 static const struct {
 	const char *re;
@@ -952,8 +1373,14 @@ static const struct {
 	T("(?<![\\p{N}/.,])(" YEAR ")/(\\d\\d) (?=учебного(?![\\p{L}]))", "{o:gm:1} — {o:gm:2} "),
 	T("(?<![\\p{N}\\p{L}])—(?=(?:1[5-9]|20)\\d\\d(?![\\d]|[.,]\\d))", "— "),
 	T("(:\\s)—(?=\\d)", "$1— "),
-	{"\\(род\\. (" YEAR ")(?=\\))", fix_template, "(род. $1"},
-	{"(?<=\\()род\\. (" YEAR ")(?=\\))", fix_born, NULL},
+	{BORN_HEAD "(?:(\\d{1,2})(?: ?[\\[(](\\d{1,2})[\\])])? (" MONTH_GENITIVE ")"
+	 "( ?([\\[(])(\\d{1,2}) (" MONTH_GENITIVE ")(?: (" YEAR "))?([\\])]))?(?: (" YEAR "))?"
+	 "|(0[1-9]|[12]\\d|3[01])\\.(0[1-9]|1[0-2])\\.(" YEAR ")"
+	 "|(январ[ье]|феврал[ье]|марте?|апрел[ье]|ма[йе]|июн[ье]|июл[ье]|августе?|сентябр[ье]|"
+	 "октябр[ье]|ноябр[ье]|декабр[ье]) (" YEAR ")"
+	 "|(" YEAR "))(?![\\d-]|[.,:/]\\d)(?: ?(года|году|гг?\\.))?"
+	 "(?! ?(?:год|км|м|см|мм|кг|шт|руб|чел|экз|тыс|млн)(?![\\p{L}])|\\s?[—–-]\\s?\\d)",
+	 fix_born, NULL},
 	T("((?:Press|Publishing|Publishers|Books), )(" YEAR ")(?=[.;)]|$)", "$1{o:nm:2} год"),
 	T("((?<![\\p{L}])[Вв] )(" YEAR ")" DASH "(" YEAR ")(?![\\d]|-\\p{L}| ?(?:гг?\\.|год))",
 	  "$1{o:lm:2} — {o:lm:3}"),
