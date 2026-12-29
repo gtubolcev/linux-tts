@@ -4709,7 +4709,8 @@ static int fix_noun_ordinal(const rn_match *m, rn_str *o, void *ctx)
 	return gput(o, m, 3);
 }
 
-/* "-й" after every year of group 1, the rest of the match as it is */
+/* every year of group 1 as an ordinal, the rest of the match as it is. Words and not "-й":
+ * the reading of a suffix guesses the gender from the word after it */
 static int put_years(const rn_match *m, rn_str *o, size_t from, size_t to)
 {
 	for (size_t i = from; i < to;) {
@@ -4721,9 +4722,15 @@ static int put_years(const rn_match *m, rn_str *o, size_t from, size_t to)
 				return -1;
 			continue;
 		}
-		if (rn_str_put(o, m->s + i, k - i) < 0 ||
-		    (k - i == 4 && i >= m->start[1] && k <= m->end[1] && put(o, "-й") < 0))
+		if (k - i == 4 && i >= m->start[1] && k <= m->end[1]) {
+			long v = 0;
+			for (size_t d = i; d < k; d++)
+				v = v * 10 + rn_py_decimal(m->s[d]);
+			if (ordv(o, v, N2W_NOMN, N2W_MASC, 0) < 0)
+				return -1;
+		} else if (rn_str_put(o, m->s + i, k - i) < 0) {
 			return -1;
+		}
 		i = k;
 	}
 	return 0;
@@ -4761,6 +4768,72 @@ static int fix_year_run(const rn_match *m, rn_str *o, void *ctx)
 	               word_is(&w, " тираж тиражи цена цены высота мощность количество объём номера ")))
 		return keep(o, m);
 	return put_years(m, o, m->start[0], m->end[0]);
+}
+
+/* the year at [i, i + 4) of the match as an ordinal, what is before it from "from" as it is */
+static int put_year(const rn_match *m, rn_str *o, size_t from, size_t i, enum n2w_case c)
+{
+	long v = 0;
+	for (size_t d = i; d < i + 4; d++)
+		v = v * 10 + rn_py_decimal(m->s[d]);
+	return rn_str_put(o, m->s + from, i - from) < 0 || ordv(o, v, c, N2W_MASC, 0) < 0 ? -1 : 0;
+}
+
+/* "на играх 1998", "Кубка ЕКВ 2002": the year of an event, in the genitive. 1: the year */
+static int fix_event_year(const rn_match *m, rn_str *o, void *ctx)
+{
+	(void)ctx;
+	struct word w;
+	if (word_before(m, m->start[1], &w) &&
+	    word_is(&w, " в во на с со по до к ко из за от у о об около более менее свыше почти всего "
+	                "набрал набрала набрали получил получила получили собрал собрала собрали "
+	                "заработал составил составила составили достиг превысил "))
+		return keep(o, m);
+	return put_year(m, o, m->start[0], m->start[1], N2W_GENT);
+}
+
+/* a year of a list: at least two of the same shape in the text.
+ * "d": "2008 — Live", "c": ", 1911 Панамский канал" */
+static int fix_year_listed(const rn_match *m, rn_str *o, void *ctx)
+{
+	int dash = *(const char *)ctx == 'd', count = 0;
+	for (size_t i = 0; i + 7 <= m->n; i++) {
+		if ((m->s[i] != '1' && m->s[i] != '2') || rn_py_decimal(m->s[i + 1]) < 0 ||
+		    rn_py_decimal(m->s[i + 2]) < 0 || rn_py_decimal(m->s[i + 3]) < 0 || m->s[i + 4] != ' ')
+			continue;
+		uint32_t c = m->s[i + 5], d = m->s[i + 6];
+		if (dash ? (c == U'—' || c == U'–') && d == ' ' && i + 7 < m->n && m->s[i + 7] >= 'A' &&
+		           m->s[i + 7] <= 'Z'
+		         : i >= 2 && m->s[i - 2] == ',' && c >= U'А' && c <= U'Я')
+			count++;
+	}
+	if (count < 2)
+		return keep(o, m);
+	return put_year(m, o, m->start[0], m->start[0], N2W_NOMN);
+}
+
+/* "Городские имена, 1997." at the end of a text that does not speak of quantities */
+static int fix_year_last(const rn_match *m, rn_str *o, void *ctx)
+{
+	(void)ctx;
+	struct word w;
+	/* "7 марта, 2014" is a date, read by the older rules */
+	if (word_before(m, m->start[0] - 2, &w) &&
+	    word_is(&w, " января февраля марта апреля мая июня июля августа сентября октября ноября декабря "
+	                "january february march april may june july august september october november december "))
+		return keep(o, m);
+	for (size_t p = m->start[0]; p;) {
+		if (!word_before(m, p, &w)) {
+			p--;
+			continue;
+		}
+		if (word_is(&w, " тираж тиражи тиражом население населения цена цены цене количество "
+		                "количестве число числе всего около сумма суммы сумме стоимость стоимостью "
+		                "площадь высота длина вес "))
+			return keep(o, m);
+		p = w.start;
+	}
+	return put_year(m, o, m->start[0], m->start[0], N2W_NOMN);
 }
 
 /* "1956 II выставка", "1975 V Всесоюзная выставка", "Москва 1960 Выставка": 1: the year,
@@ -4801,6 +4874,40 @@ static int fix_exhibition(const rn_match *m, rn_str *o, void *ctx)
 
 /* before the older rules */
 static const struct rule RULES74[] = {
+	/* years without "год" */
+	{"[;—–] ((?:1[5-9]|20)\\d\\d)(?=, \\p{Lu}[\\p{L}-]+(?:, \\p{Lu}[\\p{L} -]+?)?(?:\\)| [—–] \\d))",
+	 fix_year_suffix, NULL},
+	{"(?i:(?<![\\p{L}])(?:играх|игр|кубка|кубке|кубок|чемпионата|чемпионате|чемпионат|первенства|первенстве|"
+	 "универсиады|универсиаде|олимпиады|олимпиаде|турнира|турнире))(?:\\s+\\(?[\\p{L}«»\"-]+\\)?){0,7}?"
+	 "\\s+(" YEAR4 ")(?=\\s*$|\\s*[;)(]|\\s*\\.(?!\\d)|\\s+и(?![\\p{L}])(?!\\s?\\d)|\\s+[А-ЯЁ])",
+	 fix_event_year, NULL},
+	{"(?<![\\p{L}-])(?:Москва|Санкт-Петербург|Петербург|Ленинград|Киев|Минск|Рига|Таллин|Тбилиси|Ереван|"
+	 "Казань|Екатеринбург|Свердловск|Новосибирск|Нижний Новгород|Горький|Самара|Пермь|Омск|Красноярск|"
+	 "Иркутск|Владивосток|Саратов|Воронеж|Ярославль|Одесса|Харьков|Львов|Париж|Лондон|Берлин|Мюнхен|"
+	 "Гамбург|Дрезден|Лейпциг|Рим|Милан|Венеция|Флоренция|Вена|Прага|Варшава|Будапешт|София|Белград|"
+	 "Амстердам|Брюссель|Мадрид|Барселона|Женева|Цюрих|Стокгольм|Хельсинки|Нью-Йорк|Чикаго|"
+	 "Токио|Пекин) (" YEAR4 ")(?= [«\"„]?[А-ЯЁ])", fix_year_suffix, NULL},
+	{"\\((" YEAR4 "(?:\\s?[—–-]\\s?" YEAR4 ")?)(?=, (?:посвящ|премьер|мировая премьер|заказ|новая ред|"
+	 "первая ред|вторая ред|окончат|запис|переработ|не окончен|не заверш|поставлен))",
+	 fix_year_suffix, NULL},
+	{"\\((" YEAR4 "\\s?[—–-]\\s?" YEAR4 "(?:(?:,| и) " YEAR4 "\\s?[—–-]\\s?" YEAR4 ")+)(?=\\))",
+	 fix_year_suffix, NULL},
+	{"^\\s*(" YEAR4 ")(?=\\)\\.?\\s*$)", fix_year_suffix, NULL},
+	{"\\((?:фильм|мультфильм|альбом|мини-альбом|сингл|песня|сериал|телесериал|роман|повесть|игра|саундтрек|"
+	 "опера|балет|спектакль), (" YEAR4 ")(?=\\))", fix_year_suffix, NULL},
+	{"[A-Za-z], (" YEAR4 ")(?=,? (?:концертн|макси|сингл|запись|альбом|мини-альбом|ремастер|переиздан|"
+	 "саундтрек|демо|EP(?![\\p{L}])))", fix_year_suffix, NULL},
+	{"(?:\\.\\s?[—–-]|,)\\s*((?:1[5-9]|20)\\d\\d)(?=\\.\\s?[—–-]\\s?(?:№|Vol|Bd|Band|"
+	 "[СPS]\\.\\s?\\d|\\d+\\s?pp?(?![\\p{L}])))", fix_year_suffix, NULL},
+	{"[A-Za-z\\]] (1\\d{3}\\s?[—–-]\\s?1\\d{3})(?=\\s*\\((?:англ|нем|фр|пол)\\.\\))", fix_year_suffix, NULL},
+	{"(?i:чемпион|победител|призёр|призер|обладател|финалист|лауреат)[^:.;\\d\\n]{0,60}:\\s*"
+	 "(" YEAR4 "(?:\\s*,\\s*" YEAR4 ")*)(?=\\s*$|\\s*[.;)(]|\\s+[А-ЯЁ]|\\s+победител|\\s+с сайта)",
+	 fix_year_suffix, NULL},
+	{"(?<![\\p{N}.,])(?<!\\p{N} [—–-] )(?:19|20)\\d\\d(?= [—–] [A-Z])", fix_year_listed, "d"},
+	{"(?m:^)\\s*(" YEAR4 ")(?= [—–] [А-ЯЁA-Z«])", fix_year_suffix, NULL},
+	{"(?<=, )(?:19|20)\\d\\d(?= [А-ЯЁ]\\p{Ll})", fix_year_listed, "c"},
+	{"(?<=\\), )((?:19|20)\\d\\d)(?= [А-ЯЁ]\\p{Ll})", fix_year_suffix, NULL},
+	{"(?<=\\p{L}, )(?:1[5-9]\\d\\d|20[0-2]\\d)(?=\\.?\\s*$)", fix_year_last, NULL},
 	{"(№\\s?\\d{1,4}) г\\.(?=\\s+[А-ЯЁ]\\p{Ll})", NULL, "\\1 города"},
 	{"(№\\s?\\d{1,4}) г\\.(?=[А-ЯЁ]\\p{Ll})", NULL, "\\1 города "},
 	{"(?<![\\p{L}\\p{N}.,])(\\d{1,3})([А-ЯЁ]{1,3})(\\d{1,4})((?:[А-ЯЁ]{1,3}\\d{0,3})*)(?![\\p{L}\\p{N}])",
