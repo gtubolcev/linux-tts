@@ -3911,15 +3911,26 @@ static int fix_name_of(const rn_match *m, rn_str *o, void *ctx)
 #define PER_NUMBER "^\\s?" PER_NAME "(?:,\\s?)?(?:(?:д\\.|дом)\\s?)?(?!(?:1[5-9]|20)\\d\\d)" \
 	"\\d{1,3}[а-яА-Я]?(?![\\p{L}\\p{N}-]|\\s?(?:т|с|кн|ч|изд)\\.)"
 
-static rn_re PER[4], PER_ABBR;
+/* what only a translation is followed by: a language, "и коммент.", the kind of work */
+#define PER_SURE "^\\s?(?:(?:с|со)\\s(?:[\\p{Ll}-]*кого(?!\\p{L})|(?:англ|нем|фр|франц|лат|латин|" \
+	"греч|др|итал|исп|кит|яп|япон|пол|польск|чеш|укр|белорус|швед|норв|дат|голл|нидерл|фин|венг|" \
+	"араб|перс|евр|португ|рус|болг|серб|лит|латыш|эст|груз|арм|азерб|тур|кор|санскр|старосл)\\.|" \
+	"(?:языка|латыни|иврита|идиша?|санскрита|фарси|хинди)(?!\\p{L}))|" \
+	"и\\s(?:коммент|примеч|предисл|вступ|послесл|ред|сост|обраб)|(?:авт|автора|мой|наш)(?!\\p{L})|" \
+	"(?:романа|книги|повести|рассказа|стихов|поэмы|пьесы|сочинений|произведени\\p{Ll}+)(?!\\p{L}))"
+/* "в пер. с 1 по 5 мая" is a period */
+#define PER_SPAN "^\\s?с\\s(?:\\d|начала|конца)"
+
+static rn_re PER[6], PER_ABBR;
 static pthread_once_t per_once = PTHREAD_ONCE_INIT;
 static int per_failed;
 
 static void per_compile(void)
 {
-	static const char *const re[4] = {PER_WORK, PER_AT, PER_AROUND, PER_NUMBER};
+	static const char *const re[6] = {PER_WORK,   PER_AT,   PER_AROUND,
+	                                  PER_NUMBER, PER_SURE, PER_SPAN};
 	char err[320];
-	for (int i = 0; i < 4; i++)
+	for (int i = 0; i < 6; i++)
 		if (rn_re_compile_ucp(&PER[i], re[i], err, sizeof err) < 0) {
 			fprintf(stderr, "rn-fixes: пер. rule %d: %s\n", i, err);
 			per_failed = 1;
@@ -3947,20 +3958,131 @@ static int per_kind(const rn_match *m)
 	return kind;
 }
 
+/* "Гранатный пер.", "в Гранатном пер.": the lane in the case of its name, NULL: no name */
+static const char *per_lane(const rn_match *m)
+{
+	static const struct {
+		const char32_t *end;
+		const char *lane;
+	} ENDS[] = {
+		{U"ий", "переулок"},  {U"ый", "переулок"},  {U"ой", "переулок"},
+		{U"ов", "переулок"},  {U"ев", "переулок"},  {U"ин", "переулок"},
+		{U"ом", "переулке"},  {U"ем", "переулке"},  {U"ому", "переулку"},
+		{U"ему", "переулку"}, {U"ого", "переулка"}, {U"его", "переулка"},
+		{U"ым", "переулком"}, {U"им", "переулком"},
+	};
+	struct word w;
+	if (!word_before(m, m->start[0], &w) || !rn_py_isupper(m->s[w.start]) || w.n < 4 ||
+	    word_is(&w, " русский английский немецкий новый полный "))
+		return NULL;
+	for (size_t i = 0; i < sizeof ENDS / sizeof *ENDS; i++) {
+		size_t n = 0;
+		while (ENDS[i].end[n])
+			n++;
+		if (!memcmp(w.s + w.n - n, ENDS[i].end, n * 4))
+			return ENDS[i].lane;
+	}
+	return NULL;
+}
+
+/* a name, a house number or "пол." after "пер.": not the plain case of a translation */
+static int per_named(const rn_match *m, size_t p)
+{
+	while (p < m->n && (rn_py_isspace(m->s[p]) || m->s[p] == ','))
+		p++;
+	if (p >= m->n)
+		return 0;
+	uint32_t c = m->s[p];
+	if (c >= U'0' && c <= U'9')
+		return 1;
+	size_t e = p;
+	while (e < m->n && (rn_py_isalpha(m->s[e]) || m->s[e] == '-'))
+		e++;
+	if (e == p || e - p >= 48)
+		return 0;
+	rn_str low = {0};
+	if (rn_py_lower(m->s + p, e - p, &low) < 0)
+		return 1;
+	struct word w = {.n = low.n < 47 ? low.n : 47};
+	memcpy(w.s, low.s, w.n * 4);
+	rn_str_free(&low);
+	int dot = e < m->n && m->s[e] == '.';
+	if (!rn_py_isupper(c))
+		return dot && word_is(&w, " пол д "); /* "пер. пол. XIX в.", "пер., д. 3" */
+	if (e - p == 1 && dot)
+		return 1; /* an initial */
+	return !word_is(&w, " он она оно они я мы вы это этот эта эти так также там здесь далее "
+	                    "но а и в на с если когда как что впрочем однако ");
+}
+
 static int fix_per(const rn_match *m, rn_str *o, void *ctx)
 {
 	(void)ctx;
 	pthread_once(&per_once, per_compile);
-	if (per_failed || per_kind(m) != 1)
+	if (per_failed)
 		return keep(o, m);
+	/* "пер., д. 3": the house number is taken along, the address pass would miss it */
+	size_t end = has(m, 2) ? m->start[0] + 4 : m->end[0];
+	int cap = m->s[m->start[0]] == U'П';
+	if (has(m, 1)) { /* "пер. и доп.": an edition reworked */
+		size_t at = o->n;
+		if (put(o, "переработанное и дополненное") < 0)
+			return -1;
+		if (cap)
+			o->s[at] = U'П';
+		return ends_sentence(m, end) ? rn_str_putc(o, '.') : 0;
+	}
+	rn_match x;
 	struct word w;
-	int in = word_before(m, m->start[0], &w) && word_is(&w, " в во ");
+	int before = word_before(m, m->start[0], &w);
+	int in = before && word_is(&w, " в во о об ");
+	int sure = rn_search(&PER[4], m->s + end, m->n - end < 40 ? m->n - end : 40, 0, &x) == 1;
+	int span = 0, plain = 0;
+	if (!sure) {
+		const char *lane = per_lane(m);
+		size_t p = end;
+		while (p < m->n && rn_py_isspace(m->s[p]))
+			p++;
+		if (lane && !(p < m->n && (m->s[p] == U'«' || m->s[p] == '"'))) {
+			if (put(o, lane) < 0)
+				return -1;
+			if (has(m, 2))
+				return put(o, ", дом");
+			return ends_sentence(m, end) && !per_named(m, end) ? rn_str_putc(o, '.') : 0;
+		}
+		if (has(m, 2) || per_kind(m) & 2)
+			return keep(o, m);
+		span = in && rn_search(&PER[5], m->s + end, m->n - end < 12 ? m->n - end : 12, 0, &x) == 1;
+		plain = !span && !per_named(m, end);
+		if (!span && !plain && per_kind(m) != 1)
+			return keep(o, m);
+	}
 	size_t at = o->n;
-	if (put(o, in ? "переводе" : "перевод") < 0)
+	size_t next = end;
+	while (next < m->n && rn_py_isspace(m->s[next]))
+		next++;
+	/* "354 с. (В пер.)" of a book's description is the hard cover */
+	int bound = in && m->s[w.start] == U'В' && (next >= m->n || m->s[next] == U')');
+	int many = before && w.n > 3 && (w.s[w.n - 1] == U'х' || w.s[w.n - 1] == U'е') &&
+	           (w.s[w.n - 2] == U'ы' || w.s[w.n - 2] == U'и');
+	const char *word = span                                           ? "период"
+	                   : bound                                        ? "переплёте"
+	                   : in                                           ? "переводе"
+	                   : many                                         ? (w.s[w.n - 1] == U'х'
+	                                                                     ? "переводов"
+	                                                                     : "переводы")
+	                   : before && word_is(&w, " по ")                ? "переводу"
+	                   : before && word_is(&w, " из от для без после ") ? "перевода"
+	                                                                  : "перевод";
+	if (put(o, word) < 0)
 		return -1;
-	if (m->s[m->start[0]] == U'П')
+	if (cap)
 		o->s[at] = U'П';
-	return rn_py_isspace(m->s[m->end[0]]) ? 0 : put(o, " ");
+	if (plain && ends_sentence(m, end))
+		return rn_str_putc(o, '.');
+	if (end < m->n && (rn_py_isalpha(m->s[end]) || m->s[end] == U'«' || m->s[end] == '"'))
+		return put(o, " ");
+	return 0;
 }
 
 static int hide_per(const rn_match *m, rn_str *o, void *ctx)
@@ -4006,7 +4128,7 @@ static const struct rule {
 	       "обновить|перевести)\\])"
 	{"(?<=[а-яёА-ЯЁ́])\\[" BR_TAG "([а-яё]{2,})\\]", NULL, "\\1"},
 	{"\\[" BR_TAG "([а-яё]{2,})\\](?=[а-яёА-ЯЁ])", NULL, "\\1"},
-	{"(?<![\\p{L}\\p{N}])[Пп]ер\\.(?=\\s?[«\"]?\\p{Lu})", fix_per, NULL},
+	{"(?<![\\p{L}\\p{N}])[Пп]ер\\.(?:( и доп\\.)|(,\\s?[Дд]\\.(?=\\s?\\d)))?", fix_per, NULL},
 	/* the wiki findings */
 	{"(?<![\\p{N}.,])10(?:\\^\\{(-?\\d{1,3})\\}|\\^(-?\\d{1,3})|(⁻?[⁰¹²³⁴⁵⁶⁷⁸⁹]+))(?:\\s?(м|км|кг|секунд|с|К)(?![\\p{L}\\p{N}²³/]))?", fix_power, NULL},
 	{"(?<=\\d)\\s?[⋅·∙×xх]\\s?10 (?=в )", fix_words, " на десять "},
