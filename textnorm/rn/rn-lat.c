@@ -549,6 +549,18 @@ static int word_reading(const rn_str *w, int capital, rn_str *out)
 	if (english_reading(w, out) < 0)
 		return -1;
 	size_t n = w->n, m = out->n;
+	/* R73: the ending of "-ses" and "-ces" is hard, as in "releases"; "analyses" and
+	 * "theses" have a long vowel and stay */
+	if ((rn_fixes & RN_FIX_LAT_SES) && n > 3 && w->s[n - 1] == 's' && w->s[n - 2] == 'e' &&
+	    (w->s[n - 3] == 's' || w->s[n - 3] == 'c') && !(n > 4 && w->s[n - 4] == 'y') &&
+	    !(n > 5 && w->s[n - 4] == 'e' && w->s[n - 5] == 'h') && m >= 3) {
+		uint32_t *t = out->s + m - 3;
+		if ((t[0] == 0x441 || t[0] == 0x437) && (t[1] == 0x438 || t[1] == 0x44D) &&   /* с з, и э */
+		    (t[2] == 0x437 || t[2] == 0x441)) {                                       /* з с */
+			t[1] = 0x44D;
+			t[2] = 0x441;
+		}
+	}
 	int plural = n > 4 && w->s[n - 1] == 's';
 	size_t e = n - plural;
 	if ((rn_fixes & RN_FIX_LAT_ING) && e > 3 && w->s[e - 3] == 'i' && w->s[e - 2] == 'n' && w->s[e - 1] == 'g') {

@@ -96,6 +96,7 @@ Examples marked "core" are from the oracle output `tests/golden/core.jsonl.zst`.
 | R70 | units are matched ignoring case when the exact form is unknown | "210 Нм", "210 Н·м" → "нанометров"; "Н⋅м", "Н*м" not read | fixed, `RN_FIX_NEWTON_METRE` |
 | R71 | an acronym is read as one word or left to the synthesizer by its shape | "СТЭМ" → "эстэээм", "ГУП" → "гупэ", "АМН", "ЭЭГ" left as is | fixed for a checked list, `RN_FIX_ABBR_DICT` |
 | R72 | Latin file names and codes are read as words | "ru" → "арю"; ".apk" → ".Эпк"; "en_US" → "эн_юю эс"; "releases" → "рилисиз" with a soft "с" | fixed, `RN_FIX_FILES`: extensions from a table, locale codes, "_" between Latin words; "ru", "apk", "release" in the word table |
+| R73 | The English ending "-ses", "-ces" is read soft | "prices" → "прайсиз", "houses" → "хаусиз" | fixed, `RN_FIX_LAT_SES`: "сэс", the user's choice; "analyses", "theses" stay |
 
 ## pymorphy3 (`cmorphy3/`)
 

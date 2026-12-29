@@ -52,6 +52,7 @@ extern unsigned long long rn_fixes;
 #define RN_FIX_NEWTON_METRE 0x80000000000ull /* R70, "210 Нм" are not nanometres */
 #define RN_FIX_ABBR_DICT 0x100000000000ull /* R71, "АМН" → "аэм+эн", "ГУП" → "гуп" */
 #define RN_FIX_FILES 0x200000000000ull  /* R72, ".apk", "en_US" by the letters, "ru" as "ру" */
+#define RN_FIX_LAT_SES 0x400000000000ull /* R73, "prices" → "прайсэс", a hard "с" */
 #define RN_FIX_DATE_NOMN 0x40000000u   /* R3, "Сегодня 23 ноября." → "двадцать третье" */
 #define RN_FIX_ABBR_READ 0x80000000u   /* R35, "ГИБДД" → "гибэдэд+э", "Гашек Я." → "Гашек, йа" */
 
