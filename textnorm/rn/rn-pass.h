@@ -34,6 +34,7 @@ int rn_counted_noun_follows(const uint32_t *s, size_t n, size_t mstart, size_t e
 int rn_run_so(const rn_str *in, rn_str *out);
 /* R55 (RN_FIX_TEXTS, rn-fixes.c): rewrites in front of the passes; not in the oracle */
 int rn_fix_texts(const rn_str *in, rn_str *out);
+int rn_protect_per(const rn_str *in, rn_str *out, rn_ph *ph);
 /* run_numerals of normalizer.py with the tts() options (rn-nrun.c) */
 int rn_run_numerals(const rn_str *in, rn_str *out);
 int rn_run_abbreviations(const rn_str *in, rn_str *out);

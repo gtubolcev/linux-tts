@@ -3894,6 +3894,93 @@ static int fix_name_of(const rn_match *m, rn_str *o, void *ctx)
 	return ordv(o, v, N2W_GENT, N2W_MASC, 0);
 }
 
+/* ---- "пер.": a translation, a lane, or neither ---- */
+
+#define PER_NAME "(?:\\p{Lu}[\\p{Ll}-]*\\.?\\s?){1,4}"
+
+/* the signs of a translation before "пер.": "/", a quoted title, a kind of work */
+#define PER_WORK "(?:/\\s?|[»\"”]\\s?[,.]?\\s?)$|(?<!\\p{L})(?i:роман(?:а|е|у|ом|ы)?|" \
+	"рассказ\\p{Ll}{0,3}|повест\\p{Ll}{0,3}|стихи|стихов|стихах|стихотворени\\p{Ll}{1,3}|" \
+	"поэм\\p{Ll}{0,2}|пьес\\p{Ll}{0,2})(?!\\p{L})"
+/* the signs of a lane: a preposition just before, an address around, a house number after */
+#define PER_AT "(?<!\\p{L})(?i:на|по|угол|угла|углу)\\s$"
+#define PER_AROUND "(?<!\\p{L})(?:(?i:ул\\.|улиц\\p{Ll}*|дом[ауе]?|адрес\\p{Ll}{0,2}|жил[аи]?)(?!\\p{L})|" \
+	"(?i:д\\.)\\s?\\d)"
+#define PER_NUMBER "^\\s?" PER_NAME "(?:,\\s?)?(?:(?:д\\.|дом)\\s?)?(?!(?:1[5-9]|20)\\d\\d)" \
+	"\\d{1,3}[а-яА-Я]?(?![\\p{L}\\p{N}-]|\\s?(?:т|с|кн|ч|изд)\\.)"
+
+static rn_re PER[4], PER_ABBR;
+static pthread_once_t per_once = PTHREAD_ONCE_INIT;
+static int per_failed;
+
+static void per_compile(void)
+{
+	static const char *const re[4] = {PER_WORK, PER_AT, PER_AROUND, PER_NUMBER};
+	char err[320];
+	for (int i = 0; i < 4; i++)
+		if (rn_re_compile_ucp(&PER[i], re[i], err, sizeof err) < 0) {
+			fprintf(stderr, "rn-fixes: пер. rule %d: %s\n", i, err);
+			per_failed = 1;
+		}
+	if (rn_re_compile_ucp(&PER_ABBR, "(?<![\\p{L}\\p{N}])[Пп]ер\\.(?=\\s?[«\"]?\\p{Lu})",
+	                      err, sizeof err) < 0)
+		per_failed = 1;
+}
+
+/* bit 1: the text says translation, bit 2: it says lane */
+static int per_kind(const rn_match *m)
+{
+	size_t at = m->start[0], end = m->end[0];
+	size_t a = at > 60 ? at - 60 : 0;
+	size_t b = end + 60 < m->n ? end + 60 : m->n;
+	rn_match x;
+	int kind = 0;
+	if (rn_search(&PER[0], m->s + a, at - a, 0, &x) == 1)
+		kind |= 1;
+	if (rn_search(&PER[1], m->s + a, at - a, 0, &x) == 1 ||
+	    rn_search(&PER[2], m->s + a, at - a, 0, &x) == 1 ||
+	    rn_search(&PER[2], m->s + end, b - end, 0, &x) == 1 ||
+	    rn_search(&PER[3], m->s + end, b - end, 0, &x) == 1)
+		kind |= 2;
+	return kind;
+}
+
+static int fix_per(const rn_match *m, rn_str *o, void *ctx)
+{
+	(void)ctx;
+	pthread_once(&per_once, per_compile);
+	if (per_failed || per_kind(m) != 1)
+		return keep(o, m);
+	struct word w;
+	int in = word_before(m, m->start[0], &w) && word_is(&w, " в во ");
+	size_t at = o->n;
+	if (put(o, in ? "переводе" : "перевод") < 0)
+		return -1;
+	if (m->s[m->start[0]] == U'П')
+		o->s[at] = U'П';
+	return rn_py_isspace(m->s[m->end[0]]) ? 0 : put(o, " ");
+}
+
+static int hide_per(const rn_match *m, rn_str *o, void *ctx)
+{
+	if (per_kind(m) == 2)
+		return keep(o, m);
+	long p = rn_ph_alloc(ctx, m->s + m->start[0], m->end[0] - m->start[0]);
+	if (p < 0)
+		return -1;
+	return p ? rn_str_putc(o, (uint32_t)p) : keep(o, m);
+}
+
+/* "пер." with no clear sign of a lane stays as written: the address pass would
+ * make every one of them "переулок" */
+int rn_protect_per(const rn_str *in, rn_str *out, rn_ph *ph)
+{
+	pthread_once(&per_once, per_compile);
+	if (per_failed || rn_ph_init(ph, RN_PH_LANE_ABBR, in->s, in->n) < 0)
+		return -1;
+	return rn_sub(&PER_ABBR, in->s, in->n, hide_per, ph, 0, out) < 0 ? -1 : 0;
+}
+
 #define R "[IVXL]+"
 #define ROMAN "(?<![\\p{L}\\p{N}])"
 #define MONTH "(?:января|февраля|марта|апреля|мая|июня|июля|августа|сентября|октября|" \
@@ -3909,6 +3996,13 @@ static const struct rule {
 } RULES[] = {
 	{"(?<![\\p{L}])((?:[A-Z]\\. ?){1,3})(?=([A-ZÀ-Þ]\\p{Ll}+))", fix_latin_initials, NULL},
 	{"(?m:^)([ \\t]*)([IVXCDM])(?=\\.\\s?(?:\\p{Latin}{2}|\\p{Latin}\\.|\\p{Lu}\\.))", fix_initial, NULL},
+	/* editorial brackets inside a word, "18 л[ет]", "г[осподи]н": one word; a single letter
+	 * may be a footnote, and so are the tags of an editor */
+#define BR_TAG "(?!(?:уточнить|уточнение|источник|источники|стиль|прояснить|неясно|термин|" \
+	       "обновить|перевести)\\])"
+	{"(?<=[а-яёА-ЯЁ́])\\[" BR_TAG "([а-яё]{2,})\\]", NULL, "\\1"},
+	{"\\[" BR_TAG "([а-яё]{2,})\\](?=[а-яёА-ЯЁ])", NULL, "\\1"},
+	{"(?<![\\p{L}\\p{N}])[Пп]ер\\.(?=\\s?[«\"]?\\p{Lu})", fix_per, NULL},
 	/* the wiki findings */
 	{"(?<![\\p{N}.,])10(?:\\^\\{(-?\\d{1,3})\\}|\\^(-?\\d{1,3})|(⁻?[⁰¹²³⁴⁵⁶⁷⁸⁹]+))(?:\\s?(м|км|кг|секунд|с|К)(?![\\p{L}\\p{N}²³/]))?", fix_power, NULL},
 	{"(?<=\\d)\\s?[⋅·∙×xх]\\s?10 (?=в )", fix_words, " на десять "},

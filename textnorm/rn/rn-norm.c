@@ -47,7 +47,7 @@ int rn_run_pipeline(const rn_str *in, rn_str *out)
 		rn_remove_numeric_footnotes, rn_run_dates_time, rn_run_years, rn_run_numerals,
 		rn_run_abbreviations, rn_run_latinization, rn_run_finalize,
 	};
-	rn_ph paths = {0}, overlong = {0};
+	rn_ph paths = {0}, overlong = {0}, lanes = {0};
 	rn_str t = {0}, u = {0};
 	int r = -1;
 	if (rn_str_put(&t, in->s, in->n) < 0 || (!t.s && rn_str_put(&t, NULL, 0) < 0) ||
@@ -70,10 +70,18 @@ int rn_run_pipeline(const rn_str *in, rn_str *out)
 	rn_str_free(&t);
 	t = u;
 	u = (rn_str){0};
+	if (rn_fixes & RN_FIX_TEXTS) {
+		if (rn_protect_per(&t, &u, &lanes) < 0 || (!u.s && rn_str_put(&u, NULL, 0) < 0))
+			goto done;
+		rn_str_free(&t);
+		t = u;
+		u = (rn_str){0};
+	}
 	for (size_t i = 0; i < sizeof middle / sizeof *middle; i++)
 		if (step(middle[i], &t) < 0)
 			goto done;
-	if (restore(&overlong, &t) < 0 || restore(&paths, &t) < 0)
+	if (((rn_fixes & RN_FIX_TEXTS) && restore(&lanes, &t) < 0) ||
+	    restore(&overlong, &t) < 0 || restore(&paths, &t) < 0)
 		goto done;
 	if ((rn_fixes & RN_FIX_SO) && step(rn_run_so, &t) < 0)
 		goto done;
@@ -81,6 +89,7 @@ int rn_run_pipeline(const rn_str *in, rn_str *out)
 done:
 	rn_ph_free(&paths);
 	rn_ph_free(&overlong);
+	rn_ph_free(&lanes);
 	rn_str_free(&t);
 	rn_str_free(&u);
 	return r;
