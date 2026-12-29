@@ -7,6 +7,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "rn-lat.h"
 #include "rn-morph.h"
 #include "rn-mx.h"
 #include "rn-num.h"
@@ -196,7 +197,7 @@ static const struct {
 	{"форум", 0},       {"чтение", 0},      {"биеннале", 0},   {"салон", 0},
 	{"чемпионат", 0},   {"кубок", 0},       {"мемориал", 0},   {"фаза", 0},
 	{"стадия", 0},      {"пленум", 0},      {"интернационал", 0}, {"триместр", 0},
-	{"ассамблея", 0},   {"Дума", 0},        {"дума", 0},
+	{"ассамблея", 0},   {"Дума", 0},        {"дума", 0},        {"династия", 0},
 	{"округ", 0},          {"место", 0},     {"война", 0},
 };
 
@@ -414,7 +415,7 @@ static const struct {
 	{"Йиндржих", 'c'}, {"Сагиб", 'c'},    {"Сахиб", 'c'},    {"Девлет", 'c'},
 	{"Саадет", 'c'},   {"Ислям", 'c'},    {"Арслан", 'c'},   {"Менгли", 'n'},
 	{"Гази", 'n'},
-	{"Адеодат", 'c'},  {"Каликст", 'c'},  {"Каллист", 'c'},  {"Келестин", 'c'},
+	{"Ирод", 'c'},     {"Иеровоам", 'c'}, {"Адеодат", 'c'},  {"Каликст", 'c'},  {"Каллист", 'c'},  {"Келестин", 'c'},
 	{"Целестин", 'c'}, {"Марцелл", 'c'},  {"Маркелл", 'c'},  {"Сикст", 'c'},
 	{"Феодор", 'c'},   {"Луци", 'y'},     {"Пасхали", 'y'},
 	{"Рамсес", 'c'},   {"Тутмос", 'c'},   {"Аменхотеп", 'c'}, {"Птолеме", 'y'},
@@ -1066,7 +1067,8 @@ static int fix_noun_roman(const rn_match *m, rn_str *o, void *ctx)
 		static const char *const DIVISIONS = " часть пункт приложение раздел статья "
 			"параграф глава книга ";
 		static const char *const NOUNS = " часть пункт приложение раздел статья параграф "
-			"глава книга таблица тип серия класс категория степень группа стадия фаза ";
+			"глава книга таблица тип серия класс категория степень группа стадия фаза "
+			"акт действие сцена картина явление ";
 		rn_str lemma = {0};
 		struct word w = {.n = 0};
 		if (rn_pos(f[i].tag) != rn_g.NOUN || rn_str_utf8(&lemma, f[i].normal_form) < 0)
@@ -3989,6 +3991,8 @@ int rn_protect_per(const rn_str *in, rn_str *out, rn_ph *ph)
 	     "пер\\.|переул\\p{Ll}*|пл\\.|площад\\p{Ll}*|наб\\.|набережн\\p{Ll}*|ш\\.|шоссе|" \
 	     "д\\.|дом\\p{Ll}{0,2}|корп\\.|бульвар\\p{Ll}*|б-р)"
 
+#include "rn-fixes-cases.h"
+
 static const struct rule {
 	const char *re;
 	rn_repl_fn fn;
@@ -4355,7 +4359,7 @@ static const struct rule {
 	{"(?<=[—–] )(\\d{1,4})[—–-](\\d{1,4}) с\\.", fix_last_pages, NULL},
 	/* volumes, pages, counts */
 	{"(?<![\\p{L}\\p{N}.,—–-])(\\d{1,4}) p\\.(?![\\p{L}])", fix_page_count, NULL},
-	{"(?<![\\p{L}])(Т\\.|[Тт]ом) (\\d{1,3})(?=\\s*(?:[.—]|– |,|\\)|$))", fix_volume, NULL},
+	{"(?<![\\p{L}])(Т\\.|[Тт]ом) (\\d{1,3})(?=\\s*(?:\\.(?!\\d)|—|– |,(?!\\d)|\\)|$))", fix_volume, NULL},
 	{"(?<![\\p{L}])т\\.\\s*(?=\\d+\\s*[—–-]\\s*\\d)", fix_words, "тома "},
 	{"(?<![\\p{L}\\p{N}.,])([ВвУу] )?(\\d{1,3}) т\\.(?![\\p{L}])", fix_tonnes_volumes, NULL},
 	{"(?<![\\p{L}\\p{N}.,])(\\d{1,4}) (кн|доп|муж|жен)\\.(?![\\p{L}])", fix_counted, NULL},
@@ -4400,7 +4404,8 @@ static const struct rule {
 	 "раунд\\p{Ll}{0,3}|сезон\\p{Ll}{0,3}|форум\\p{Ll}{0,3}|чтени\\p{Ll}{1,3}|биеннале|"
 	 "салон\\p{Ll}{0,3}|чемпионат\\p{Ll}{0,3}|куб[ко]\\p{Ll}{0,3}|мемориал\\p{Ll}{0,3}|"
 	 "фаз\\p{Ll}{0,3}|стади\\p{Ll}{1,3}|пленум\\p{Ll}{0,3}|интернационал\\p{Ll}{0,3}|"
-	 "триместр\\p{Ll}{0,3}|округ\\p{Ll}{0,3}|мест\\p{Ll}{0,2}|войн\\p{Ll}{0,2}|ассамбле\\p{Ll}{1,3}|дум\\p{Ll}{1,3}))(?![\\p{L}])",
+	 "триместр\\p{Ll}{0,3}|округ\\p{Ll}{0,3}|мест\\p{Ll}{0,2}|войн\\p{Ll}{0,2}|ассамбле\\p{Ll}{1,3}|дум\\p{Ll}{1,3}|"
+	 "династи\\p{Ll}{1,3}))(?![\\p{L}])",
 	 fix_roman_noun, NULL},
 	{"(?<![\\p{L}\\p{N}.,/-])(?<!\\p{N}[—–])(\\d{1,2}) (ранга|гильдии|созыва|разряда|степени|"
 	 "степенью|класса)(?![\\p{L}])", fix_rank_digit, NULL},
@@ -4480,13 +4485,18 @@ static const char *const HOUSE[] = {
 #define NRULES (sizeof RULES / sizeof *RULES)
 #define NHOUSE (sizeof HOUSE / sizeof *HOUSE)
 
-static rn_re RE[NRULES], HRE[NHOUSE];
+static rn_re RE[NRULES], HRE[NHOUSE], CRE[NCASES];
 static int failed;
 static pthread_once_t once = PTHREAD_ONCE_INIT;
 
 static void compile(void)
 {
 	char err[320];
+	for (size_t i = 0; i < NCASES; i++)
+		if (rn_re_compile_ucp(&CRE[i], CASE_RULES[i].re, err, sizeof err) < 0) {
+			fprintf(stderr, "rn-fixes: case rule %zu: %s\n", i, err);
+			failed = 1;
+		}
 	for (size_t i = 0; i < NRULES; i++) {
 		if (!RULES[i].fn && !RULES[i].ctx)
 			continue;
@@ -4510,6 +4520,8 @@ int rn_fix_texts(const rn_str *in, rn_str *out)
 	rn_mx_trim();
 	rn_str cur = {0};
 	int r = rn_str_put(&cur, in->s, in->n);
+	for (size_t i = 0; !r && i < NCASES; i++)
+		r = rn_resub(&CRE[i], &cur, CASE_RULES[i].fn, (void *)CASE_RULES[i].ctx) < 0;
 	for (size_t i = 0; !r && i < NRULES; i++) {
 		if (!RULES[i].fn && !RULES[i].ctx) {
 			for (size_t k = 0; !r && k < NHOUSE; k++)
