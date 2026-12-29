@@ -3961,7 +3961,7 @@ static int per_kind(const rn_match *m)
 /* "Гранатный пер.", "в Гранатном пер.": the lane in the case of its name, NULL: no name */
 static const char *per_lane(const rn_match *m)
 {
-	static const struct {
+	struct rule {
 		const char32_t *end;
 		const char *lane;
 	} ENDS[] = {
@@ -4115,11 +4115,13 @@ int rn_protect_per(const rn_str *in, rn_str *out, rn_ph *ph)
 
 #include "rn-fixes-cases.h"
 
-static const struct rule {
+struct rule {
 	const char *re;
 	rn_repl_fn fn;
 	const char *ctx;
-} RULES[] = {
+};
+
+static const struct rule RULES[] = {
 	{"(?<![\\p{L}])((?:[A-Z]\\. ?){1,3})(?=([A-ZÀ-Þ]\\p{Ll}+))", fix_latin_initials, NULL},
 	{"(?m:^)([ \\t]*)([IVXCDM])(?=\\.\\s?(?:\\p{Latin}{2}|\\p{Latin}\\.|\\p{Lu}\\.))", fix_initial, NULL},
 	/* editorial brackets inside a word, "18 л[ет]", "г[осподи]н": one word; a single letter
@@ -4604,10 +4606,248 @@ static const char *const HOUSE[] = {
 	"((?<![\\p{L}])(?:а|бэ|вэ|гэ|дэ|е)(?:, | и ))(\\d{1,4})([А-Е])(?![\\p{L}\\p{N}])",
 };
 
+/* ---- R74 ---- */
+
+/* several capitals are left for the reading of abbreviations ("2ТЭ10"), unless they are a
+ * unit: "9А39МБ" */
+static int abbreviation(const uint32_t *s, size_t n)
+{
+	static const char32_t *const UNITS[] = {
+		U"ГБ", U"ГВ", U"ГЦ", U"ДМ", U"КА", U"КБ", U"КВ", U"КГ", U"КМ", U"МА", U"МБ",
+		U"МВ", U"МГ", U"МК", U"МЛ", U"ММ", U"МН", U"НМ", U"ПА", U"СМ", U"ТБ",
+	};
+	if (n < 2)
+		return 0;
+	for (size_t u = 0; u < sizeof UNITS / sizeof *UNITS; u++)
+		if (n == 2 && s[0] == UNITS[u][0] && s[1] == UNITS[u][1])
+			return 0;
+	return 1;
+}
+
+/* "11Ф627": a designation, its letters are named and never units */
+static int fix_designation(const rn_match *m, rn_str *o, void *ctx)
+{
+	(void)ctx;
+	size_t n;
+	const uint32_t *x = rn_group(m, 2, &n);
+	/* "50Х50" is a size */
+	if (n == 1 && x[0] == U'Х' && has(m, 3) && (!has(m, 4) || m->start[4] == m->end[4]))
+		return keep(o, m);
+	int first = 1;
+	for (size_t i = m->start[0]; i < m->end[0];) {
+		if (rn_py_decimal(m->s[i]) < 0) {
+			size_t e = i;
+			while (e < m->end[0] && rn_py_decimal(m->s[e]) < 0)
+				e++;
+			int whole = abbreviation(m->s + i, e - i);
+			if (whole && !first && rn_str_putc(o, ' ') < 0)
+				return -1;
+			for (; i < e; i++, first = 0)
+				if (whole ? rn_str_putc(o, m->s[i]) < 0
+				          : (!first && rn_str_putc(o, ' ') < 0) || spell(o, m->s[i]) < 0)
+					return -1;
+			continue;
+		}
+		long v = 0;
+		while (i < m->end[0] && rn_py_decimal(m->s[i]) == 0) {
+			if ((!first && rn_str_putc(o, ' ') < 0) || put(o, "ноль") < 0)
+				return -1;
+			first = 0;
+			i++;
+		}
+		int digits = 0;
+		for (; i < m->end[0] && rn_py_decimal(m->s[i]) >= 0; i++, digits++)
+			v = v * 10 + rn_py_decimal(m->s[i]);
+		if (digits && ((!first && rn_str_putc(o, ' ') < 0) || cardv(o, v, N2W_NOMN, N2W_MASC) < 0))
+			return -1;
+		first = 0;
+	}
+	return 0;
+}
+
+/* "SS-B-3A": 1: up to the number, 2: the letters after it */
+static int fix_suffix_letters(const rn_match *m, rn_str *o, void *ctx)
+{
+	(void)ctx;
+	size_t n;
+	const uint32_t *l = rn_group(m, 2, &n);
+	if (gput(o, m, 1) < 0)
+		return -1;
+	for (size_t i = 0; i < n; i++)
+		if (rn_str_putc(o, ' ') < 0 || spell(o, l[i]) < 0)
+			return -1;
+	return 0;
+}
+
+/* "1 редакции", "44 номер": the ordinal. 1: the number, 2: the noun, 3: its ending */
+static int fix_noun_ordinal(const rn_match *m, rn_str *o, void *ctx)
+{
+	int number_noun = ctx != NULL;
+	char num[16];
+	long v = number(m, 1, num, sizeof num);
+	size_t n;
+	const uint32_t *e = rn_group(m, 3, &n);
+	uint32_t last = n ? e[n - 1] : 0;
+	int teen = v % 100 >= 11 && v % 100 <= 14;
+	struct word w;
+	int before = word_before(m, m->start[0], &w);
+	const char *suffix;
+	if (number_noun) {
+		suffix = !n ? "-й" : last == U'у' ? "-му" : "-м";
+		/* "в отеле 21 номер" counts rooms; "под 21 номером" does not */
+		if (v % 10 == 1 && !teen && (!n || (last == U'м' && !(before && word_is(&w, " под ")))))
+			return keep(o, m);
+	} else {
+		suffix = last == U'я' ? "-я" : last == U'ю' ? "-ю" : "-й";
+		/* "2 редакции газеты" are two */
+		if (last == U'и' && v >= 2 && v <= 4 &&
+		    !(before && word_is(&w, " в во из по энциклопедия энциклопедии издания издание словарь словаря ")))
+			return keep(o, m);
+	}
+	if (gput(o, m, 1) < 0 || put(o, suffix) < 0 || rn_str_putc(o, ' ') < 0 || gput(o, m, 2) < 0)
+		return -1;
+	return gput(o, m, 3);
+}
+
+/* "-й" after every year of group 1, the rest of the match as it is */
+static int put_years(const rn_match *m, rn_str *o, size_t from, size_t to)
+{
+	for (size_t i = from; i < to;) {
+		size_t k = i;
+		while (k < to && rn_py_decimal(m->s[k]) >= 0)
+			k++;
+		if (k == i) {
+			if (rn_str_putc(o, m->s[i++]) < 0)
+				return -1;
+			continue;
+		}
+		if (rn_str_put(o, m->s + i, k - i) < 0 ||
+		    (k - i == 4 && i >= m->start[1] && k <= m->end[1] && put(o, "-й") < 0))
+			return -1;
+		i = k;
+	}
+	return 0;
+}
+
+static int fix_year_suffix(const rn_match *m, rn_str *o, void *ctx)
+{
+	(void)ctx;
+	return put_years(m, o, m->start[0], m->end[0]);
+}
+
+/* "(2003, 2004)", "Чемпион: 2014, 2015": a list of years, rising and close. A list with no
+ * comma is a range, read by the older rules. 1: the list */
+static int fix_year_run(const rn_match *m, rn_str *o, void *ctx)
+{
+	int comma = 0;
+	long prev = 0, v = 0;
+	for (size_t i = m->start[1]; i <= m->end[1]; i++) {
+		int d = i < m->end[1] ? rn_py_decimal(m->s[i]) : -1;
+		if (i < m->end[1] && m->s[i] == ',')
+			comma = 1;
+		if (d >= 0) {
+			v = v * 10 + d;
+			continue;
+		}
+		if (v) {
+			if (prev && (v <= prev || v - prev > 40))
+				return keep(o, m);
+			prev = v;
+			v = 0;
+		}
+	}
+	struct word w;
+	if (!comma || (ctx && word_before(m, m->start[0], &w) &&
+	               word_is(&w, " тираж тиражи цена цены высота мощность количество объём номера ")))
+		return keep(o, m);
+	return put_years(m, o, m->start[0], m->end[0]);
+}
+
+/* "1956 II выставка", "1975 V Всесоюзная выставка", "Москва 1960 Выставка": 1: the year,
+ * 2: the Roman number, 3: the noun */
+static int fix_exhibition(const rn_match *m, rn_str *o, void *ctx)
+{
+	(void)ctx;
+	size_t n;
+	const uint32_t *noun = rn_group(m, 3, &n);
+	int fem = n && noun[n - 1] == U'а';
+	if (has(m, 1) && m->start[1] != m->end[1]) {
+		struct word w;
+		/* "В 1960 ...", "Всего 2000 ...": a capital word that is not a place */
+		if (word_before(m, m->start[1], &w) &&
+		    (!rn_py_isupper(m->s[w.start]) || w.n < 3 ||
+		     word_is(&w, " для после около всего начиная более менее свыше эти ещё еще ")))
+			return keep(o, m);
+		if (gput(o, m, 1) < 0 || put(o, has(m, 2) ? "-й, " : "-й ") < 0)
+			return -1;
+	}
+	if (has(m, 2) && m->start[2] != m->end[2]) {
+		long roman = 0, next = 0;
+		for (size_t i = m->end[2]; i-- > m->start[2];) {
+			long v = m->s[i] == U'I' ? 1 : m->s[i] == U'V' ? 5 : m->s[i] == U'X' ? 10 : 0;
+			roman += v < next ? -v : v;
+			if (v)
+				next = v;
+		}
+		if (ordv(o, roman, N2W_NOMN, fem ? N2W_FEMN : N2W_MASC, 0) < 0 || put(o, " ") < 0)
+			return -1;
+	}
+	return 0;
+}
+
+#define YEAR4 "(?:19|20)\\d\\d"
+#define YEARS YEAR4 "(?:\\s*[,—–-]\\s*" YEAR4 ")+"
+#define NOT_IN_NAME "(?<![\\p{L}\\p{N}./_-])"
+
+/* before the older rules */
+static const struct rule RULES74[] = {
+	{"(№\\s?\\d{1,4}) г\\.(?=\\s+[А-ЯЁ]\\p{Ll})", NULL, "\\1 города"},
+	{"(№\\s?\\d{1,4}) г\\.(?=[А-ЯЁ]\\p{Ll})", NULL, "\\1 города "},
+	{"(?<![\\p{L}\\p{N}.,])(\\d{1,3})([А-ЯЁ]{1,3})(\\d{1,4})((?:[А-ЯЁ]{1,3}\\d{0,3})*)(?![\\p{L}\\p{N}])",
+	 fix_designation, NULL},
+	{"(?<![\\p{L}\\p{N}])([A-ZА-ЯЁ]{1,4}(?:-[A-ZА-ЯЁ]{1,3})*-\\d{1,4})([A-Z])(?![\\p{L}\\p{N}])",
+	 fix_suffix_letters, NULL},
+	{"(?<![\\p{L}\\p{N}.,])(\\d{1,3})(Х)(?![\\p{L}\\p{N}])(?!\\s?(?i:год))", fix_designation, NULL},
+	{"(?<![\\p{L}\\p{N}.,])221[BbБб](?![\\p{L}\\p{N}])", fix_words, "221 бэ"},
+	{"(?<![\\p{L}])([Нн]а )(\\d{1,3}) месте(?![\\p{L}])", NULL, "\\1\\2-м месте"},
+	{"(?<![\\p{L}])((?:[Вв]ышел|[Вв]ышла|[Вв]ышли|[Пп]однял(?:ся|ась|ись)|[Оо]пустил(?:ся|ась|ись)) на )"
+	 "(\\d{1,3}) место(?![\\p{L}])(?!\\s(?:больше|меньше|выше|ниже))", NULL,
+	 "\\1\\2-е место"},
+	{"(?<![\\p{L}\\p{N}.,—–/№-])(\\d{1,2}) (редакци)(я|и|ю|ей)(?![\\p{L}])",
+	 fix_noun_ordinal, NULL},
+	{"(?<![\\p{L}\\p{N}.,—–/№-])(\\d{1,3}) (номер)(ом|е|у|)(?![\\p{L}])(?!\\s?\\d)",
+	 fix_noun_ordinal, "n"},
+	{NOT_IN_NAME "Jr(?![\\p{L}\\p{N}])\\.?", fix_words_end, "джуниор"},
+	{NOT_IN_NAME "(?<![%°] )[Vv]ol\\.", fix_words_end, "том"},
+	{NOT_IN_NAME "[Oo]p\\.\\s?(?=\\d)", fix_words, "опус "},
+	{NOT_IN_NAME "(?:aka|a\\.k\\.a\\.)(?=\\s+[\\p{Lu}«\"“])", fix_words, "также известный как"},
+	{"(?<=[A-Za-z!?»)\\]]\\s|,\\s|\\()Pt\\.\\s?(?=\\d|[IVX]+(?![\\p{L}]))", fix_words, "парт "},
+	{NOT_IN_NAME "KISS(?![\\p{L}\\p{N}]|\\.\\p{L})", fix_words, "кис"},
+	{":\\s*(" YEARS ")(?=\\s*(?:[.;)]|$))", fix_year_run, "w"},
+};
+
+/* after them: what they have not read as a year */
+static const struct rule YEARS74[] = {
+	{"(?:(?<![\\p{N}.,])(" YEAR4 "),? )?(?<![\\p{L}])(?:([IVX]{1,6}) )?"
+	 "(?=(?:\\p{Lu}[\\p{Ll}-]+(?:ая|ый|ий|ой) )?([Вв]ыставка|[Сс]ъезд|[Кк]онкурс|[Фф]естиваль)(?![\\p{L}]))"
+	 "(?<=\\d |[IVX] )", fix_exhibition, NULL},
+	{"\\((" YEARS ")(?=\\s*[);])", fix_year_run, NULL},
+	{"(?m:^|; )\\s*(" YEAR4 "\\s*[—–-]\\s*" YEAR4 ")(?=:\\s+[\\p{Lu}«\"])", fix_year_suffix, NULL},
+	{"\\((" YEAR4 ")(?=, (?:в соавт|в содруж|совместно|реж\\.|режисс|переизд|впервые|посмертно|концертн|ремейк))",
+	 fix_year_suffix, NULL},
+	{"(?<![\\p{L}])[Гг]од (?:выпуска|основания|рождения|смерти|создания|выхода|постройки|издания|открытия)"
+	 "\\s?[—–:-]\\s?((?:1[5-9]|20)\\d\\d)(?![\\p{L}\\p{N}]|[.,]\\d| (?!год)\\p{Ll})", fix_year_suffix, NULL},
+	{"/\\s[^/\\n]{0,60}?[A-Za-z] (" YEAR4 ")(?= [—–] [A-Z«])", fix_year_suffix, NULL},
+	{"\\[[^\\[\\]\\n]{0,80}?, (" YEAR4 ")(?=[,\\]])", fix_year_suffix, NULL},
+	{"\\([\\p{Lu}«][^()\\d\\n]{0,60}?, (" YEAR4 ")(?=\\))", fix_year_suffix, NULL},
+};
+
+#define NRULES74 (sizeof RULES74 / sizeof *RULES74)
+#define NYEARS74 (sizeof YEARS74 / sizeof *YEARS74)
 #define NRULES (sizeof RULES / sizeof *RULES)
 #define NHOUSE (sizeof HOUSE / sizeof *HOUSE)
 
-static rn_re RE[NRULES], HRE[NHOUSE], CRE[NCASES];
+static rn_re RE[NRULES], HRE[NHOUSE], CRE[NCASES], RE74[NRULES74], YRE74[NYEARS74];
 static int failed;
 static pthread_once_t once = PTHREAD_ONCE_INIT;
 
@@ -4627,11 +4867,36 @@ static void compile(void)
 			failed = 1;
 		}
 	}
+	for (size_t i = 0; i < NRULES74 + NYEARS74; i++)
+		if (rn_re_compile_ucp(i < NRULES74 ? &RE74[i] : &YRE74[i - NRULES74],
+		                      i < NRULES74 ? RULES74[i].re : YEARS74[i - NRULES74].re, err,
+		                      sizeof err) < 0) {
+			fprintf(stderr, "rn-fixes: R74 rule %zu: %s\n", i, err);
+			failed = 1;
+		}
 	for (size_t i = 0; i < NHOUSE; i++)
 		if (rn_re_compile_ucp(&HRE[i], HOUSE[i], err, sizeof err) < 0) {
 			fprintf(stderr, "rn-fixes: house rule %zu: %s\n", i, err);
 			failed = 1;
 		}
+}
+
+static int apply(const struct rule *rule, const rn_re *re, rn_str *cur)
+{
+	if (rule->fn)
+		return rn_resub(re, cur, rule->fn, (void *)rule->ctx) < 0;
+	rn_str t = {0};
+	int r = rn_str_utf8(&t, rule->ctx) < 0 || rn_str_putc(&t, 0) < 0;
+	/* "\1" in the template is the code point 1 */
+	size_t j = 0, k = 0;
+	for (; !r && k + 1 < t.n; k++)
+		t.s[j++] = t.s[k] == '\\' ? t.s[++k] - '0' : t.s[k];
+	if (!r) {
+		t.s[j] = 0;
+		r = rn_resub_tmpl(re, cur, t.s) < 0;
+	}
+	rn_str_free(&t);
+	return r;
 }
 
 int rn_fix_texts(const rn_str *in, rn_str *out)
@@ -4644,26 +4909,18 @@ int rn_fix_texts(const rn_str *in, rn_str *out)
 	int r = rn_str_put(&cur, in->s, in->n);
 	for (size_t i = 0; !r && i < NCASES; i++)
 		r = rn_resub(&CRE[i], &cur, CASE_RULES[i].fn, (void *)CASE_RULES[i].ctx) < 0;
+	for (size_t i = 0; !r && (rn_fixes & RN_FIX_TEXTS74) && i < NRULES74; i++)
+		r = apply(&RULES74[i], &RE74[i], &cur);
 	for (size_t i = 0; !r && i < NRULES; i++) {
 		if (!RULES[i].fn && !RULES[i].ctx) {
 			for (size_t k = 0; !r && k < NHOUSE; k++)
 				r = rn_resub(&HRE[k], &cur, fix_house, NULL) < 0;
-		} else if (RULES[i].fn) {
-			r = rn_resub(&RE[i], &cur, RULES[i].fn, (void *)RULES[i].ctx) < 0;
 		} else {
-			rn_str t = {0};
-			r = rn_str_utf8(&t, RULES[i].ctx) < 0 || rn_str_putc(&t, 0) < 0;
-			/* "\1" in the template is the code point 1 */
-			size_t j = 0, k = 0;
-			for (; !r && k + 1 < t.n; k++)
-				t.s[j++] = t.s[k] == '\\' ? t.s[++k] - '0' : t.s[k];
-			if (!r) {
-				t.s[j] = 0;
-				r = rn_resub_tmpl(&RE[i], &cur, t.s) < 0;
-			}
-			rn_str_free(&t);
+			r = apply(&RULES[i], &RE[i], &cur);
 		}
 	}
+	for (size_t i = 0; !r && (rn_fixes & RN_FIX_TEXTS74) && i < NYEARS74; i++)
+		r = apply(&YEARS74[i], &YRE74[i], &cur);
 	if (!r)
 		r = rn_str_put(out, cur.s, cur.n);
 	rn_str_free(&cur);

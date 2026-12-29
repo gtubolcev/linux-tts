@@ -97,6 +97,7 @@ Examples marked "core" are from the oracle output `tests/golden/core.jsonl.zst`.
 | R71 | an acronym is read as one word or left to the synthesizer by its shape | "СТЭМ" → "эстэээм", "ГУП" → "гупэ", "АМН", "ЭЭГ" left as is | fixed for a checked list, `RN_FIX_ABBR_DICT` |
 | R72 | Latin file names and codes are read as words | "ru" → "арю"; ".apk" → ".Эпк"; "en_US" → "эн_юю эс"; "releases" → "рилисиз" with a soft "с" | fixed, `RN_FIX_FILES`: extensions from a table, locale codes, "_" between Latin words; "ru", "apk", "release" in the word table |
 | R73 | The English ending "-ses", "-ces" is read soft | "prices" → "прайсиз", "houses" → "хаусиз" | fixed, `RN_FIX_LAT_SES`: "сэс", the user's choice; "analyses", "theses" stay |
+| R74 | Years without "год", designations and Latin abbreviations of encyclopedia texts | "(2003, 2004)" → cardinals; "на 1 месте" → "на одном"; "11Ф627" → "фарадов"; "II выставка" → "две", "V" → "вольт"; "№ 5 г. Прохладный" → "грамм"; "Jr.", "Vol. 2", "aka", "Pt." → letters; "uproxx.com" spelled | fixed, `RN_FIX_TEXTS74`; only where the signs of a year are sure |
 
 ## pymorphy3 (`cmorphy3/`)
 
