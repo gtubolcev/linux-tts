@@ -1520,7 +1520,14 @@ static int fix_cc(const rn_match *m, rn_str *o, void *ctx)
 		return -1;
 	if (has(m, 2) && put(o, is(m, 2, "SA") ? " эс эй" : " эн ди") < 0)
 		return -1;
-	return gput(o, m, 3);
+	/* " 3.0": a version number, "три точка ноль" */
+	size_t v = m->start[3];
+	if (m->end[3] == v)
+		return 0;
+	if (rn_str_putc(o, ' ') < 0 || cardv(o, m->s[v + 1] - '0', N2W_NOMN, N2W_MASC) < 0 ||
+	    put(o, " точка ") < 0)
+		return -1;
+	return cardv(o, m->s[v + 3] - '0', N2W_NOMN, N2W_MASC);
 }
 
 /* "XL в апреле" after a Latin name: the numeral is a number, "в" a preposition */
@@ -3718,6 +3725,25 @@ static int ruler_follows(const rn_match *m, size_t p)
 	}
 	return 0;
 }
+/* the word at a..b: a preposition, or an adjective without a nominative form */
+static int not_a_ruler(const rn_match *m, size_t a, size_t b, int adjective)
+{
+	rn_str low = {0};
+	if (b <= a || rn_py_lower(m->s + a, b - a, &low) < 0)
+		return 0;
+	const cmorphy3_form *f;
+	int n = rn_mparse(low.s, low.n, &f), adj = 0, nomn = 0;
+	rn_str_free(&low);
+	for (int i = 0; i < n; i++) {
+		int pos = rn_pos(f[i].tag);
+		if (!adjective && pos == rn_g.PREP)
+			return 1;
+		adj |= pos == rn_g.ADJF || pos == rn_g.PRTF;
+		nomn |= rn_n2w_case(rn_case(f[i].tag)) == N2W_NOMN;
+	}
+	return adjective && adj && !nomn;
+}
+
 static int fix_regnal(const rn_match *m, rn_str *o, void *ctx)
 {
 	long v = roman_of(m, 3);
@@ -3776,8 +3802,16 @@ static int fix_regnal(const rn_match *m, rn_str *o, void *ctx)
 			c = N2W_DATV;
 		} else if (last == U'е') {
 			c = name == U'у' || name == U'ю' ? N2W_DATV : N2W_LOCT;
+		} else if (name == U'ы') {
+			/* "Король Белы IV": the name is in the genitive */
+			c = N2W_GENT;
 		}
 	} else if (!ctx) {
+		/* "На XXIX Олимпийских играх", "Участник II Всероссийского съезда": the
+		 * numeral belongs to what follows */
+		if (not_a_ruler(m, b, e, 0) ||
+		    (q < m->n && m->s[q] >= U'А' && m->s[q] <= U'Я' && not_a_ruler(m, q, r, 1)))
+			return keep(o, m);
 		/* a name in an oblique case is left to the roman stage */
 		rn_str low = {0};
 		if (rn_py_lower(m->s + b, e - b, &low) < 0)
@@ -4034,7 +4068,7 @@ static const struct rule {
 	{"(?<![\\p{L}])MCI(?![\\p{L}])", NULL, "эм си ай"},
 	{"(?<![\\p{L}])CCIR(?![\\p{L}])", NULL, "си си ай ар"},
 	{"(?<![\\p{L}])MG FF(?![\\p{L}])", NULL, "эм гэ эф эф"},
-	{"(\\p{Lu}\\p{Ll}+ )CC(?![\\p{L}\\p{N}])", NULL, "\\1си си"},
+	{"(\\p{Lu}\\p{Ll}+ )CC(?![\\p{L}\\p{N}]|[ -]BY)", NULL, "\\1си си"},
 	{"(?<![\\p{L}])DV-(?=\\d)", NULL, "дэ вэ "},
 	{"((?i:тетрасоми|трисоми|моносоми|дисоми|полисоми|хромосом)\\p{Ll}*\\s)X(?![\\p{L}])", NULL, "\\1икс"},
 	{"(\\p{Ll}) I(?=»|\")", NULL, "\\1 один"},
