@@ -58,6 +58,7 @@ extern unsigned long long rn_fixes;
 #define RN_FIX_DOT_NAMES 0x1000000000000ull /* R75, "build.profile" → "билд точка профайл" */
 #define RN_FIX_RUST_ATTR 0x2000000000000ull /* R76, "#[optimize(size)]": the words only */
 #define RN_FIX_LAT_SHORT_O 0x4000000000000ull /* R77, "box" → "бокс", the "o" as written */
+#define RN_FIX_LAT_CAPS 0x8000000000000ull /* R78, "VDI, VHD", "OVF/OVA" read by letters */
 #define RN_FIX_DATE_NOMN 0x40000000u   /* R3, "Сегодня 23 ноября." → "двадцать третье" */
 #define RN_FIX_ABBR_READ 0x80000000u   /* R35, "ГИБДД" → "гибэдэд+э", "Гашек Я." → "Гашек, йа" */
 

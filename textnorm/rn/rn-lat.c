@@ -751,7 +751,8 @@ static int known_word(const uint32_t *s, size_t n)
 }
 
 /* R30: a hyphen does not hide a word of the table: "Rust-программ" is "раст-программ",
- * and "Rust-based", unknown as a whole, is read by its parts */
+ * and "Rust-based", unknown as a whole, is read by its parts. Short parts alone do not
+ * split: "Ji-hye" and "Kang-ho" are names, not two English words. */
 static int token_repl(const rn_match *m, rn_str *out, void *ctx)
 {
 	(void)ctx;
@@ -762,13 +763,22 @@ static int token_repl(const rn_match *m, rn_str *out, void *ctx)
 	while (e && s[e - 1] == '-')
 		e--;
 	int split = has_hyphen(s, e) ? !known_word(s, e) : 0;
+	int ours = 0, short_part = 0;
 	for (size_t i = 0; i <= e && split > 0;) {
 		size_t k = i;
 		while (k < e && s[k] != '-')
 			k++;
 		split = known_word(s + i, k - i);
+		rn_str w = {0};
+		if (split > 0 && rn_py_lower(s + i, k - i, &w) < 0)
+			split = -1;
+		ours |= split > 0 && rn_tech_word(w.s, w.n) != NULL;
+		rn_str_free(&w);
+		short_part |= k - i < 4;
 		i = k + 1;
 	}
+	if (split > 0 && !ours && short_part)
+		split = 0;
 	if (split < 0)
 		return -1;
 	for (size_t i = 0; i < e;) {

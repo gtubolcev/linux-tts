@@ -97,6 +97,7 @@ static const struct {
 	{"kingston", RN_U("к+ингстон")},
 	{"kotlin", RN_U("к+отлин")},
 	{"kubernetes", RN_U("куберн+етес")},
+	{"kvm", RN_U("кэвэ+эм")},           /* "QEMU/KVM" as the user says it */
 	{"lenovo", RN_U("лен+ово")},
 	{"libreoffice", RN_U("либреофис")},
 	{"linux", RN_U("линукс")},
@@ -122,6 +123,7 @@ static const struct {
 	{"profiles", RN_U("проф+айлс")},
 	{"proton", RN_U("прот+он")},
 	{"python", RN_U("пайтон")},
+	{"qemu", RN_U("кь+юэму")},
 	{"qwen", RN_U("квен")},
 	{"qwerty", RN_U("кв+ерти")},
 	{"redis", RN_U("р+эдис")},
@@ -900,6 +902,39 @@ int rn_fix_attrs(const rn_str *in, rn_str *out)
 	return !out->s && rn_str_put(out, NULL, 0) < 0 ? -1 : 0;
 }
 
+/* R78: "OVF/OVA" at i: all the Latin abbreviations joined by slashes; the length, 0 if not.
+ * "TCP/IP", "QEMU/KVM" and the like are one name and stay. */
+static size_t slashed_at(const uint32_t *s, size_t n, size_t i)
+{
+	static const char *const NAMES[] = {"AC/DC", "TCP/IP", "UDP/IP", "QEMU/KVM", "GNU/LINUX"};
+	size_t k = i, parts = 0;
+	if (s[i] < 'A' || s[i] > 'Z' ||
+	    (i && (rn_py_isalpha(s[i - 1]) || rn_py_isdigit(s[i - 1]) || nx_inset(s[i - 1], U"/._-\\"))))
+		return 0;
+	for (;;) {
+		size_t a = k;
+		while (k < n && s[k] >= 'A' && s[k] <= 'Z')
+			k++;
+		if (k - a < 2 || k - a > 6)
+			return 0;
+		parts++;
+		if (k + 1 >= n || s[k] != '/' || s[k + 1] < 'A' || s[k + 1] > 'Z')
+			break;
+		k++;
+	}
+	if (parts < 2 || (k < n && (rn_py_isalpha(s[k]) || rn_py_isdigit(s[k]) || nx_inset(s[k], U"/_\\"))) ||
+	    (k + 1 < n && s[k] == '.' && rn_py_isalpha(s[k + 1])))
+		return 0;
+	for (size_t j = 0; j < sizeof NAMES / sizeof *NAMES; j++) {
+		size_t m = 0;
+		while (i + m < k && NAMES[j][m] && s[i + m] == (uint32_t)NAMES[j][m])
+			m++;
+		if (i + m == k && !NAMES[j][m])
+			return 0;
+	}
+	return k - i;
+}
+
 int rn_fix_files(const rn_str *in, rn_str *out)
 {
 	const uint32_t *s = in->s;
@@ -924,6 +959,13 @@ int rn_fix_files(const rn_str *in, rn_str *out)
 					return -1;
 				continue;
 			}
+		}
+		if ((rn_fixes & RN_FIX_LAT_CAPS) && (k = slashed_at(s, n, i))) {
+			for (size_t j = i; j < i + k; j++)
+				if ((s[j] == '/' ? rn_str_utf8(out, ", ") : rn_str_putc(out, s[j])) < 0)
+					return -1;
+			i += k;
+			continue;
 		}
 		if (s[i] == '.' && (rn_fixes & RN_FIX_DOT_NAMES) && dot_in_name(s, n, i)) {
 			if (rn_str_utf8(out, " точка ") < 0)

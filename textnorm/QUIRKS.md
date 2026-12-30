@@ -101,6 +101,7 @@ Examples marked "core" are from the oracle output `tests/golden/core.jsonl.zst`.
 | R75 | A dot between two Latin words that is no known file extension | "build.profile" → "билд.проуфайл" | fixed, `RN_FIX_DOT_NAMES`: "билд точка профайл"; "e.g.", "end.The" stay |
 | R76 | A Rust attribute is read with its brackets | "#[optimize(size)]" → "#(аптимайз(сайз))" | fixed, `RN_FIX_RUST_ATTR`: the words only |
 | R77 | The English short "o" is written "а" (CMU ɑ) | "box" → "бакс", "optimize" → "аптимайз" | fixed, `RN_FIX_LAT_SHORT_O`: "бокс", "оптимайз", the user's choice; "car", "taco", "watch" (ɔ) as before |
+| R78 | A run of capitals is lowercased, Latin abbreviations with it; "A/B" of two loses its slash | "VDI, VHD" → "видиай, виейчди"; "OVF/OVA" → "авф оувэ" | fixed, `RN_FIX_LAT_CAPS`: Latin abbreviations are spelled, "OVF/OVA" is "оу ви эф, оу ви эй"; "DO NOT TOUCH" is still read as words |
 
 ## pymorphy3 (`cmorphy3/`)
 

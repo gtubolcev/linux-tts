@@ -2,8 +2,10 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "rn-lat.h"
 #include "rn-morph.h"
 #include "rn-num.h"
+#include "rn-pass.h"
 #include "rn-pat.h"
 #include "rn-pre.h"
 #include "rn-pystr.h"
@@ -174,6 +176,53 @@ static int academy(const uint32_t *s, const tok *t, size_t nt, size_t k, uint32_
 	return 0;
 }
 
+/* R78: what a Latin token of a run of capitals is: 0 not Latin, 1 an ordinary English word,
+ * 2 an abbreviation (no vowel, or short and in no dictionary); -1: no memory */
+static int latin_kind(const uint32_t *s, const tok *t, uint32_t *buf)
+{
+	size_t ln = letters_only(s + t->a, t->b - t->a, buf);
+	int vowel = 0;
+	if (!ln)
+		return 0;
+	for (size_t i = 0; i < ln; i++) {
+		if (!rn_is_ascii_alpha(buf[i]))
+			return 0;
+		buf[i] |= 0x20;
+		vowel |= buf[i] == 'a' || buf[i] == 'e' || buf[i] == 'i' || buf[i] == 'o' ||
+		         buf[i] == 'u' || buf[i] == 'y';
+	}
+	if (!vowel)
+		return 2;
+	/* an unknown long word ("SPACEX", "NVIDIA") is a name, not letters */
+	return ln > 4 || rn_tech_word(buf, ln) || rn_lat_known(buf, ln) ? 1 : 2;
+}
+
+/* R78: abbreviations keep their capitals and are spelled; beside one, a short word is taken
+ * for another ("OVF OVA"), while "DO NOT TOUCH" is read as words */
+static int latin_abbrevs(const uint32_t *s, const tok *t, size_t a, size_t b, uint32_t *buf,
+                         unsigned char *run)
+{
+	int any = 0;
+	if (!(rn_fixes & RN_FIX_LAT_CAPS))
+		return 0;
+	for (size_t k = a; k < b; k++)
+		if (!tspace(&t[k])) {
+			int kind = latin_kind(s, &t[k], buf);
+			if (kind < 0)
+				return -1;
+			any |= kind == 2;
+		}
+	for (size_t k = a; k < b; k++)
+		if (!tspace(&t[k])) {
+			int kind = latin_kind(s, &t[k], buf);
+			if (kind < 0)
+				return -1;
+			if (kind == 2 || (kind == 1 && any && letters_only(s + t[k].a, t[k].b - t[k].a, buf) <= 3))
+				run[k] = 3;
+		}
+	return 0;
+}
+
 static int inline_caps(const uint32_t *s, size_t n, rn_str *out)
 {
 	size_t nt;
@@ -217,13 +266,17 @@ static int inline_caps(const uint32_t *s, size_t n, rn_str *out)
 					run[k] = first ? 1 : 2;
 					first = 0;
 				}
+			if (latin_abbrevs(s, t, i, j, buf, run) < 0) {
+				r = -1;
+				goto done;
+			}
 		}
 		i = j;
 	}
 	for (size_t k = 0; k < nt && !r; k++) {
 		const uint32_t *p = s + t[k].a;
 		size_t pn = t[k].b - t[k].a;
-		if (!run[k] || academy(s, t, nt, k, buf)) {
+		if (!run[k] || run[k] == 3 || academy(s, t, nt, k, buf)) {
 			r = rn_str_put(out, p, pn);
 		} else if (run[k] == 2) {
 			r = lower_preserve(p, pn, buf, out);

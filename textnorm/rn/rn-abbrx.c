@@ -1423,6 +1423,8 @@ static int token_repl(const rn_match *m, rn_str *o, void *ctx)
 	} else if (known_abbr(&key, &custom) && (rn_fixes & RN_FIX_ABBR_READ) && !dotted &&
 	           spelled(custom) && ru_letters(&key)) {
 		put_acronym_word(&reading, key.s, key.n);
+	} else if ((rn_fixes & RN_FIX_LAT_CAPS) && !dotted && nx_eq(key.s, key.n, U"KVM")) {
+		whole = 1;      /* R78: left to the latinization, "кэвэ+эм" */
 	} else if (known_abbr(&key, &custom)) {
 		nx_put8(&reading, custom);
 		if (!nx_eq(key.s, key.n, U"UTC") && !nx_eq(key.s, key.n, U"ISO")) {
