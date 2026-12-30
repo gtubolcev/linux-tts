@@ -711,26 +711,75 @@ static int camel_reading(const uint32_t *s, size_t n, rn_str *out)
 	return r;
 }
 
-static int token_repl(const rn_match *m, rn_str *out, void *ctx)
+static int word_token(const uint32_t *s, size_t n, rn_str *out)
 {
-	(void)ctx;
 	rn_str w = {0};
-	int r = rn_py_lower(m->s + m->start[0], m->end[0] - m->start[0], &w);
+	int r = rn_py_lower(s, n, &w);
 	for (size_t i = 0; i < w.n; i++)
 		if (w.s[i] == 0x2019)
 			w.s[i] = '\'';
 	const uint32_t *own = r >= 0 ? rn_tech_word(w.s, w.n) : NULL;   /* R30 */
 	int camel = 0;
 	if (r >= 0 && !own && !rn_lat_known(w.s, w.n))
-		camel = camel_reading(m->s + m->start[0], m->end[0] - m->start[0], out);   /* R50 */
+		camel = camel_reading(s, n, out);   /* R50 */
 	if (own)
 		r = rn_puts(out, own);
 	else if (camel)
 		r = camel < 0 ? -1 : 0;
 	else if (r >= 0)
-		r = word_reading(&w, m->s[m->start[0]] >= 'A' && m->s[m->start[0]] <= 'Z', out);
+		r = word_reading(&w, s[0] >= 'A' && s[0] <= 'Z', out);
 	rn_str_free(&w);
 	return r;
+}
+
+static int has_hyphen(const uint32_t *s, size_t n)
+{
+	for (size_t i = 0; i < n; i++)
+		if (s[i] == '-')
+			return 1;
+	return 0;
+}
+
+/* 1: the word is in our table or in CMU, 0: not, -1: no memory */
+static int known_word(const uint32_t *s, size_t n)
+{
+	rn_str w = {0};
+	int r = !n ? 0 : rn_py_lower(s, n, &w) < 0 ? -1 :
+		rn_tech_word(w.s, w.n) != NULL || rn_lat_known(w.s, w.n);
+	rn_str_free(&w);
+	return r;
+}
+
+/* R30: a hyphen does not hide a word of the table: "Rust-программ" is "раст-программ",
+ * and "Rust-based", unknown as a whole, is read by its parts */
+static int token_repl(const rn_match *m, rn_str *out, void *ctx)
+{
+	(void)ctx;
+	const uint32_t *s = m->s + m->start[0];
+	size_t n = m->end[0] - m->start[0], e = n;
+	if (!(rn_fixes & RN_FIX_LAT_WORDS))
+		return word_token(s, n, out);
+	while (e && s[e - 1] == '-')
+		e--;
+	int split = has_hyphen(s, e) ? !known_word(s, e) : 0;
+	for (size_t i = 0; i <= e && split > 0;) {
+		size_t k = i;
+		while (k < e && s[k] != '-')
+			k++;
+		split = known_word(s + i, k - i);
+		i = k + 1;
+	}
+	if (split < 0)
+		return -1;
+	for (size_t i = 0; i < e;) {
+		size_t k = split ? i : e;
+		while (k < e && s[k] != '-')
+			k++;
+		if ((i && rn_str_putc(out, '-') < 0) || word_token(s + i, k - i, out) < 0)
+			return -1;
+		i = k + 1;
+	}
+	return rn_str_put(out, s + e, n - e);
 }
 
 int rn_run_latinization(const rn_str *in, rn_str *out)
