@@ -55,6 +55,7 @@ int rn_run_pipeline(const rn_str *in, rn_str *out)
 	    /* first: the passes below take "В12" for "в 12" and "С." for an initial */
 	    ((rn_fixes & RN_FIX_VITAMIN) && step(rn_fix_vitamins, &t) < 0) ||
 	    ((rn_fixes & RN_FIX_TEXTS) && step(rn_fix_texts, &t) < 0) ||
+	    ((rn_fixes & RN_FIX_DESIGNATIONS) && step(rn_fix_designations, &t) < 0) ||
 	    ((rn_fixes & (RN_FIX_TECH_NUM | RN_FIX_NO_SIGN | RN_FIX_DIV_SLASH | RN_FIX_LAT_WORDS |
 	                  RN_FIX_ACRONYMS | RN_FIX_ABBR_READ | RN_FIX_PAUCAL_NOUN)) &&
 	     step(rn_run_tech, &t) < 0) ||

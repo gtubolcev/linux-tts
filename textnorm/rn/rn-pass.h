@@ -11,6 +11,7 @@ int rn_run_tech(const rn_str *in, rn_str *out);
 int rn_run_noscheme(const rn_str *in, rn_str *out);
 int rn_fix_attrs(const rn_str *in, rn_str *out);
 int rn_fix_files(const rn_str *in, rn_str *out);
+int rn_fix_designations(const rn_str *in, rn_str *out);
 const uint32_t *rn_tech_word(const uint32_t *w, size_t n);
 int rn_run_math(const rn_str *in, rn_str *out);
 /* _run_preprocess_steps(apply_caps_normalization=False), _run_caps_normalization, and

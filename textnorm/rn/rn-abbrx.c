@@ -1286,6 +1286,16 @@ static void put_acronym_word(rn_str *o, const uint32_t *k, size_t n)
 {
 	rn_str r = {0};
 	size_t i = 0;
+	/* consonant + Э + consonant is the word, like "ГЭС": "ГЭБ" → "гэб" (the syllable
+	 * "гэ" is the name of "Г" as well, so "гэбэ" loses the "Э" and sounds like "ГБ") */
+	if (n == 3 && k[1] == U'Э' && !ru_vowel(k[0]) && !ru_vowel(k[2]) &&
+	    !nx_inset(k[0], U"ЙЪЬ") && !nx_inset(k[2], U"ЙЪЬ")) {
+		if (rn_py_lower(k, n, &r) < 0)
+			nx_fail();
+		nx_put(o, r.s, r.n);
+		rn_str_free(&r);
+		return;
+	}
 	/* not in two letters: "ЗО" is "зэ+о", not the word "зо" */
 	if (n >= 3 && !ru_vowel(k[0]) && !nx_inset(k[0], U"ЙЪЬ") && ru_vowel(k[1])) {
 		if (rn_py_lower(k, 2, &r) < 0)

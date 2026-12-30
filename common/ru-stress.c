@@ -341,6 +341,40 @@ static const struct { const char *word, *variant; } preferred[] = {
   { "таки", "та́ки" },          /* not таки́ */
 };
 
+/* Words reported as misread that no dictionary has: the vowel (from 0) that
+ * takes the stress.  A noun stem stands for its case forms; "токсич" for any
+ * word with it (кардиотокси́чен): the voices read an unmarked long word with
+ * a clear "о" and in a hurry. */
+static const struct { const char *stem; int vowel; } drugs[] = {
+  { "сертралин", 2 }, { "циталопрам", 3 }, { "эсциталопрам", 4 },
+};
+
+static gboolean
+missing_stress (const gchar *key, int n_vowels, gboolean *stressed)
+{
+  static const char *const endings[] = { "", "а", "у", "ом", "е", "ы", "ов", "ам",
+                                         "ами", "ах", NULL };
+  const gchar *tox = strstr (key, "токсич");
+  int at = -1;
+
+  for (guint i = 0; i < G_N_ELEMENTS (drugs) && at < 0; i++)
+    if (g_str_has_prefix (key, drugs[i].stem)
+        && g_strv_contains (endings, key + strlen (drugs[i].stem)))
+      at = drugs[i].vowel;
+  if (at < 0 && tox != NULL)
+    {
+      /* the second vowel of "токсич" */
+      at = 1;
+      for (const gchar *p = key; p < tox; p = g_utf8_next_char (p))
+        at += is_ru_vowel (g_utf8_get_char (p));
+    }
+  if (at < 0 || at >= n_vowels)
+    return FALSE;
+  for (int i = 0; i < n_vowels; i++)
+    stressed[i] = i == at;
+  return TRUE;
+}
+
 /* For the vowels of word, in order: where the stress is and which е is ё.
  * FALSE when no dictionary knows the word. */
 static gboolean
@@ -407,6 +441,8 @@ lookup_stress (RuStress *s, const gchar *lower, int n_vowels, Want want, gboolea
         }
       g_free (val);
     }
+  if (!found)
+    found = missing_stress (key, n_vowels, stressed);
   g_free (key);
   return found;
 }

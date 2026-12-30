@@ -35,6 +35,9 @@ static const char *const cases[][2] = {
   { "самоё", "самоё" },
   { "юго-моему", "ю́го-моему́" },
   { "по-юго", "по-ю́го" },
+  { "кардиотоксичен", "кардиотокси́чен" },
+  { "гепатотоксический", "гепатотокси́ческий" },
+  { "сертралина и циталопрама", "сертрали́на и циталопра́ма" },
 };
 
 static const char *const mono_cases[][2] = {
@@ -93,6 +96,13 @@ main (void)
         g_printerr ("%s: %s, expected %s\n", cases[i][0], got, cases[i][1]), failed++;
       g_free (got);
     }
+  {
+    gchar *got = ru_pauses ("Кот (рыжий) — зверь, а пёс — друг", FALSE, FALSE);
+
+    if (g_strcmp0 (got, "Кот (рыжий); зверь, а пёс, друг") != 0)
+      g_printerr ("ru_pauses: %s\n", got), failed++;
+    g_free (got);
+  }
   for (guint i = 0; i < G_N_ELEMENTS (mono_cases); i++)
     {
       gchar *got = ru_stress_mono (mono_cases[i][0], RU_STRESS_PLUS);

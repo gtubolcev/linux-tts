@@ -452,7 +452,7 @@ spelled (const gunichar *t, glong n)
  * listening 2026-12-19, irina does not).  A run of four or more single words
  * between commas gets " — " in place of the commas, which he pauses at
  * (about 25% slower than commas).  The Piper voices read a dash without any
- * pause ("мол — ряд"; listened 2026-12-19, irina too), so it becomes a comma. */
+ * pause ("мол — ряд"; listened 2026-12-19, irina too), so it becomes a comma; after a closing bracket a semicolon. */
 #define ORIG_DASH 0xE000
 static gboolean
 is_list_word (gunichar c)
@@ -536,7 +536,9 @@ ru_pauses (const gchar *text, gboolean lists, gboolean glue)
         {
           if (g->len > 0 && g->str[g->len - 1] == ' ')
             g_string_truncate (g, g->len - 1);
-          g_string_append (g, ",");
+          /* after a bracket a comma gives no pause at all (tiny-voca:
+           * "(лат. …) — антидепрессант") */
+          g_string_append (g, g->len > 0 && g->str[g->len - 1] == ')' ? ";" : ",");
         }
       else
         g_string_append_unichar (g, c);

@@ -33,6 +33,7 @@
 #include "rn-nx.h"
 #include "rn-pass.h"
 #include "rn-pystr.h"
+#include "rn-tables.h"
 #include "rn-util.h"
 
 /* lower-case ASCII key → reading; names whose IPA reading comes out wrong or that the
@@ -59,6 +60,8 @@ static const struct {
 	{"canon", RN_U("к+энон")},
 	{"chrome", RN_U("хром")},
 	{"chromium", RN_U("хромиум")},
+	{"cmax", RN_U("си м+акс")},
+	{"cmin", RN_U("си мин")},
 	{"com", RN_U("ком")},
 	{"commit", RN_U("ком+ит")},
 	{"copilot", RN_U("копайл+от")},
@@ -143,6 +146,7 @@ static const struct {
 	{"telegram", RN_U("телеграм")},
 	{"thunderbird", RN_U("тандербёрд")},
 	{"tiktok", RN_U("тикт+ок")},
+	{"tmax", RN_U("ти м+акс")},
 	{"to", RN_U("ту")},
 	{"toshiba", RN_U("тош+иба")},
 	{"ubuntu", RN_U("убунту")},
@@ -1005,6 +1009,188 @@ int rn_fix_files(const rn_str *in, rn_str *out)
 		}
 		if (rn_str_putc(out, s[i++]) < 0)
 			return -1;
+	}
+	return !out->s && rn_str_put(out, NULL, 0) < 0 ? -1 : 0;
+}
+
+/* ---- R79: designations ---- */
+
+static int cyr_upper(uint32_t c) { return (c >= 0x410 && c <= 0x42f) || c == 0x401; }
+static int cyr_lower(uint32_t c) { return (c >= 0x430 && c <= 0x44f) || c == 0x451; }
+static int cyr(uint32_t c) { return cyr_upper(c) || cyr_lower(c); }
+static uint32_t cyr_fold(uint32_t c)
+{
+	return c >= 0x410 && c <= 0x42f ? c + 0x20 : c == 0x401 ? 0x451 : c;
+}
+static int digit(uint32_t c) { return c >= '0' && c <= '9'; }
+
+/* the word s[a..a+n) starts with stem, whatever its case */
+static int starts(const uint32_t *s, size_t n, const char32_t *stem)
+{
+	size_t i = 0;
+	while (stem[i] && i < n && cyr_fold(s[i]) == stem[i])
+		i++;
+	return !stem[i];
+}
+
+/* "пр." ends at e (the dot is s[e - 1]) */
+static int pr_ends(const uint32_t *s, size_t e)
+{
+	return e >= 3 && s[e - 1] == '.' && cyr_fold(s[e - 2]) == U'р' &&
+	       cyr_fold(s[e - 3]) == U'п' && (e == 3 || !word_char(s[e - 4]));
+}
+
+/* a number at i follows "проект…" or "пр.", alone or in a list: "проекта 941, 667Н и" */
+static int after_project(const uint32_t *s, size_t i)
+{
+	for (int items = 0; items < 16;) {
+		while (i && (s[i - 1] == ' ' || s[i - 1] == 0xa0 || s[i - 1] == ',' ||
+		             s[i - 1] == U'№'))
+			i--;
+		if (!i)
+			return 0;
+		if (pr_ends(s, i))
+			return 1;
+		size_t a = i;
+		while (a && word_char(s[a - 1]))
+			a--;
+		size_t n = i - a;
+		if (!n)
+			return 0;
+		if (starts(s + a, n, U"проект"))
+			return 1;
+		if (digit(s[a]))
+			items++;
+		else if (!(n == 1 && cyr_fold(s[a]) == U'и') &&
+		         !(n == 3 && starts(s + a, n, U"или")))
+			return 0;
+		i = a;
+	}
+	return 0;
+}
+
+/* a heading in capitals: "НА 5М ЭТАЖЕ" keeps its ordinal */
+static int in_capitals(const uint32_t *s, size_t n, size_t i)
+{
+	size_t a = i, b = i;
+	while (a && s[a - 1] != '\n')
+		a--;
+	while (b < n && s[b] != '\n')
+		b++;
+	int caps_word = 0;
+	for (size_t j = a, run = 0; j < b; j++) {
+		if (cyr_lower(s[j]))
+			return 0;
+		run = cyr_upper(s[j]) && (run || j == a || !word_char(s[j - 1])) ? run + 1 : 0;
+		caps_word |= run >= 2;
+	}
+	return caps_word;
+}
+
+/* a ship or a project is named before i */
+static int ships_before(const uint32_t *s, size_t i)
+{
+	static const char32_t *const stems[] = {
+		U"проект",   U"корабл", U"лодк",    U"лодок",  U"подлод",    U"катер",
+		U"крейсер",  U"фрегат", U"корвет",  U"эсмин",  U"тральщик",  U"ледокол",
+		U"аппарат",  U"апл",    U"пларк",   U"рпксн",  U"мрк",       U"бпк",
+	};
+	for (size_t a = 0; a < i; a++) {
+		if (!cyr(s[a]) || (a && cyr(s[a - 1])))
+			continue;
+		for (size_t k = 0; k < sizeof stems / sizeof *stems; k++)
+			if (starts(s + a, i - a, stems[k]))
+				return 1;
+	}
+	return 0;
+}
+
+/* "пр. 445Н", "корабли пр. 1144": the reading of "пр." at i, or NULL */
+static const char *project_word(const uint32_t *s, size_t n, size_t i)
+{
+	if (i + 3 > n || !pr_ends(s, i + 3))
+		return NULL;
+	size_t j = i + 3, d = 0, c = 0;
+	while (j < n && (s[j] == ' ' || s[j] == 0xa0))
+		j++;
+	while (j + d < n && digit(s[j + d]))
+		d++;
+	if (!d)
+		return NULL;
+	while (j + d + c < n && cyr_upper(s[j + d + c]))
+		c++;
+	size_t k = j + d + c;
+	int index = c && c <= 5 && (k == n || !word_char(s[k]));
+	if (!index) {
+		/* "пр. 100-летия", "пр. 50 лет Октября" are avenues */
+		if (d < 3 || (k < n && (s[k] == '-' || word_char(s[k]))))
+			return NULL;
+		size_t l = k;
+		while (l < n && (s[l] == ' ' || s[l] == 0xa0))
+			l++;
+		if (starts(s + l, n - l, U"лет") || !ships_before(s, i))
+			return NULL;
+	}
+	size_t e = i;
+	while (e && (s[e - 1] == ' ' || s[e - 1] == 0xa0))
+		e--;
+	if (!e || s[e - 1] == '.' || s[e - 1] == '!' || s[e - 1] == '?' || s[e - 1] == '\n')
+		return "проект";
+	size_t a = e;
+	while (a && word_char(s[a - 1]))
+		a--;
+	static const struct { const char32_t *prep; const char *reading; } forms[] = {
+		{U"по", "проекту"}, {U"к", "проекту"},  {U"в", "проекте"},
+		{U"во", "проекте"}, {U"на", "проекте"}, {U"о", "проекте"}, {U"об", "проекте"},
+	};
+	for (size_t f = 0; f < sizeof forms / sizeof *forms; f++) {
+		size_t m = 0;
+		while (forms[f].prep[m])
+			m++;
+		if (e - a == m && starts(s + a, m, forms[f].prep))
+			return forms[f].reading;
+	}
+	return "проекта";
+}
+
+/* R79: "12М" is "12 эм", not the ordinal "12-м"; after "проект" or "пр." a capital after a
+ * number is a letter ("445Н" is no newtons), and "пр." is "проект" there */
+int rn_fix_designations(const rn_str *in, rn_str *out)
+{
+	const uint32_t *s = in->s;
+	size_t n = in->n;
+	for (size_t i = 0; i < n; i++) {
+		if (cyr_fold(s[i]) == U'п' && (!i || !word_char(s[i - 1]))) {
+			const char *word = project_word(s, n, i);
+			if (word) {
+				if (rn_str_utf8(out, word) < 0)
+					return -1;
+				i += 2; /* "пр." */
+				continue;
+			}
+		}
+		if (rn_str_putc(out, s[i]) < 0)
+			return -1;
+		if (!digit(s[i]) || i + 1 >= n || !cyr_upper(s[i + 1]) ||
+		    (i + 2 < n && (word_char(s[i + 2]) || s[i + 2] == '-' || s[i + 2] == '\'')))
+			continue;
+		size_t a = i;
+		while (a && digit(s[a - 1]))
+			a--;
+		if (a && (word_char(s[a - 1]) || s[a - 1] == '-' || s[a - 1] == '.' ||
+		          s[a - 1] == ','))
+			continue;
+		uint32_t c = s[i + 1];
+		/* these five are also the endings of ordinals */
+		int ending = c == U'М' || c == U'Е' || c == U'Х' || c == U'Й' || c == U'Я';
+		if (!(ending && !in_capitals(s, n, i)) && !after_project(s, a))
+			continue;
+		const char *name = rn_letter_name(c, 0);
+		if (!name)
+			continue;
+		if (rn_str_putc(out, ' ') < 0 || rn_str_utf8(out, name) < 0)
+			return -1;
+		i++;
 	}
 	return !out->s && rn_str_put(out, NULL, 0) < 0 ? -1 : 0;
 }
