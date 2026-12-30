@@ -188,6 +188,25 @@ vowels_before (const gunichar *w, glong idx)
 }
 
 
+/* the hard masculine and feminine classes (1, 2) list more endings than one
+ * stem takes: "и" only follows г к х ж ч ш щ ("сет" + "и" would be "сети",
+ * of "сеть"), "ей" only ж ч ш щ ("сетей"), "ем" and "ев" those and ц */
+static gboolean
+ending_fits (guint cls, const gchar *stem, const gchar *rest)
+{
+  gunichar last = g_utf8_get_char (g_utf8_find_prev_char (stem, stem + strlen (stem)));
+
+  if (cls != 1 && cls != 2)
+    return TRUE;
+  if (strcmp (rest, "и") == 0)
+    return g_utf8_strchr ("гкхжчшщ", -1, last) != NULL;
+  if (strcmp (rest, "ей") == 0)
+    return g_utf8_strchr ("жчшщ", -1, last) != NULL;
+  if (strcmp (rest, "ем") == 0 || strcmp (rest, "ев") == 0)
+    return g_utf8_strchr ("жчшщц", -1, last) != NULL;
+  return TRUE;
+}
+
 /* loanword stems with a hard consonant before е (ru-hard-e.tsv): w is the
  * word (marks inside), bare the same without marks.  Rewrites е -> э in w
  * (same length, marks stay) and returns TRUE when the word is stem + an
@@ -215,7 +234,7 @@ hard_e_word (gunichar *w, glong n, const gchar *bare)
               if (!(hard_e_tab[i].classes & (1u << c)))
                 continue;
               for (const char *const *e = hard_e_endings[c]; *e != NULL; e++)
-                if (strcmp (*e, rest) == 0)
+                if (strcmp (*e, rest) == 0 && ending_fits (c, stem, rest))
                   {
                     const gchar *sp = hard_e_tab[i].spelling;
                     glong pos = 0;

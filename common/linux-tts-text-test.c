@@ -49,6 +49,18 @@ main (void)
       }
     linux_tts_text_string_free (got);
   }
+  /* "сет" (tennis) is respelled, the forms of "сеть" are not */
+  {
+    char *got = linux_tts_text_prepare (t, "Сети, сетей, модели, тесты, сеты.", -1, "ru", 0, "+");
+
+    if (got == NULL || strstr (got, "Сети, сетей") == NULL || strstr (got, "одэли") == NULL
+        || strstr (got, "тэсты") == NULL || strstr (got, "сэты") == NULL)
+      {
+        printf ("FAIL hard e endings: %s\n", got != NULL ? got : "(null)");
+        fails++;
+      }
+    linux_tts_text_string_free (got);
+  }
   /* the respelling, with the "+" marks kept; words with [г] stay readable */
   check (t, "Сег+одня кон+ечно.", 0, "Сев+одня кон+ешно.");
   check (t, "Мн+ого, стр+ого, ог+о.", 0, "Мн+ога, стр+ога, ого.");
