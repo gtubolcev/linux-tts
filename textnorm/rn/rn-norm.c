@@ -51,6 +51,7 @@ int rn_run_pipeline(const rn_str *in, rn_str *out)
 	rn_str t = {0}, u = {0};
 	int r = -1;
 	if (rn_str_put(&t, in->s, in->n) < 0 || (!t.s && rn_str_put(&t, NULL, 0) < 0) ||
+	    ((rn_fixes & RN_FIX_RUST_ATTR) && step(rn_fix_attrs, &t) < 0) ||
 	    /* first: the passes below take "В12" for "в 12" and "С." for an initial */
 	    ((rn_fixes & RN_FIX_VITAMIN) && step(rn_fix_vitamins, &t) < 0) ||
 	    ((rn_fixes & RN_FIX_TEXTS) && step(rn_fix_texts, &t) < 0) ||

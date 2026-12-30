@@ -11,6 +11,7 @@
 #include "rn-lat.h"
 #include "rn-morph.h"
 #include "rn-num.h"
+#include "rn-nx.h"
 #include "rn.h"
 #include "rn-pass.h"
 #include "rn-pat.h"
@@ -489,6 +490,62 @@ static int guess_reading(const rn_str *w, rn_str *out)
 	return r < 0 ? -1 : 1;
 }
 
+/* R77: the letters of a word as runs of vowels and consonants; the run number k of the
+ * vowels, counted from 0, or from the end when k < 0: is it a lone "o" (1), has it an "a"
+ * (-1), else 0 */
+static int vowel_run(const uint32_t *w, size_t n, long k)
+{
+	size_t at[40], len[40], runs = 0;
+	for (size_t i = 0; i < n;) {
+		size_t e = i;
+		while (e < n && w[e] < 0x80 && strchr("aeiouy", (int)w[e]) &&
+		       !(w[e] == 'y' && !e && n > 1 && w[1] < 0x80 && strchr("aeiou", (int)w[1])))
+			e++;
+		if (e > i && runs < 40) {
+			at[runs] = i;
+			len[runs++] = e - i;
+		}
+		i = e > i ? e : i + 1;
+	}
+	if (k < 0)
+		k += (long)runs;
+	if (k < 0 || k >= (long)runs)
+		return 0;
+	for (size_t i = 0; i < len[k]; i++)
+		if (w[at[k] + i] == 'a')
+			return -1;
+	return len[k] == 1 && w[at[k]] == 'o';
+}
+
+/* R77: CMU writes the short "o" as ɑ, "box" → "бакс"; Russian keeps the letter.  The ɑ
+ * that stands for an "o" becomes ɒ; before "r" it stays ("car", "carbon"). */
+static void short_o(const rn_str *w, rn_str *ipa)
+{
+	static const char32_t VOWELS[] = U"aeiouæɑɔɛɪʊʌəɝɚɜ";
+	size_t at[40], nuclei = 0;
+	for (size_t i = 0; i < ipa->n && nuclei < 40; i++) {
+		if (!nx_inset(ipa->s[i], VOWELS))
+			continue;
+		at[nuclei++] = i;
+		uint32_t c = ipa->s[i], d = i + 1 < ipa->n ? ipa->s[i + 1] : 0;
+		if ((d == U'ɪ' && (c == 'a' || c == 'e' || c == U'ɔ')) || (d == U'ʊ' && (c == 'a' || c == 'o')))
+			i++;
+	}
+	for (size_t k = 0; k < nuclei; k++) {
+		size_t i = at[k], next = i + 1;
+		if (ipa->s[i] != U'ɑ')
+			continue;
+		while (next < ipa->n && (ipa->s[next] == U'ˈ' || ipa->s[next] == U'ˌ'))
+			next++;
+		if (next < ipa->n && ipa->s[next] == 'r')
+			continue;
+		int from_start = vowel_run(w->s, w->n, (long)k);
+		int from_end = vowel_run(w->s, w->n, (long)k - (long)nuclei);
+		if (from_start >= 0 && from_end >= 0 && from_start + from_end > 0)
+			ipa->s[i] = U'ɒ';
+	}
+}
+
 /* the reading of one lowered token ("’" already "'") */
 static int english_reading(const rn_str *w, rn_str *out)
 {
@@ -519,6 +576,8 @@ static int english_reading(const rn_str *w, rn_str *out)
 		}
 		rn_str_free(&fused);
 	}
+	if (k > 0 && (rn_fixes & RN_FIX_LAT_SHORT_O))
+		short_o(w, &t);
 	if (k < 0 || ipa_to_russian(&t) < 0 || rn_str_put(out, t.s, t.n) < 0) {
 		rn_str_free(&t);
 		return -1;

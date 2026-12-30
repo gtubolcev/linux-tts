@@ -146,7 +146,14 @@ char *rn_normalize(const char *text, size_t len)
 /* URLs first (scheme dropped, dots and slashes named, as in the pipeline), then the Latin words */
 static int latin_stages(const rn_str *in, rn_str *out)
 {
-	rn_str a = {0}, b = {0};
+	rn_str a = {0}, b = {0}, c = {0};
+	if (rn_fixes & RN_FIX_RUST_ATTR) {
+		if (rn_fix_attrs(in, &c) < 0) {
+			rn_str_free(&c);
+			return -1;
+		}
+		in = &c;
+	}
 	int r = rn_run_urls(in, &a);
 	if (r >= 0)
 		r = rn_run_noscheme(&a, &b);
@@ -160,6 +167,7 @@ static int latin_stages(const rn_str *in, rn_str *out)
 	}
 	rn_str_free(&a);
 	rn_str_free(&b);
+	rn_str_free(&c);
 	return r;
 }
 

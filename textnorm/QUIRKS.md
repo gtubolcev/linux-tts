@@ -98,6 +98,9 @@ Examples marked "core" are from the oracle output `tests/golden/core.jsonl.zst`.
 | R72 | Latin file names and codes are read as words | "ru" → "арю"; ".apk" → ".Эпк"; "en_US" → "эн_юю эс"; "releases" → "рилисиз" with a soft "с" | fixed, `RN_FIX_FILES`: extensions from a table, locale codes, "_" between Latin words; "ru", "apk", "release" in the word table |
 | R73 | The English ending "-ses", "-ces" is read soft | "prices" → "прайсиз", "houses" → "хаусиз" | fixed, `RN_FIX_LAT_SES`: "сэс", the user's choice; "analyses", "theses" stay |
 | R74 | Years without "год", designations and Latin abbreviations of encyclopedia texts | "(2003, 2004)" → cardinals; "на 1 месте" → "на одном"; "11Ф627" → "фарадов"; "II выставка" → "две", "V" → "вольт"; "№ 5 г. Прохладный" → "грамм"; "Jr.", "Vol. 2", "aka", "Pt." → letters; "uproxx.com" spelled | fixed, `RN_FIX_TEXTS74`; only where the signs of a year are sure |
+| R75 | A dot between two Latin words that is no known file extension | "build.profile" → "билд.проуфайл" | fixed, `RN_FIX_DOT_NAMES`: "билд точка профайл"; "e.g.", "end.The" stay |
+| R76 | A Rust attribute is read with its brackets | "#[optimize(size)]" → "#(аптимайз(сайз))" | fixed, `RN_FIX_RUST_ATTR`: the words only |
+| R77 | The English short "o" is written "а" (CMU ɑ) | "box" → "бакс", "optimize" → "аптимайз" | fixed, `RN_FIX_LAT_SHORT_O`: "бокс", "оптимайз", the user's choice; "car", "taco", "watch" (ɔ) as before |
 
 ## pymorphy3 (`cmorphy3/`)
 

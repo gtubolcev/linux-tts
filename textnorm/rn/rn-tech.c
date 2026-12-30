@@ -63,6 +63,7 @@ static const struct {
 	{"copilot", RN_U("копайл+от")},
 	{"debian", RN_U("дебиан")},
 	{"docker", RN_U("д+окер")},
+	{"dropbox", RN_U("дропб+окс")},
 	{"emacs", RN_U("им+акс")},
 	{"ethernet", RN_U("эзерн+ет")},
 	{"feature", RN_U("ф+ича")},
@@ -112,10 +113,13 @@ static const struct {
 	{"nvidia", RN_U("энвидиа")},
 	{"of", RN_U("ов")},
 	{"oppo", RN_U("+оппо")},
+	{"optimize", RN_U("+оптимайз")},
 	{"org", RN_U("орг")},
 	{"panasonic", RN_U("панас+оник")},
 	{"password", RN_U("пассв+орд")},
 	{"patch", RN_U("патч")},
+	{"profile", RN_U("проф+айл")},
+	{"profiles", RN_U("проф+айлс")},
 	{"proton", RN_U("прот+он")},
 	{"python", RN_U("пайтон")},
 	{"qwen", RN_U("квен")},
@@ -129,6 +133,7 @@ static const struct {
 	{"siemens", RN_U("с+именс")},
 	{"silero", RN_U("сил+еро")},
 	{"sony", RN_U("с+они")},
+	{"speed", RN_U("сп+иид")},
 	{"spotify", RN_U("спотиф+ай")},
 	{"sqlite", RN_U("эс кью л+айт")},
 	{"systemd", RN_U("сист+ем д+э")},
@@ -824,6 +829,77 @@ static size_t extension_at(const uint32_t *s, size_t n, size_t i, const char **r
 	return 0;
 }
 
+/* R75: the dot at i joins two Latin words, "build.profile".  The word before has two
+ * letters or more ("e.g." is not one), the word after begins with two small letters
+ * ("end.The" is a sentence with its space lost). */
+static int dot_in_name(const uint32_t *s, size_t n, size_t i)
+{
+	size_t b = i, letters = 0;
+	while (b && (ascii_alnum(s[b - 1]) || s[b - 1] == '_'))
+		letters += rn_is_ascii_alpha(s[--b]);
+	if (letters < 2 || (b && rn_py_isalpha(s[b - 1])) || n - i < 3 || s[i + 1] < 'a' ||
+	    s[i + 1] > 'z' || s[i + 2] < 'a' || s[i + 2] > 'z')
+		return 0;
+	size_t e = i + 3;
+	while (e < n && (ascii_alnum(s[e]) || s[e] == '_'))
+		e++;
+	return e == n || !rn_py_isalpha(s[e]);
+}
+
+/* R76: a Rust attribute at i, "#[optimize(size)]" or "#![...]", is read by its words
+ * alone: its length, 0: not one, -1: no memory */
+static long attribute_at(const uint32_t *s, size_t n, size_t i, rn_str *out)
+{
+	size_t b = i + 1;
+	if (b < n && s[b] == '!')
+		b++;
+	if (n - b < 3 || s[b] != '[' || !(rn_is_ascii_alpha(s[b + 1]) || s[b + 1] == '_'))
+		return 0;
+	size_t e = b + 1;
+	for (int depth = 1; e < n && e - b < 200 && s[e] != '\n'; e++)
+		if (s[e] == '[')
+			depth++;
+		else if (s[e] == ']' && !--depth)
+			break;
+	if (e >= n || s[e] != ']')
+		return 0;
+	int space = 0, any = 0;
+	for (size_t k = b + 1; k < e; k++) {
+		if (nx_inset(s[k], U"()[]{}=\"': \t")) {
+			space = 1;
+			continue;
+		}
+		if (space && any && s[k] != ',' && rn_str_putc(out, ' ') < 0)
+			return -1;
+		space = 0;
+		any = 1;
+		if (rn_str_putc(out, s[k] == '_' ? ' ' : s[k]) < 0)
+			return -1;
+	}
+	return (long)(e + 1 - i);
+}
+
+/* before the other stages: they turn the square brackets into round ones */
+int rn_fix_attrs(const rn_str *in, rn_str *out)
+{
+	const uint32_t *s = in->s;
+	size_t n = in->n;
+	for (size_t i = 0; i < n;) {
+		if (s[i] == '#') {
+			long len = attribute_at(s, n, i, out);
+			if (len < 0)
+				return -1;
+			if (len) {
+				i += (size_t)len;
+				continue;
+			}
+		}
+		if (rn_str_putc(out, s[i++]) < 0)
+			return -1;
+	}
+	return !out->s && rn_str_put(out, NULL, 0) < 0 ? -1 : 0;
+}
+
 int rn_fix_files(const rn_str *in, rn_str *out)
 {
 	const uint32_t *s = in->s;
@@ -848,6 +924,12 @@ int rn_fix_files(const rn_str *in, rn_str *out)
 					return -1;
 				continue;
 			}
+		}
+		if (s[i] == '.' && (rn_fixes & RN_FIX_DOT_NAMES) && dot_in_name(s, n, i)) {
+			if (rn_str_utf8(out, " точка ") < 0)
+				return -1;
+			i++;
+			continue;
 		}
 		if ((k = locale_at(s, n, i))) {
 			if (put_letters(out, s + i, 2) < 0 || rn_str_putc(out, ' ') < 0 ||
