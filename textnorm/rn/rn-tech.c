@@ -45,6 +45,7 @@ static const struct {
 	{"airbnb", RN_U("эйрбиэнб+и")},
 	{"amazon", RN_U("амаз+он")},
 	{"android", RN_U("андроид")},
+	{"anneal", RN_U("энн+ил")},
 	{"ansible", RN_U("+ансибл")},
 	{"anthropic", RN_U("антр+опик")},
 	{"apache", RN_U("ап+ач")},
