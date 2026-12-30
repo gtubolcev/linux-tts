@@ -386,6 +386,9 @@ static int fix_mines(const rn_match *m, rn_str *o, void *ctx)
 }
 
 static const struct rule RULES83[] = {
+	/* "Люнд[дат.]": the mark of a link to another Wikipedia, not to be read */
+	{"(?<=\\p{L})\\[(?:англ|белор|венг|дат|исп|ит|кит|латыш|лит|нем|нидерл|норв|польск|порт|укр|фин|фр|"
+	 "чеш|швед|эст|яп)\\.\\]", fix_words, ""},
 	{"(?<![\\p{L}\\p{N}])([А-ЯЁ])-(\\d{3})-(0\\d)([А-ЯЁ]?)(?![\\p{L}\\p{N}])",
 	 fix_double_index, NULL},
 	{"(?<![\\p{L}])Бр-(?=\\d)", fix_words, "бэ-эр-"},
@@ -627,6 +630,17 @@ static int fix_with_count(const rn_match *m, rn_str *o, void *ctx)
 	return put(o, " — ") < 0 ? -1 : cardv(o, value_of(m, 3), N2W_ABLT, N2W_MASC);
 }
 
+/* "запуск 4 ЗУР" — of what: the genitive. 1: the noun, 2: the number */
+static int fix_launch_count(const rn_match *m, rn_str *o, void *ctx)
+{
+	(void)ctx;
+	long v = value_of(m, 2);
+	/* "одного" or "одной": the abbreviation does not say */
+	if (v % 10 == 1 && v % 100 != 11)
+		return keep(o, m);
+	return gput(o, m, 1) < 0 ? -1 : cardv(o, v, N2W_GENT, N2W_MASC);
+}
+
 /* "в списке 10 лучших", "в объёме 1000 экземпляров": 1: before, 2: the number */
 static int fix_of_count(const rn_match *m, rn_str *o, void *ctx)
 {
@@ -857,6 +871,9 @@ static const struct rule RULES84[] = {
 	 "p"},
 	{"((?<![\\p{L}])[Вв] " SAID_KM "[^.\\n]{0,80}?, " SAID_KM "[^.\\n]{0,80}?, )" DIST
 	 "(?= от(?![\\p{L}]))", wiki_distance, "p"},
+	{"((?<![\\p{L}])(?:[Зз]апуск|[Пп]уск|[Зз]алп|[Пп]еревозк|[Тт]ранспортировк)[а-яё]{0,3} )"
+	 /* "зур", "каб": R83 has spelled them as said by now */
+	 "(\\d{1,3})(?= (?:[А-ЯЁ]{2,5}|зур|каб)(?![\\p{L}\\p{N}-]))", fix_launch_count, NULL},
 };
 
 #define NRULES83 (sizeof RULES83 / sizeof *RULES83)
