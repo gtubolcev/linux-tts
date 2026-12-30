@@ -106,6 +106,8 @@ Examples marked "core" are from the oracle output `tests/golden/core.jsonl.zst`.
 | R80 | A range of a measure is read as two nominatives, the unit after the second | "94-704 мл/мин" → "девяносто четыре — семьсот четыре миллилитра"; "1—3 сут" → "один — трое суток"; "от 1 до 3 суток" → "от одново до трёх" | fixed, `RN_FIX_UNIT_RANGE`: "от … до …" with the genitive; "сут" has its own forms ("от одних до трёх суток") |
 | R81 | Latin and digits of chemistry and biology | "CYP3A4" → "три ампера четыре"; "Р450" → "Р четыреста пятьдесят"; "S-флуоксетин" read as one word | fixed, `RN_FIX_SCIENCES`: "си уай пи три эй четыре", "пэ четыреста пятьдесят" (next to цитохром/фермент), "эс, флуоксетин" |
 | R82 | A decimal below one is not declined | "около 0,8 км" → "около ноль целых восемь десятых" | fixed, `RN_FIX_ZERO_WHOLE`: "около ноля целых восьми десятых" |
+| R83 | Designations and names from Wikipedia: leading zeros dropped, slashed numbers read as fractions, party and hardware letters said as a word | "730/1/0530" → "семьсот тридцать первых/пятисот тридцати"; "ТМА-03М" → "три" | fixed, `RN_FIX_WIKI_NAMES` |
+| R84 | Case, gender and number of numerals after common words | "сезона 2008/09" → "две тысячи восемь — ноль девять"; "в 41 км … 7 км от" → nominative | fixed, `RN_FIX_WIKI_GRAMMAR` |
 
 ## pymorphy3 (`cmorphy3/`)
 

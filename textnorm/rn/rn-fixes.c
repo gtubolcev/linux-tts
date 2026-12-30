@@ -5033,3 +5033,5 @@ int rn_fix_texts(const rn_str *in, rn_str *out)
 	rn_str_free(&cur);
 	return r ? -1 : 0;
 }
+
+#include "rn-fixes-wiki.h"

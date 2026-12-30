@@ -63,6 +63,8 @@ extern unsigned long long rn_fixes;
 #define RN_FIX_UNIT_RANGE 0x20000000000000ull /* R80, "94-704 мл" → "от … до …" */
 #define RN_FIX_SCIENCES 0x40000000000000ull /* R81, "Р450", "CYP2D6", "S-флуоксетин" */
 #define RN_FIX_ZERO_WHOLE 0x80000000000000ull /* R82, "около 0,8" → "ноля целых…" */
+#define RN_FIX_WIKI_NAMES 0x100000000000000ull /* R83, designations, abbreviations, words */
+#define RN_FIX_WIKI_GRAMMAR 0x200000000000000ull /* R84, case and gender of numerals */
 #define RN_FIX_DATE_NOMN 0x40000000u   /* R3, "Сегодня 23 ноября." → "двадцать третье" */
 #define RN_FIX_ABBR_READ 0x80000000u   /* R35, "ГИБДД" → "гибэдэд+э", "Гашек Я." → "Гашек, йа" */
 
