@@ -1,9 +1,10 @@
-Description: symbols: keep %, +, =, /, °, №, € ... for the module
+Description: symbols: keep %, +, =, /, °, №, €, [ ] ... for the module
  With punctuation "none" speech-dispatcher deleted these symbols (level some
  or most, no preserve flag) before the module saw the text, so a module that
  normalizes the text itself read "3,5%" as "три целых пять десятых", "2 + 2 =
- 4" as "два два четыре", "км/ч" as "км ч". Preserve "norep" keeps the symbol
- when its name is not spoken. emojis.dic spoke "€", "₽", "−" at level none
+ 4" as "два два четыре", "км/ч" as "км ч", and a footnote mark as a number
+ glued to its word ("флуоксетин[5]" read as "флуоксетин пять"). Preserve
+ "norep" keeps the symbol when its name is not spoken. emojis.dic spoke "€", "₽", "−" at level none
  ("евро 20" for "€20"); they get level all and norep like "$" in symbols.dic.
  All the languages' tables (English "3.5%" was read "three point five"):
  the base table, and the language lines that do not inherit norep from it.
@@ -12,7 +13,7 @@ Description: symbols: keep %, +, =, /, °, №, € ... for the module
 Author: Grigory Tuboltsev
 Forwarded: https://github.com/brailcom/speechd/pull/1155 (declined: the
  tables are imported from NVDA and CLDR)
-Last-Update: 2026-12-25
+Last-Update: 2026-12-30
 ---
 --- a/locale/af/emojis.dic
 +++ b/locale/af/emojis.dic
@@ -185,9 +186,11 @@ Last-Update: 2026-12-25
  ?	question	all
  ؟	arabic question mark	all
 -@	at	some
+-[	left bracket	most
+-]	right bracket	most
 +@	at	some	norep
- [	left bracket	most
- ]	right bracket	most
++[	left bracket	most	norep
++]	right bracket	most	norep
  \\	backslash	most
  ^	caret	most
 -_	line	most
