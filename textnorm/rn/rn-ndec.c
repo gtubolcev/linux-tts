@@ -348,7 +348,7 @@ static int decimal_repl(const rn_match *m, rn_str *o, void *ctx)
 		nx_whole(m, o);
 		goto out;
 	}
-	int rc = strcmp(iv, "0") ? gcase : rn_g.nomn;
+	int rc = strcmp(iv, "0") || (rn_fixes & RN_FIX_ZERO_WHOLE) ? gcase : rn_g.nomn;
 	nx_numeral(&res, ints, in, nx_icase(iv, rc), rn_g.femn, -1);
 	nx_putc(&res, ' ');
 	{

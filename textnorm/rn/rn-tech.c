@@ -175,6 +175,10 @@ static const struct {
 	{U"ООН", U"оон", U"о+он"},
 	{U"РИА", NULL, U"р+иа"},
 	{U"РЖД", U"эр жэ дэ", U"эржэд+э"},
+	/* the user's choice: the letters one by one, "эс и о зэ эс" */
+	{U"СИОЗН", U"эс и о зэ эн", U"эс +и +о зэ +эн"},
+	{U"СИОЗС", U"эс и о зэ эс", U"эс +и +о зэ +эс"},
+	{U"СИОЗСиН", U"эс и о зэ эс и эн", U"эс +и +о зэ +эс и +эн"},
 	{U"СПб", NULL, U"эспэб+э"},
 	{U"США", NULL, U"сэшэ+а"},
 	{U"ТиНАО", NULL, U"тина+о"},
@@ -1191,6 +1195,397 @@ int rn_fix_designations(const rn_str *in, rn_str *out)
 		if (rn_str_putc(out, ' ') < 0 || rn_str_utf8(out, name) < 0)
 			return -1;
 		i++;
+	}
+	return !out->s && rn_str_put(out, NULL, 0) < 0 ? -1 : 0;
+}
+
+/* ---- R80: a range before a unit is "от … до …" ---- */
+
+static int range_space(uint32_t c)
+{
+	return c == ' ' || c == 0xa0 || c == 0x2009 || c == 0x202f;
+}
+
+/* digits with an optional fraction at i: the end, i if there is no number */
+static size_t number_end(const uint32_t *s, size_t n, size_t i)
+{
+	size_t j = i;
+	while (j < n && digit(s[j]))
+		j++;
+	if (j > i && j + 1 < n && (s[j] == ',' || s[j] == '.') && digit(s[j + 1]))
+		for (j++; j < n && digit(s[j]); j++)
+			;
+	return j;
+}
+
+static double number_value(const uint32_t *s, size_t a, size_t b)
+{
+	double v = 0, scale = 0;
+	for (size_t i = a; i < b; i++)
+		if (!digit(s[i]))
+			scale = 1;
+		else if (!scale)
+			v = v * 10 + (s[i] - '0');
+		else
+			v += (s[i] - '0') / (scale *= 10);
+	return v;
+}
+
+static int whole_number(const uint32_t *s, size_t a, size_t b)
+{
+	for (size_t i = a; i < b; i++)
+		if (!digit(s[i]))
+			return 0;
+	return 1;
+}
+
+/* the units after which a range is read "от … до …": the index, -1 if none */
+static const char32_t *const range_units[] = {
+	U"сут", U"суток", U"кг", U"г",    U"мл",  U"мкл", U"л",   U"мг",  U"мкг", U"нг",  U"пг",
+	U"ммоль", U"мкмоль", U"нмоль", U"моль", U"мм", U"см",  U"км",  U"нм",  U"мкм", U"м",
+	U"мс",  U"мин", U"ч",   U"мес",  U"%",   U"°C",  U"°С",  U"Гц",  U"кГц", U"МГц", U"ГГц",
+	U"Вт",  U"кВт", U"МВт", U"кВ",   U"дБ",  U"мА",  U"МЕ",  U"ЕД",
+};
+
+static int unit_at(const uint32_t *s, size_t n, size_t i, size_t *len)
+{
+	for (size_t u = 0; u < sizeof range_units / sizeof *range_units; u++) {
+		const char32_t *w = range_units[u];
+		size_t m = 0;
+		while (w[m] && i + m < n && s[i + m] == w[m])
+			m++;
+		if (w[m] || (w[0] != '%' && i + m < n && word_char(s[i + m])))
+			continue;
+		/* "5-10 м. Пушкинская", "1998-99 г." */
+		if (m == 1 && (w[0] == U'м' || w[0] == U'г') && i + m < n && s[i + m] == '.')
+			continue;
+		*len = m;
+		return (int)u;
+	}
+	return -1;
+}
+
+/* the word before position i, lower case, is one of the space-separated list */
+static int word_before_in(const uint32_t *s, size_t i, const char32_t *list)
+{
+	size_t e = i;
+	while (e && (range_space(s[e - 1]) || s[e - 1] == '.'))
+		e--;
+	size_t a = e;
+	while (a && word_char(s[a - 1]))
+		a--;
+	if (a == e)
+		return e && s[e - 1] == 0x2116; /* "№ 3-5" */
+	for (const char32_t *w = list; *w;) {
+		size_t m = 0;
+		while (w[m] && w[m] != ' ')
+			m++;
+		if (m == e - a) {
+			size_t k = 0;
+			while (k < m && cyr_fold(s[a + k]) == w[k])
+				k++;
+			if (k == m)
+				return 1;
+		}
+		w += m + !!w[m];
+	}
+	return 0;
+}
+
+static int put_cardinal(rn_str *out, long v, enum n2w_case c, enum n2w_gender g)
+{
+	n2w_opts opt = N2W_DEFAULTS;
+	char num[24], buf[512];
+	opt.gcase = c;
+	opt.gender = g;
+	opt.fixes = rn_n2w_fixes;
+	snprintf(num, sizeof num, "%ld", v);
+	int r = n2w_ru_cardinal(num, opt, buf, sizeof buf);
+	return rn_str_utf8(out, r < 0 || (size_t)r >= sizeof buf ? num : buf);
+}
+
+/* "сутки" has no singular: "одних суток", "двадцати одних", "трёх" (not "троих") */
+static int put_days_gent(rn_str *out, long v)
+{
+	size_t from = out->n;
+	if (put_cardinal(out, v, N2W_GENT, N2W_FEMN) < 0)
+		return -1;
+	size_t n = out->n - from;
+	const uint32_t *w = out->s + from;
+	if (n >= 5 && starts(w + n - 5, 5, U"одной")) {
+		out->n -= 2;
+		return rn_str_utf8(out, "их");
+	}
+	return 0;
+}
+
+/* "от A до B суток" at i, or with the dash as given: 0 nothing, else the end */
+static size_t days_from_to(const uint32_t *s, size_t n, size_t i, long *a, long *b)
+{
+	if (i + 3 >= n || !starts(s + i, 3, U"от ") || (i && word_char(s[i - 1])))
+		return 0;
+	size_t l = i + 3, le = number_end(s, n, l);
+	if (le == l || !whole_number(s, l, le) || le + 4 >= n || !starts(s + le, 4, U" до "))
+		return 0;
+	size_t r = le + 4, re = number_end(s, n, r);
+	if (re == r || !whole_number(s, r, re) || re >= n || !range_space(s[re]))
+		return 0;
+	size_t len;
+	int u = unit_at(s, n, re + 1, &len);
+	if (u != 0 && u != 1)
+		return 0;
+	*a = (long)number_value(s, l, le);
+	*b = (long)number_value(s, r, re);
+	return re + 1 + len;
+}
+
+/* "94-704 мл/мин" at i: 0 if there is no such range, else the end of what was read */
+static size_t unit_range(rn_str *out, const uint32_t *s, size_t n, size_t i, int *err)
+{
+	if (!digit(s[i]) ||
+	    (i && (word_char(s[i - 1]) || s[i - 1] == '-' || s[i - 1] == 0x2013 ||
+	           s[i - 1] == 0x2212 || s[i - 1] == '.' || s[i - 1] == ',' || s[i - 1] == '/' ||
+	           s[i - 1] == '+' || s[i - 1] == 0xd7 || s[i - 1] == ':')))
+		return 0;
+	size_t le = number_end(s, n, i), d = le;
+	int before = d < n && range_space(s[d]);
+	d += before;
+	if (d >= n || !(s[d] == '-' || s[d] == 0x2013 || s[d] == 0x2014 || s[d] == 0x2212))
+		return 0;
+	size_t r = d + 1;
+	int after = r < n && range_space(s[r]);
+	r += after;
+	/* with spaces only a dash: "10 - 3" may be a difference */
+	if (before != after || (before && s[d] != 0x2013 && s[d] != 0x2014))
+		return 0;
+	size_t re = number_end(s, n, r);
+	if (re == r)
+		return 0;
+	if ((s[i] == '0' && le > i + 1 && digit(s[i + 1])) ||
+	    (s[r] == '0' && re > r + 1 && digit(s[r + 1])))
+		return 0;
+	double x = number_value(s, i, le), y = number_value(s, r, re);
+	size_t u_at = re + (re < n && range_space(s[re])), len;
+	int u = u_at < n ? unit_at(s, n, u_at, &len) : -1;
+	if (u < 0 || y <= x || (u == 3 && x >= 1800 && y <= 2100))
+		return 0;
+	int days = u < 2 && whole_number(s, i, le) && whole_number(s, r, re);
+	int prep = word_before_in(s, i,
+		U"в во на за через по до от с со к ко из у о об обо при около для без после свыше "
+		U"более менее чем под над между перед стр с п пп ст гл ч рис табл номер страницы "
+		U"пункты главы статьи счёт счетом");
+	int during = word_before_in(s, i, U"течение протяжении порядка");
+	if (days && (prep || during)) {
+		/* "через одни — трое суток", "в течение одних — трёх суток" */
+		long a = (long)x, b = (long)y;
+		if (during) {
+			*err = put_days_gent(out, a) < 0 || rn_str_utf8(out, " — ") < 0 ||
+			       put_days_gent(out, b) < 0 || rn_str_utf8(out, " суток") < 0;
+			return u_at + len;
+		}
+		if (a % 10 != 1 || a % 100 == 11 || !word_before_in(s, i, U"на за через по в"))
+			return 0;
+		*err = rn_str_utf8(out, "одни — ") < 0;
+		if (!*err) {
+			if (b >= 2 && b <= 4)
+				*err = rn_str_utf8(out, b == 2 ? "двое" : b == 3 ? "трое" : "четверо") < 0;
+			else
+				*err = put_cardinal(out, b, N2W_ACCS, N2W_FEMN) < 0;
+			*err = *err || rn_str_utf8(out, " суток") < 0;
+		}
+		return u_at + len;
+	}
+	if (prep || during)
+		return 0;
+	if (days) {
+		*err = rn_str_utf8(out, "от ") < 0 || put_days_gent(out, (long)x) < 0 ||
+		       rn_str_utf8(out, " до ") < 0 || put_days_gent(out, (long)y) < 0 ||
+		       rn_str_utf8(out, " суток") < 0;
+		return u_at + len;
+	}
+	int bad = rn_str_utf8(out, "от ") < 0;
+	for (size_t k = i; !bad && k < le; k++)
+		bad = rn_str_putc(out, s[k]) < 0;
+	bad = bad || rn_str_utf8(out, " до ") < 0;
+	for (size_t k = r; !bad && k < re; k++)
+		bad = rn_str_putc(out, s[k]) < 0;
+	bad = bad || rn_str_putc(out, ' ') < 0;
+	/* "двух килограммов", not "килограмм" */
+	if (!bad && (u == 2 || u == 3)) {
+		long b = (long)y;
+		int one = !whole_number(s, r, re) || (b % 10 == 1 && b % 100 != 11);
+		bad = rn_str_utf8(out, u == 2 ? (one ? "килограмма" : "килограммов")
+		                              : (one ? "грамма" : "граммов")) < 0;
+	} else {
+		for (size_t k = u_at; !bad && k < u_at + len; k++)
+			bad = rn_str_putc(out, s[k]) < 0;
+	}
+	*err = bad;
+	return u_at + len;
+}
+
+int rn_fix_ranges(const rn_str *in, rn_str *out)
+{
+	const uint32_t *s = in->s;
+	size_t n = in->n;
+	for (size_t i = 0; i < n;) {
+		long a, b;
+		int err = 0;
+		size_t e = days_from_to(s, n, i, &a, &b);
+		if (e) {
+			if (rn_str_utf8(out, "от ") < 0 || put_days_gent(out, a) < 0 ||
+			    rn_str_utf8(out, " до ") < 0 || put_days_gent(out, b) < 0 ||
+			    rn_str_utf8(out, " суток") < 0)
+				return -1;
+			i = e;
+			continue;
+		}
+		e = unit_range(out, s, n, i, &err);
+		if (err)
+			return -1;
+		if (e) {
+			i = e;
+			continue;
+		}
+		if (rn_str_putc(out, s[i++]) < 0)
+			return -1;
+	}
+	return !out->s && rn_str_put(out, NULL, 0) < 0 ? -1 : 0;
+}
+
+/* ---- R81: names of the sciences ---- */
+
+static int has_word(const uint32_t *s, size_t n, const char32_t *stem)
+{
+	for (size_t i = 0; i < n; i++)
+		if (starts(s + i, n - i, stem))
+			return 1;
+	return 0;
+}
+
+static int latin_upper(uint32_t c) { return c >= 'A' && c <= 'Z'; }
+
+static const char *const latin_names[26] = {
+	"эй", "би", "си", "ди", "и",  "эф", "джи", "эйч",     "ай", "джей", "кей", "эл", "эм",
+	"эн", "о",  "пи", "кью", "ар", "эс", "ти",  "ю",       "ви", "дабл ю", "экс", "уай", "зет",
+};
+
+/* "2D6", "2C19" at i: the end, 0 if there is none */
+static size_t isoform_end(const uint32_t *s, size_t n, size_t i)
+{
+	size_t j = i;
+	while (j < n && j < i + 2 && digit(s[j]))
+		j++;
+	if (j == i || j >= n || !latin_upper(s[j]))
+		return 0;
+	size_t k = ++j;
+	while (k < n && k < j + 2 && digit(s[k]))
+		k++;
+	return k == j || (k < n && word_char(s[k])) ? 0 : k;
+}
+
+static int put_isoform(rn_str *out, const uint32_t *s, size_t i, size_t e)
+{
+	size_t j = i;
+	long a = 0, b = 0;
+	while (digit(s[j]))
+		a = a * 10 + (s[j++] - '0');
+	const char *letter = latin_names[s[j++] - 'A'];
+	while (j < e)
+		b = b * 10 + (s[j++] - '0');
+	return put_cardinal(out, a, N2W_NOMN, N2W_MASC) < 0 || rn_str_putc(out, ' ') < 0 ||
+	               rn_str_utf8(out, letter) < 0 || rn_str_putc(out, ' ') < 0 ||
+	               put_cardinal(out, b, N2W_NOMN, N2W_MASC) < 0
+	           ? -1
+	           : 0;
+}
+
+/* "S-флуоксетин": the word after the hyphen at i names a substance */
+static int substance(const uint32_t *s, size_t n, size_t i)
+{
+	static const char32_t *const suffixes[] = {U"ин", U"ол", U"ид", U"ам", U"ен", U"он",
+	                                           U"ил", U"мер"};
+	static const char32_t *const endings[] = {U"",   U"а",  U"у",   U"ом", U"е",
+	                                          U"ы",  U"ов", U"ами", U"ах"};
+	size_t len = 0;
+	while (i + len < n && cyr_lower(s[i + len]))
+		len++;
+	if (len < 7 || (i + len < n && word_char(s[i + len])) || starts(s + i, len, U"образ"))
+		return 0;
+	for (size_t x = 0; x < sizeof suffixes / sizeof *suffixes; x++)
+		for (size_t y = 0; y < sizeof endings / sizeof *endings; y++) {
+			size_t a = 0, b = 0;
+			while (suffixes[x][a])
+				a++;
+			while (endings[y][b])
+				b++;
+			if (a + b < len && starts(s + i + len - a - b, a, suffixes[x]) &&
+			    starts(s + i + len - b, b, endings[y]))
+				return 1;
+		}
+	return 0;
+}
+
+/* R81: "цитохрома Р450" is "пэ четыреста пятьдесят"; "CYP2D6" has no amperes or coulombs;
+ * "S-флуоксетин" has a pause after the letter; "t1/2" as "T1/2" */
+int rn_fix_sciences(const rn_str *in, rn_str *out)
+{
+	const uint32_t *s = in->s;
+	size_t n = in->n;
+	int enzyme = has_word(s, n, U"цитохром") || has_word(s, n, U"фермент") ||
+	             has_word(s, n, U"изофермент");
+	int cyp = 0;
+	for (size_t i = 0; !cyp && i + 3 <= n; i++)
+		cyp = s[i] == 'C' && s[i + 1] == 'Y' && s[i + 2] == 'P';
+	for (size_t i = 0; i < n;) {
+		int start = !i || !word_char(s[i - 1]);
+		if (start && (s[i] == 'P' || (s[i] == U'Р' && enzyme))) {
+			size_t j = i + 1;
+			j += j < n && (s[j] == '-' || range_space(s[j]));
+			if (j + 3 <= n && s[j] == '4' && s[j + 1] == '5' && s[j + 2] == '0' &&
+			    (j + 3 == n || !word_char(s[j + 3]))) {
+				if (rn_str_utf8(out, "пэ четыреста пятьдесят") < 0)
+					return -1;
+				i = j + 3;
+				continue;
+			}
+		}
+		if (start && i + 3 < n && s[i] == 'C' && s[i + 1] == 'Y' && s[i + 2] == 'P') {
+			size_t j = i + 3;
+			j += j < n && (s[j] == '-' || range_space(s[j]));
+			size_t e = isoform_end(s, n, j);
+			if (e) {
+				if (rn_str_utf8(out, "си уай пи ") < 0 || put_isoform(out, s, j, e) < 0)
+					return -1;
+				i = e;
+				continue;
+			}
+		}
+		if (start && (cyp || enzyme) && digit(s[i]) && (!i || s[i - 1] != '-')) {
+			size_t e = isoform_end(s, n, i);
+			if (e) {
+				if (put_isoform(out, s, i, e) < 0)
+					return -1;
+				i = e;
+				continue;
+			}
+		}
+		if (start && (s[i] == 'R' || s[i] == 'S') && i + 2 < n && s[i + 1] == '-' &&
+		    substance(s, n, i + 2)) {
+			if (rn_str_utf8(out, s[i] == 'R' ? "ар, " : "эс, ") < 0)
+				return -1;
+			i += 2;
+			continue;
+		}
+		if (start && s[i] == 't' && i + 3 < n && s[i + 1] == '1' && s[i + 2] == '/' &&
+		    s[i + 3] == '2') {
+			if (rn_str_putc(out, 'T') < 0)
+				return -1;
+			i++;
+			continue;
+		}
+		if (rn_str_putc(out, s[i++]) < 0)
+			return -1;
 	}
 	return !out->s && rn_str_put(out, NULL, 0) < 0 ? -1 : 0;
 }

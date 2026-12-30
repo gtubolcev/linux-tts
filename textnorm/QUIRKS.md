@@ -103,6 +103,9 @@ Examples marked "core" are from the oracle output `tests/golden/core.jsonl.zst`.
 | R77 | The English short "o" is written "а" (CMU ɑ) | "box" → "бакс", "optimize" → "аптимайз" | fixed, `RN_FIX_LAT_SHORT_O`: "бокс", "оптимайз", the user's choice; "car", "taco", "watch" (ɔ) as before |
 | R78 | A run of capitals is lowercased, Latin abbreviations with it; "A/B" of two loses its slash | "VDI, VHD" → "видиай, виейчди"; "OVF/OVA" → "авф оувэ" | fixed, `RN_FIX_LAT_CAPS`: Latin abbreviations are spelled, "OVF/OVA" is "оу ви эф, оу ви эй"; "DO NOT TOUCH" is still read as words |
 | R79 | A capital index after a number is read as a unit; "пр." before a project number stays | "12М и пр. 445Н" → "двенадцатым и пр. … ньютонов" | fixed, `RN_FIX_DESIGNATIONS`: "двенадцать эм и проекта … эн" (lower-case "12м" is still an ordinal) |
+| R80 | A range of a measure is read as two nominatives, the unit after the second | "94-704 мл/мин" → "девяносто четыре — семьсот четыре миллилитра"; "1—3 сут" → "один — трое суток"; "от 1 до 3 суток" → "от одново до трёх" | fixed, `RN_FIX_UNIT_RANGE`: "от … до …" with the genitive; "сут" has its own forms ("от одних до трёх суток") |
+| R81 | Latin and digits of chemistry and biology | "CYP3A4" → "три ампера четыре"; "Р450" → "Р четыреста пятьдесят"; "S-флуоксетин" read as one word | fixed, `RN_FIX_SCIENCES`: "си уай пи три эй четыре", "пэ четыреста пятьдесят" (next to цитохром/фермент), "эс, флуоксетин" |
+| R82 | A decimal below one is not declined | "около 0,8 км" → "около ноль целых восемь десятых" | fixed, `RN_FIX_ZERO_WHOLE`: "около ноля целых восьми десятых" |
 
 ## pymorphy3 (`cmorphy3/`)
 

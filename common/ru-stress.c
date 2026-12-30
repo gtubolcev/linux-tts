@@ -349,23 +349,30 @@ static const struct { const char *stem; int vowel; } drugs[] = {
   { "сертралин", 2 }, { "циталопрам", 3 }, { "эсциталопрам", 4 },
 };
 
+/* verbs and participles of chemistry, wherever the stem stands in the word */
+static const struct { const char *stem; int vowel; } chemistry[] = {
+  { "метилир", 2 }, { "гидроксилир", 3 }, { "гликозилир", 3 }, { "токсич", 1 },
+};
+
 static gboolean
 missing_stress (const gchar *key, int n_vowels, gboolean *stressed)
 {
   static const char *const endings[] = { "", "а", "у", "ом", "е", "ы", "ов", "ам",
                                          "ами", "ах", NULL };
-  const gchar *tox = strstr (key, "токсич");
   int at = -1;
 
   for (guint i = 0; i < G_N_ELEMENTS (drugs) && at < 0; i++)
     if (g_str_has_prefix (key, drugs[i].stem)
         && g_strv_contains (endings, key + strlen (drugs[i].stem)))
       at = drugs[i].vowel;
-  if (at < 0 && tox != NULL)
+  for (guint i = 0; i < G_N_ELEMENTS (chemistry) && at < 0; i++)
     {
-      /* the second vowel of "токсич" */
-      at = 1;
-      for (const gchar *p = key; p < tox; p = g_utf8_next_char (p))
+      const gchar *found = strstr (key, chemistry[i].stem);
+
+      if (found == NULL)
+        continue;
+      at = chemistry[i].vowel;
+      for (const gchar *p = key; p < found; p = g_utf8_next_char (p))
         at += is_ru_vowel (g_utf8_get_char (p));
     }
   if (at < 0 || at >= n_vowels)
