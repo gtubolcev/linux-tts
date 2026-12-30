@@ -551,6 +551,22 @@ static int english_reading(const rn_str *w, rn_str *out)
 {
 	rn_str t = {0};
 	int k = convert(w->s, w->n, &t);
+	/* R83: a possessive the table lacks is its stem and the ending: "Columb's" */
+	if (k == 0 && (rn_fixes & RN_FIX_WIKI_NAMES) && w->n > 3 && w->s[w->n - 2] == '\'' &&
+	    w->s[w->n - 1] == 's') {
+		rn_str_free(&t);
+		rn_str stem = *w;
+		stem.n -= 2;
+		if (english_reading(&stem, out) < 0)
+			return -1;
+		uint32_t last = out->n ? out->s[out->n - 1] : 0;
+		const uint32_t *end = RN_U("з");
+		if (last == U'п' || last == U'т' || last == U'к' || last == U'ф')
+			end = RN_U("с");
+		else if (last == U'с' || last == U'з' || last == U'ш' || last == U'ж' || last == U'ч')
+			end = RN_U("из");
+		return rn_puts(out, end) < 0 ? -1 : 0;
+	}
 	if (k == 0) {
 		/* elision ("d'orge"): retry without the apostrophes, then the dictionary */
 		rn_str fused = {0};
