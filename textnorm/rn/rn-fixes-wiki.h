@@ -1,4 +1,4 @@
-/* R83 and R84: readings judged wrong on encyclopedia texts, portion 1.  A pass of its own
+/* R83 to R85: readings judged wrong on encyclopedia texts.  A pass of its own
  * before the other fixes, so it sees the text as written.  Included by rn-fixes.c. */
 
 /* ---- R83: designations, abbreviations, single words ---- */
@@ -876,22 +876,292 @@ static const struct rule RULES84[] = {
 	 "(\\d{1,3})(?= (?:[А-ЯЁ]{2,5}|зур|каб)(?![\\p{L}\\p{N}-]))", fix_launch_count, NULL},
 };
 
+/* ---- R85: the night check of the readings ---- */
+
+/* "100th", "11-th" outside Russian words: an English ordinal */
+static int fix_english_th(const rn_match *m, rn_str *o, void *ctx)
+{
+	(void)ctx;
+	static const char *const ONE[] = {
+		"", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten",
+		"eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen", "seventeen",
+		"eighteen", "nineteen",
+	};
+	static const char *const ONETH[] = {
+		"", "first", "second", "third", "fourth", "fifth", "sixth", "seventh", "eighth",
+		"ninth", "tenth", "eleventh", "twelfth", "thirteenth", "fourteenth", "fifteenth",
+		"sixteenth", "seventeenth", "eighteenth", "nineteenth",
+	};
+	static const char *const TEN[] = {
+		"", "", "twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety",
+	};
+	static const char *const TENTH[] = {
+		"", "", "twentieth", "thirtieth", "fortieth", "fiftieth", "sixtieth", "seventieth",
+		"eightieth", "ninetieth",
+	};
+	long v = value_of(m, 1);
+	if (v < 1 || v > 1000)
+		return keep(o, m);
+	if (v == 1000)
+		return put(o, "thousandth");
+	if (v >= 100) {
+		if (put(o, ONE[v / 100]) < 0)
+			return -1;
+		if (!(v %= 100))
+			return put(o, " hundredth");
+		if (put(o, " hundred ") < 0)
+			return -1;
+	}
+	if (v < 20)
+		return put(o, ONETH[v]);
+	if (!(v % 10))
+		return put(o, TENTH[v / 10]);
+	return put(o, TEN[v / 10]) < 0 || put(o, " ") < 0 ? -1 : put(o, ONETH[v % 10]);
+}
+
+/* "3:03:38.2", "1:58.3": a result with a part of a second. 1: before (with "за"), 2: the
+ * hours, 3: the minutes, 4: the seconds, 5: the fraction */
+static int fix_result_time(const rn_match *m, rn_str *o, void *ctx)
+{
+	(void)ctx;
+	enum n2w_case c = has(m, 1) && m->end[1] > m->start[1] ? N2W_ACCS : N2W_NOMN;
+	long min = value_of(m, 3), sec = value_of(m, 4), frac = value_of(m, 5);
+	size_t digits = m->end[5] - m->start[5];
+	if (sec > 59 || gput(o, m, 1) < 0)
+		return sec > 59 ? keep(o, m) : -1;
+	if (has(m, 2) && m->end[2] > m->start[2]) {
+		long h = value_of(m, 2);
+		if (cardv(o, h, c, N2W_MASC) < 0 ||
+		    put(o, counted(h, " час ", " часа ", " часов ")) < 0)
+			return -1;
+	}
+	if (cardv(o, min, c, N2W_FEMN) < 0 ||
+	    put(o, counted(min, c == N2W_ACCS ? " минуту " : " минута ", " минуты ",
+	                   " минут ")) < 0 ||
+	    cardv(o, sec, c, N2W_FEMN) < 0 || put(o, " и ") < 0 || cardv(o, frac, c, N2W_FEMN) < 0)
+		return -1;
+	int one = frac % 10 == 1 && frac % 100 != 11;
+	const char *part =
+		digits == 1 ? (one ? (c == N2W_ACCS ? " десятую" : " десятая") : " десятых")
+		: digits == 2 ? (one ? (c == N2W_ACCS ? " сотую" : " сотая") : " сотых")
+		: (one ? (c == N2W_ACCS ? " тысячную" : " тысячная") : " тысячных");
+	return put(o, part) < 0 ? -1 : put(o, " секунды");
+}
+
+/* "ЧМ 2017": the year of a championship stays as it is. 1: before, 2: the year */
+static int fix_cup_year(const rn_match *m, rn_str *o, void *ctx)
+{
+	(void)ctx;
+	return gput(o, m, 1) < 0 ? -1 : cardv(o, value_of(m, 2), N2W_NOMN, N2W_MASC);
+}
+
+/* "проверки требуют 19 правок" */
+static int fix_edits(const rn_match *m, rn_str *o, void *ctx)
+{
+	(void)ctx;
+	return gput(o, m, 1) < 0 ? -1 : cardv(o, value_of(m, 2), N2W_NOMN, N2W_FEMN);
+}
+
+/* "номиналом 100-1000 рублей": 1: before, 2, 3: the ends */
+static int fix_face_range(const rn_match *m, rn_str *o, void *ctx)
+{
+	(void)ctx;
+	if (gput(o, m, 1) < 0 || put(o, "от ") < 0 ||
+	    cardv(o, value_of(m, 2), N2W_GENT, N2W_MASC) < 0 || put(o, " до ") < 0)
+		return -1;
+	return cardv(o, value_of(m, 3), N2W_GENT, N2W_MASC);
+}
+
+/* "Ми-9, -14 и -17": the hyphens of the further numbers are not minus signs */
+static int fix_model_list(const rn_match *m, rn_str *o, void *ctx)
+{
+	(void)ctx;
+	for (size_t i = m->start[0]; i < m->end[0]; i++)
+		if (!(m->s[i] == '-' && i > m->start[0] && m->s[i - 1] == ' ') &&
+		    rn_str_putc(o, m->s[i]) < 0)
+			return -1;
+	return 0;
+}
+
+/* "DV", "CX": two letters, not a Roman numeral */
+static int fix_roman_pair(const rn_match *m, rn_str *o, void *ctx)
+{
+	(void)ctx;
+	for (size_t i = m->start[0]; i < m->end[0]; i++) {
+		uint32_t c = m->s[i];
+		const char *w = c == 'D' ? "ди" : c == 'V' ? "ви" : c == 'L' ? "эл"
+		                : c == 'X' ? "икс" : "си";
+		if ((i > m->start[0] && put(o, " ") < 0) || put(o, w) < 0)
+			return -1;
+	}
+	return 0;
+}
+
+/* "в 1/8 финала" where it is not the accusative. 1: before, 2: the denominator */
+static int fix_of_final(const rn_match *m, rn_str *o, void *ctx)
+{
+	(void)ctx;
+	if (gput(o, m, 1) < 0 || put(o, "одной ") < 0)
+		return -1;
+	return ordv(o, value_of(m, 2), N2W_GENT, N2W_FEMN, 0);
+}
+
+/* "3—4 место": 1, 2: the places, 3: the noun */
+static int fix_shared_place(const rn_match *m, rn_str *o, void *ctx)
+{
+	(void)ctx;
+	long a = value_of(m, 1), b = value_of(m, 2);
+	enum n2w_case c = is(m, 3, "месте") ? N2W_LOCT : N2W_NOMN;
+	if (a < 1 || b <= a)
+		return keep(o, m);
+	if (ordv(o, a, c, N2W_NEUT, 0) < 0 || put(o, " — ") < 0)
+		return -1;
+	return ordv(o, b, c, N2W_NEUT, 0);
+}
+
+/* "1663-1680-е": a year and a decade */
+static int fix_year_decade(const rn_match *m, rn_str *o, void *ctx)
+{
+	(void)ctx;
+	if (ordv(o, value_of(m, 1), N2W_NOMN, N2W_MASC, 0) < 0 || put(o, " — ") < 0)
+		return -1;
+	return ordv(o, value_of(m, 2), N2W_NOMN, N2W_MASC, 1);
+}
+
+/* "серии E2": the number is not "две". 1: before and the letter, 2: the number */
+static int fix_model_two(const rn_match *m, rn_str *o, void *ctx)
+{
+	(void)ctx;
+	if (gput(o, m, 1) < 0 || put(o, " ") < 0)
+		return -1;
+	return cardv(o, value_of(m, 2), N2W_NOMN, N2W_MASC);
+}
+
+/* "P. A112", a page with a letter: 1: the letter */
+static int fix_letter_page(const rn_match *m, rn_str *o, void *ctx)
+{
+	(void)ctx;
+	uint32_t c = m->s[m->start[1]];
+	const char *w = c == 'A' ? "а" : c == 'B' ? "бэ" : c == 'C' ? "цэ" : c == 'D' ? "дэ"
+	                : c == 'E' ? "е" : "эль";
+	return put(o, "страница ") < 0 || put(o, w) < 0 ? -1 : put(o, " ");
+}
+
+/* "2× платиновый": 1: the number */
+static int fix_times_prize(const rn_match *m, rn_str *o, void *ctx)
+{
+	(void)ctx;
+	long v = value_of(m, 1);
+	return put(o, v == 2 ? "дважды " : v == 3 ? "трижды " : "четырежды ");
+}
+
+/* "Фамилия 77′, 80′": the minutes of goals. 1: before, 2: the list */
+static int fix_goal_minute(const rn_match *m, rn_str *o, void *ctx)
+{
+	(void)ctx;
+	if (gput(o, m, 1) < 0)
+		return -1;
+	for (size_t i = m->start[2]; i < m->end[2]; i++) {
+		long v = 0;
+		size_t j = i;
+		while (j < m->end[2] && m->s[j] >= '0' && m->s[j] <= '9')
+			v = v * 10 + (long)(m->s[j++] - '0');
+		if (j == i) {
+			if (rn_str_putc(o, m->s[i]) < 0)
+				return -1;
+		} else {
+			if (ordv(o, v, N2W_NOMN, N2W_FEMN, 0) < 0 || put(o, " минута") < 0)
+				return -1;
+			i = j; /* the prime */
+		}
+	}
+	return 0;
+}
+
+#define ONE_NTH "1/(2|4|8|16|32|64)(?= финала(?![\\p{L}]))"
+#define IN_TOWNS "((?<![\\p{L}])(?:[Вв]|[Вв]о) (?:\\p{Lu}[\\p{Ll}-]+(?:е|ии), )+" \
+	"\\p{Lu}[\\p{Ll}-]+(?:е|ии) и )др\\."
+
+static const struct rule RULES85[] = {
+	{"(?<![\\p{L}\\p{N}.,])(\\d{1,4})-?(?:st|nd|rd|th)(?![\\p{L}\\p{N}])(?!\\s*[А-Яа-яЁё])",
+	 fix_english_th, NULL},
+	/* with hours, or with a dot: "1:10,5" may be a ratio */
+	{"(?<![\\p{L}\\p{N}:.,])((?<![\\p{L}])[Зз]а )?(?:(\\d{1,2}):(?=\\d\\d:\\d\\d)|(?=\\d{1,2}:\\d\\d\\.))"
+	 "(\\d{1,2}):(\\d\\d)[.,](\\d{1,3})(?![\\p{L}\\p{N}:]|[.,]\\d)", fix_result_time, NULL},
+	{"(?<![\\p{L}])((?:ЧМ|ЧЕ|ЧР|ОИ)[ -])(19\\d\\d|20\\d\\d)(?![\\p{N}]|\\s?[-–—/]\\s?\\d|[.,]\\d)"
+	 "(?!\\s?(?:год|г\\.))", fix_cup_year, NULL},
+	{"((?<![\\p{L}])проверки требу(?:ет|ют) )(\\d{1,4})(?= прав(?:ок|ки|ка)(?![\\p{L}]))",
+	 fix_edits, NULL},
+	{"((?<![\\p{L}])(?:[Нн]оминалом|[Дд]остоинством) )(\\d{1,6})\\s?[-–—]\\s?(\\d{1,6})"
+	 "(?= (?:рубл|доллар|копе|евро))", fix_face_range, NULL},
+	{"(?<![\\p{L}\\p{N}])[А-ЯЁA-Z][А-ЯЁа-яёA-Za-z]{0,5}-\\d{1,4}[А-ЯЁ]{0,3}"
+	 "(?:(?:, | и )-\\d{1,4}[А-ЯЁ]{0,3}(?![\\p{L}\\p{N}°]|[.,]\\d))+", fix_model_list, NULL},
+	/* abbreviations said as words */
+	{"(?<![\\p{L}\\p{N}])ВОВ(?![\\p{L}\\p{N}-])", fix_words, "вэ о вэ"},
+	{"(?<![\\p{L}\\p{N}])СКА(?![\\p{L}\\p{N}])", fix_words, "ска"},
+	/* no mark on the bare word: "в+ак РФ" would be taken for "АК РФ" further on */
+	{"(?<![\\p{L}\\p{N}])ВАК(?![\\p{L}\\p{N}])", fix_words, "вак"},
+	{"(?<![\\p{L}\\p{N}])ВАК(?=(?:а|у|ом|е)(?![\\p{L}\\p{N}]))", fix_words, "в+ак"},
+	{"(?<![\\p{L}\\p{N}])ВГИК(?![\\p{L}\\p{N}])", fix_words, "вгик"},
+	{"(?<![\\p{L}\\p{N}])ВГИК(?=(?:а|у|ом|е)(?![\\p{L}\\p{N}]))", fix_words, "вг+ик"},
+	{"(?<![\\p{L}\\p{N}])ПОРП(?![\\p{L}\\p{N}])", fix_words, "порп"},
+	{"(?<![\\p{L}\\p{N}])НовГУ(?![\\p{L}\\p{N}])", fix_words, "новг+у"},
+	/* letters */
+	{"(?<![\\p{L}\\p{N}.-])(?:DV|DL|DX|CX)(?![\\p{L}\\p{N}]|-[IVXLC\\d])"
+	 "(?!\\s?(?:вв?\\.|век|столет|съезд))", fix_roman_pair, NULL},
+	{"(?<![\\p{L}\\p{N}_./-])ln(?![\\p{L}\\p{N}_./])", fix_words, "эл эн"},
+	{"(?<![\\p{L}\\p{N}-])X(?=-[а-яё]{2})", fix_words, "икс"},
+	{"(?<![\\p{L}\\p{N}-])Y(?=-хромосом)", fix_words, "игрек"},
+	{"(?<![\\p{L}\\p{N}.])p(?= в (?:степени|квадрате|кубе))", fix_words, "пэ"},
+	{"(?<=равно )p(?![\\p{L}\\p{N}.])", fix_words, "пэ"},
+	/* numbers */
+	{"((?<![\\p{L}])(?:[Дд]о|[Мм]атч[а-яё]{0,3}|[Сс]тади[а-яё]{1,3}|[Вв]стреч[а-яё]{0,2}) )" ONE_NTH,
+	 fix_of_final, NULL},
+	{"((?<![\\p{L}])(?:[Пп]роиграл[аи]?|[Уу]ступил[аи]?|[Вв]ыбыл[аи]?|[Вв]ылетел[аи]?|"
+	 "[Сс]ыграл[аи]?|[Ии]грал[аи]?|[Пп]роиграв|[Уу]ступив|[Вв]ыбыв) (?:[\\p{L}«»\"-]+ ){0,4}в )"
+	 ONE_NTH, fix_of_final, NULL},
+	{"((?<![\\p{L}])[Вв] )1/(2|4|8|16|32|64)(?= финала, (?:четверть|полу)финал(?:ах|е)(?![\\p{L}]))",
+	 fix_of_final, NULL},
+	{"(?<![\\p{L}\\p{N}.,/-])(\\d{1,2})\\s?[-–—]\\s?(\\d{1,2})(?= (место|месте)(?![\\p{L}]))",
+	 fix_shared_place, NULL},
+	{"(?<![\\p{N}.,])(1\\d\\d[1-9]|20\\d[1-9])\\s?[-–—]\\s?(1\\d\\d0|20\\d0)-е(?![\\p{L}])",
+	 fix_year_decade, NULL},
+	{"((?<![\\p{L}])(?:[Сс]ери[а-яё]{1,2}|[Мм]одел[а-яё]{1,2}|[Мм]арк[а-яё]{1,2}) [A-Z])"
+	 "(\\d{0,2}(?<!1)2)(?![\\p{L}\\p{N}]|[.,]\\d)", fix_model_two, NULL},
+	{"(?<![\\p{L}])P\\. ([ABCDEL])(?=\\d{1,6}(?![\\p{L}\\p{N}]))", fix_letter_page, NULL},
+	{"(?<![\\p{L}\\p{N}.,])([234])\\s?×\\s?(?=(?:[Пп]латинов|[Зз]олот|[Мм]ультиплатинов|"
+	 "[Бб]риллиантов))", fix_times_prize, NULL},
+	/* "Поштар-064": a zero that is part of a name */
+	{"(?<=[а-яё]{2}-)0\\d{1,5}(?![\\p{L}\\p{N}]|[.,:]\\d)", fix_zero_hyphen, NULL},
+	{"((?<![\\p{L}])\\p{Lu}\\p{Ll}+ \\p{Lu}\\p{Ll}+ )"
+	 "(\\d{1,3}′(?:(?: \\((?:пен\\.|а/г)\\))?, \\d{1,3}′)*)(?![\\p{L}\\p{N}″×-])"
+	 "(?! ?(?:конц|→|×))", fix_goal_minute, NULL},
+	/* "в Гонконге, Эдинбурге и др." */
+	{IN_TOWNS "(?=\\s+[«\"]?[А-ЯЁ]|\\s*$)", wiki_replace, "других."},
+	{IN_TOWNS, wiki_replace, "других"},
+};
+
 #define NRULES83 (sizeof RULES83 / sizeof *RULES83)
 #define NRULES84 (sizeof RULES84 / sizeof *RULES84)
-static rn_re RE83[NRULES83], RE84[NRULES84];
+#define NRULES85 (sizeof RULES85 / sizeof *RULES85)
+static rn_re RE83[NRULES83], RE84[NRULES84], RE85[NRULES85];
 static int failed_wiki;
 static pthread_once_t once_wiki = PTHREAD_ONCE_INIT;
 
 static void compile_wiki(void)
 {
+	static const struct {
+		const struct rule *rules;
+		rn_re *re;
+		size_t n;
+	} SET[] = {{RULES83, RE83, NRULES83}, {RULES84, RE84, NRULES84}, {RULES85, RE85, NRULES85}};
 	char err[320];
-	for (size_t i = 0; i < NRULES83 + NRULES84; i++)
-		if (rn_re_compile_ucp(i < NRULES83 ? &RE83[i] : &RE84[i - NRULES83],
-		                      i < NRULES83 ? RULES83[i].re : RULES84[i - NRULES83].re, err,
-		                      sizeof err) < 0) {
-			fprintf(stderr, "rn-fixes: wiki rule %zu: %s\n", i, err);
-			failed_wiki = 1;
-		}
+	for (size_t k = 0; k < sizeof SET / sizeof *SET; k++)
+		for (size_t i = 0; i < SET[k].n; i++)
+			if (rn_re_compile_ucp(&SET[k].re[i], SET[k].rules[i].re, err, sizeof err) < 0) {
+				fprintf(stderr, "rn-fixes: wiki rule %zu.%zu: %s\n", k, i, err);
+				failed_wiki = 1;
+			}
 }
 
 int rn_fix_wiki(const rn_str *in, rn_str *out)
@@ -906,6 +1176,8 @@ int rn_fix_wiki(const rn_str *in, rn_str *out)
 		r = apply(&RULES83[i], &RE83[i], &cur);
 	for (size_t i = 0; !r && (rn_fixes & RN_FIX_WIKI_GRAMMAR) && i < NRULES84; i++)
 		r = apply(&RULES84[i], &RE84[i], &cur);
+	for (size_t i = 0; !r && (rn_fixes & RN_FIX_NIGHT) && i < NRULES85; i++)
+		r = apply(&RULES85[i], &RE85[i], &cur);
 	if (!r)
 		r = rn_str_put(out, cur.s, cur.n);
 	rn_str_free(&cur);
