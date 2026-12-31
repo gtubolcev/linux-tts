@@ -1242,7 +1242,8 @@ static const struct rule RULES85[] = {
 
 /* ---- R87: findings of the trial over 200 articles (2026-12-31) ---- */
 
-/* "(14196 м — 14116 ж)", a census: 1, 2: the men and the women */
+/* "(14196 м. — 14116 ж.)", a census: 1, 2: the men and the women.  Without the
+ * periods "м" is metres: such a text is wrong, not for us to guess */
 static int fix_census(const rn_match *m, rn_str *o, void *ctx)
 {
 	(void)ctx;
@@ -1250,7 +1251,9 @@ static int fix_census(const rn_match *m, rn_str *o, void *ctx)
 	    put(o, counted(value_of(m, 1), "мужчина", "мужчины", "мужчин")) < 0 ||
 	    put(o, " — ") < 0 || gput(o, m, 2) < 0 || put(o, " ") < 0)
 		return -1;
-	return put(o, counted(value_of(m, 2), "женщина", "женщины", "женщин"));
+	if (put(o, counted(value_of(m, 2), "женщина", "женщины", "женщин")) < 0)
+		return -1;
+	return ends_sentence(m, m->end[0]) ? put(o, ".") : 0;
 }
 
 /* "с 1896 работал", "до 1948 — Койрала": 1: the preposition, 2: the year; ctx:
@@ -1380,7 +1383,7 @@ static int fix_games_year(const rn_match *m, rn_str *o, void *ctx)
 #define COUNTED "(?:мужчин|женщин|жител|двор|домохозяйств|человек)"
 
 static const struct rule RULES87[] = {
-	{"(?<![\\p{L}\\p{N}.,])(\\d{1,6}) м\\s?[—–-]\\s?(\\d{1,6}) ж(?![\\p{L}])", fix_census, NULL},
+	{"(?<![\\p{L}\\p{N}.,])(\\d{1,6}) м\\.\\s?[—–-]\\s?(\\d{1,6}) ж\\.", fix_census, NULL},
 	{"((?<![\\p{L}])[Вв] )(" A_YEAR ")\\s?[—–-]\\s?(\\d{1,6})(?= " COUNTED ")", fix_year_count, NULL},
 	{"((?:^|[;,.] ))(" A_YEAR ")(?= ?[—–] ?\\d{1,6} " COUNTED ")", fix_year_as, "n"},
 	{"((?:\\p{L}{3}|[.;]) )(" A_YEAR ")(?=, (?:ул\\.|улиц|пл\\.|площад|просп))", fix_year_as, "n"},
