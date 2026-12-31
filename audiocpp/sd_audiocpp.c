@@ -147,6 +147,7 @@ typedef struct
   const char *onset;         /* goes before every text, or NULL */
   gboolean slow_letters;     /* spelled letters are read slower, "и" long */
   gboolean part_ea;          /* "е а" at the start of a text is read apart */
+  gboolean hyphen_anti;      /* "antidepressant" goes to the model with a hyphen */
 #ifdef AUDIOCPP_TERATTS
   struct TeraText *tera_text;
 #endif
@@ -670,6 +671,10 @@ add_model_dir (const gchar *dir)
    * of the runs; after a comma it seldom does (2026-12-26) */
   else if (strcmp (m->family, "pocket_tts") == 0 && g_str_has_prefix (lang, "de"))
     m->onset = ", ";
+  /* Pocket's English model says "antidepressant" as "antipresent", with
+   * every voice tried; "anti-depressant" it says right (2026-12-31) */
+  else if (strcmp (m->family, "pocket_tts") == 0 && g_str_has_prefix (lang, "en"))
+    m->hyphen_anti = TRUE;
 
   languages = g_key_file_get_string_list (kf, "model", "languages", NULL, NULL);
   m->multilingual = languages != NULL;
@@ -1893,6 +1898,19 @@ part_initials (const gchar *text)
   return g_strdup_printf ("%.*s\"%s", (int) (a - text), text, a);
 }
 
+/* @text with "antidepressant" as "anti-depressant"; NULL if it has none */
+static gchar *
+hyphen_antidepressant (const gchar *text)
+{
+  static GRegex *word;
+
+  if (word == NULL)
+    word = g_regex_new ("(?<![\\p{L}-])(anti)(?=depressant)", G_REGEX_CASELESS, 0, NULL);
+  if (!g_regex_match (word, text, 0, NULL))
+    return NULL;
+  return g_regex_replace (word, text, -1, 0, "\\1-", 0, NULL);
+}
+
 static gboolean
 synthesize (Model *m, TtsVoice *tv, const gchar *text, double speed, double tempo,
             gboolean really, GError **error)
@@ -1901,7 +1919,10 @@ synthesize (Model *m, TtsVoice *tv, const gchar *text, double speed, double temp
   g_autofree gchar *led = m->onset != NULL && *text != *m->onset && !((Voice *) tv->data)->no_onset
                           ? g_strconcat (m->onset, text, NULL) : NULL;
   g_autofree gchar *parted = m->part_ea ? part_initials (text) : NULL;
-  audiocpp_request *rq = make_request (m, tv, parted != NULL ? parted
+  /* no model has both an onset and this */
+  g_autofree gchar *hyphened = m->hyphen_anti ? hyphen_antidepressant (text) : NULL;
+  audiocpp_request *rq = make_request (m, tv, hyphened != NULL ? hyphened
+                                       : parted != NULL ? parted
                                        : led != NULL ? led : text, speed, &nothing);
   const float *s;
   gsize n = 0, total = 0;
