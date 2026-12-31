@@ -1240,10 +1240,177 @@ static const struct rule RULES85[] = {
 	 fix_list_others, NULL},
 };
 
+/* ---- R87: findings of the trial over 200 articles (2026-12-31) ---- */
+
+/* "(14196 м — 14116 ж)", a census: 1, 2: the men and the women */
+static int fix_census(const rn_match *m, rn_str *o, void *ctx)
+{
+	(void)ctx;
+	if (gput(o, m, 1) < 0 || put(o, " ") < 0 ||
+	    put(o, counted(value_of(m, 1), "мужчина", "мужчины", "мужчин")) < 0 ||
+	    put(o, " — ") < 0 || gput(o, m, 2) < 0 || put(o, " ") < 0)
+		return -1;
+	return put(o, counted(value_of(m, 2), "женщина", "женщины", "женщин"));
+}
+
+/* "с 1896 работал", "до 1948 — Койрала": 1: the preposition, 2: the year; ctx:
+ * the case, "g" or "n".  What follows must not be a word the number counts */
+static int fix_prep_year(const rn_match *m, rn_str *o, void *ctx)
+{
+	size_t i = m->end[0];
+	while (i < m->n && (m->s[i] == ' ' || m->s[i] == 0xA0))
+		i++;
+	size_t a = i;
+	while (i < m->n && (rn_py_isalpha(m->s[i]) || m->s[i] == '-'))
+		i++;
+	/* "с 1500 до 2000": a round number is a quantity more often than a year,
+	 * "с 2000 по 2005" is not; "с 1924 до 1537 человек" counts people */
+	int to_year = i - a == 2 && m->s[a] == L'п' && m->s[a + 1] == L'о';
+	if (value_of(m, 2) % 500 == 0 && !to_year)
+		return keep(o, m);
+	if (nearby(m, 0, 30, "человек") || nearby(m, 0, 30, "жител") || nearby(m, 0, 30, "рубл") ||
+	    nearby(m, 0, 30, "долл"))
+		return keep(o, m);
+	if (i == a) {
+		if (a < m->n && !wcschr(L".,;:!?()—–\n\"»", (wchar_t)m->s[a]))
+			return keep(o, m);
+	} else if (i - a <= 2) {
+		/* two letters are a unit unless they are one of these */
+		struct word w;
+		if (!word_before(m, i, &w) ||
+		    !word_is(&w, " в во на по и а но у к с со о за из от до же он не "))
+			return keep(o, m);
+	} else if (!(rn_py_isupper(m->s[a]) && !rn_py_isupper(m->s[a + 1]))) {
+		/* not a name: a word the number could count has a case */
+		int adj;
+		if (!rn_word_is_known(m->s + a, i - a) || list_cases(m->s + a, i - a, &adj))
+			return keep(o, m);
+	}
+	return fix_year_as(m, o, ctx);
+}
+
+/* "Долинник 1950 — «Победители ночи» … Фомин 1954 — «…»": a list of works by
+ * their years.  1: the word before, 2: the year; only in a text with two or more */
+static int fix_work_year(const rn_match *m, rn_str *o, void *ctx)
+{
+	(void)ctx;
+	int found = 0;
+	for (size_t i = 0; i + 8 <= m->n && found < 2; i++) {
+		if (!((m->s[i] == '1' && m->s[i + 1] == '9') || (m->s[i] == '2' && m->s[i + 1] == '0')))
+			continue;
+		if (rn_py_isdigit(m->s[i + 2]) && rn_py_isdigit(m->s[i + 3]) && m->s[i + 4] == ' ' &&
+		    m->s[i + 5] == 0x2014 && m->s[i + 6] == ' ' &&
+		    (m->s[i + 7] == 0xAB || m->s[i + 7] == '"' || rn_py_isupper(m->s[i + 7])))
+			found++;
+	}
+	struct word w;
+	if (found < 2 || (word_before(m, m->start[2], &w) && word_is(&w, " в во к ко с со до по за на у от из ")))
+		return keep(o, m);
+	return fix_year_as(m, o, (void *)"n");
+}
+
+/* "(все 1959)": 1: "(все ", 2: the year */
+static int fix_all_year(const rn_match *m, rn_str *o, void *ctx)
+{
+	if (fix_year_as(m, o, ctx) < 0)
+		return -1;
+	return put(o, " года");
+}
+
+/* "в 1909 и в 1911 годах": 1: "в ", 2: the year, 3: " и в ", 4: the year */
+static int fix_in_two_years(const rn_match *m, rn_str *o, void *ctx)
+{
+	(void)ctx;
+	if (gput(o, m, 1) < 0 || put_ord(o, value_of(m, 2), N2W_LOCT, N2W_MASC) < 0 ||
+	    gput(o, m, 3) < 0)
+		return -1;
+	return put_ord(o, value_of(m, 4), N2W_LOCT, N2W_MASC);
+}
+
+/* "1/16-й финала": 1: the denominator */
+static int fix_nth_th(const rn_match *m, rn_str *o, void *ctx)
+{
+	(void)ctx;
+	if (put(o, "одной ") < 0)
+		return -1;
+	return ordv(o, value_of(m, 1), N2W_GENT, N2W_FEMN, 0);
+}
+
+/* "2-хлорбутановая", a locant: 1: the digit */
+static int fix_locant(const rn_match *m, rn_str *o, void *ctx)
+{
+	(void)ctx;
+	if (cardv(o, value_of(m, 1), N2W_NOMN, N2W_MASC) < 0)
+		return -1;
+	return put(o, "-");
+}
+
+/* "8-04857": 1: "8-", 2: the code with its zero */
+static int fix_dial_zero(const rn_match *m, rn_str *o, void *ctx)
+{
+	(void)ctx;
+	if (gput(o, m, 1) < 0)
+		return -1;
+	return put_digits(m, o, m->start[2], m->end[2], N2W_MASC);
+}
+
+/* "счёт до 1-1": 1: the words, 2, 3: the score */
+static int fix_score_to(const rn_match *m, rn_str *o, void *ctx)
+{
+	(void)ctx;
+	if (gput(o, m, 1) < 0 || cardv(o, value_of(m, 2), N2W_NOMN, N2W_MASC) < 0 ||
+	    put(o, " — ") < 0)
+		return -1;
+	return cardv(o, value_of(m, 3), N2W_NOMN, N2W_MASC);
+}
+
+/* "на Маккабиаде 2017": 1: before, 2: the year, read as a name */
+static int fix_games_year(const rn_match *m, rn_str *o, void *ctx)
+{
+	(void)ctx;
+	if (gput(o, m, 1) < 0)
+		return -1;
+	return cardv(o, value_of(m, 2), N2W_NOMN, N2W_MASC);
+}
+
+#define A_YEAR "1[5-9]\\d\\d|20[0-3]\\d"
+#define NOT_MORE "(?![\\p{L}\\p{N}/×]|-\\p{L}|[.,:]\\d|\\s?[-–—]\\s?\\d)(?!\\s?(?:год|гг?\\.))"
+/* "с 1896 по 1898 годы" is left to the rules for a pair of years */
+#define NOT_PAIR "(?!\\s?(?:по|до|и)\\s(?:\\d{4}|н\\.)\\s?(?:год|гг))"
+#define COUNTED "(?:мужчин|женщин|жител|двор|домохозяйств|человек)"
+
+static const struct rule RULES87[] = {
+	{"(?<![\\p{L}\\p{N}.,])(\\d{1,6}) м\\s?[—–-]\\s?(\\d{1,6}) ж(?![\\p{L}])", fix_census, NULL},
+	{"((?<![\\p{L}])[Вв] )(" A_YEAR ")\\s?[—–-]\\s?(\\d{1,6})(?= " COUNTED ")", fix_year_count, NULL},
+	{"((?:^|[;,.] ))(" A_YEAR ")(?= ?[—–] ?\\d{1,6} " COUNTED ")", fix_year_as, "n"},
+	{"((?:\\p{L}{3}|[.;]) )(" A_YEAR ")(?=, (?:ул\\.|улиц|пл\\.|площад|просп))", fix_year_as, "n"},
+	{"((?<![\\p{L}])(?:[Сс]|[Дд]о) )(" A_YEAR ")" NOT_MORE NOT_PAIR, fix_prep_year, "g"},
+	{"((?<![\\p{L}])[Пп]о )(" A_YEAR ")" NOT_MORE NOT_PAIR, fix_prep_year, "n"},
+	{"((?<![\\p{L}])[Сс]езон(?:а|у|ом|е) )(" A_YEAR ")" NOT_MORE, fix_year_as, "g"},
+	{"((?<![\\p{L}])(?:[Мм]аккабиад|[Оо]лимпиад|[Уу]ниверсиад)[а-я]{0,3} )(" A_YEAR ")" NOT_MORE,
+	 fix_games_year, NULL},
+	{"(\\p{L}+[.»\")]* )(19\\d\\d|20[0-3]\\d)(?= — [«\"\\p{Lu}])", fix_work_year, NULL},
+	{"(\\((?:все|обе|оба) )(" A_YEAR ")(?=\\))", fix_all_year, "g"},
+	{"((?<![\\p{L}])[Вв] )(" A_YEAR ")( и (?:в )?)(" A_YEAR ")(?= годах)", fix_in_two_years, NULL},
+	{"(?<![\\p{N}/])1/(2|4|8|16|32|64)-й(?![\\p{L}])", fix_nth_th, NULL},
+	{"((?<![\\p{L}])(?:[Жж]еребь[её]вк[а-яё]{1,2}|[Пп]обедител[а-яё]{1,2}) )" ONE_NTH, fix_of_final,
+	 NULL},
+	{"((?:^|[.!?] )В |, в )1/(2|4|8|16|32|64)(?= финала(?![\\p{L}]))", fix_of_final, NULL},
+	{"(?<![\\p{L}\\p{N}.,-])([1-9])-(?=(?:хлор|бром|фтор|метил|амино|нитро|гидрокси)"
+	 "(?:бутан|пропан|пентан|гексан|этан|фенол|бензо|толуол|бутен|пропен))", fix_locant, NULL},
+	{"((?<![\\p{L}\\p{N}.,+-])8\\s?-\\s?)(0\\d{3,5})(?![\\p{N}-])", fix_dial_zero, NULL},
+	{"((?<![\\p{L}])(?:[Сс]ч[её]т до|[Пп]ов[её]л[аи]? в (?:матче|серии)) )(\\d{1,3})\\s?[-–—:]\\s?"
+	 "(\\d{1,3})(?![\\p{N}])", fix_score_to, NULL},
+	{"((?<![\\p{L}])(?:[Нн]аходится|[Нн]аходящ[а-я]+|[Рр]асположен[аоы]?|[Рр]одил(?:ся|ась)|"
+	 "[Жж]ил[аи]?|[Пп]роживает|[Пп]роживал[аи]?|[Рр]аботал[аи]?|[Бб]ыл[аои]?) в )пгт(?![\\p{L}])", wiki_replace,
+	 "посёлке городского типа"},
+};
+
 #define NRULES83 (sizeof RULES83 / sizeof *RULES83)
 #define NRULES84 (sizeof RULES84 / sizeof *RULES84)
 #define NRULES85 (sizeof RULES85 / sizeof *RULES85)
-static rn_re RE83[NRULES83], RE84[NRULES84], RE85[NRULES85];
+#define NRULES87 (sizeof RULES87 / sizeof *RULES87)
+static rn_re RE83[NRULES83], RE84[NRULES84], RE85[NRULES85], RE87[NRULES87];
 static int failed_wiki;
 static pthread_once_t once_wiki = PTHREAD_ONCE_INIT;
 
@@ -1253,7 +1420,8 @@ static void compile_wiki(void)
 		const struct rule *rules;
 		rn_re *re;
 		size_t n;
-	} SET[] = {{RULES83, RE83, NRULES83}, {RULES84, RE84, NRULES84}, {RULES85, RE85, NRULES85}};
+	} SET[] = {{RULES83, RE83, NRULES83}, {RULES84, RE84, NRULES84}, {RULES85, RE85, NRULES85},
+	           {RULES87, RE87, NRULES87}};
 	char err[320];
 	for (size_t k = 0; k < sizeof SET / sizeof *SET; k++)
 		for (size_t i = 0; i < SET[k].n; i++)
@@ -1277,6 +1445,8 @@ int rn_fix_wiki(const rn_str *in, rn_str *out)
 		r = apply(&RULES84[i], &RE84[i], &cur);
 	for (size_t i = 0; !r && (rn_fixes & RN_FIX_NIGHT) && i < NRULES85; i++)
 		r = apply(&RULES85[i], &RE85[i], &cur);
+	for (size_t i = 0; !r && (rn_fixes & RN_FIX_PILOT) && i < NRULES87; i++)
+		r = apply(&RULES87[i], &RE87[i], &cur);
 	if (!r)
 		r = rn_str_put(out, cur.s, cur.n);
 	rn_str_free(&cur);
