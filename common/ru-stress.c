@@ -454,6 +454,66 @@ lookup_stress (RuStress *s, const gchar *lower, int n_vowels, Want want, gboolea
   return found;
 }
 
+/* "трёхсо́т", "четырёхэта́жный": in a compound with трёх-/четырёх- the ё takes
+ * a side stress only, the main one is that of the second part (reported
+ * 2026-12-31).  From the dictionary's compound, else from the second part. */
+static gboolean
+numeral_compound (RuStress *s, const gchar *lower, int nv, gboolean no_yo,
+                  gboolean *stressed, gboolean *yo)
+{
+  static const struct { const char *head; int vowel; gboolean only_hundreds; } heads[] = {
+    { "трех", 0, FALSE }, { "четырех", 2, FALSE }, { "трем", 0, TRUE }, { "четырем", 2, TRUE },
+  };
+  g_auto (GStrv) parts = g_strsplit (lower, "ё", -1);
+  g_autofree gchar *plain = g_strjoinv ("е", parts);
+
+  for (guint h = 0; h < G_N_ELEMENTS (heads); h++)
+    {
+      int at = heads[h].vowel, rest_nv = 0;
+
+      if (!g_str_has_prefix (plain, heads[h].head))
+        continue;
+
+      const gchar *rest = plain + strlen (heads[h].head);
+      gboolean hundreds = strcmp (rest, "сот") == 0 || strcmp (rest, "стам") == 0
+                          || strcmp (rest, "стах") == 0;
+
+      if (!hundreds && heads[h].only_hundreds)
+        return FALSE;
+      for (const gchar *p = rest; *p != '\0'; p = g_utf8_next_char (p))
+        rest_nv += is_ru_vowel (g_utf8_get_char (p));
+      if (rest_nv + at + 1 != nv || (rest_nv < 2 && !hundreds))
+        return FALSE;
+
+      g_autofree gboolean *st = g_new0 (gboolean, nv);
+      g_autofree gboolean *y = g_new0 (gboolean, nv);
+      gboolean found = FALSE;
+
+      if (lookup_stress (s, plain, nv, WANT_ANY, no_yo, st, y))
+        for (int q = at + 1; q < nv; q++)
+          found |= st[q];
+      if (!found)
+        {
+          memset (st, 0, nv * sizeof *st);
+          memset (y, 0, nv * sizeof *y);
+          if (hundreds)
+            found = st[at + 1] = TRUE;
+          else
+            found = lookup_stress (s, rest, rest_nv, WANT_ANY, no_yo, st + at + 1, y + at + 1);
+        }
+      if (!found)
+        return FALSE;
+      for (int q = 0; q < nv; q++)
+        {
+          stressed[q] = q > at && st[q];
+          yo[q] = q > at && y[q];
+        }
+      yo[at] = TRUE;
+      return TRUE;
+    }
+  return FALSE;
+}
+
 /* "по-моему" and "все-таки" are stressed as one word, not as their parts
  * (моему́, все): the end of such a compound in the dictionary that starts
  * with the word at [i, j); j when there is none */
@@ -606,6 +666,8 @@ apply (RuStress *s, const gchar *text, RuStressMark mark, gboolean no_yo)
                   v0++;
                 }
             }
+          if (nv >= 2 && numeral_compound (s, lower, nv, no_yo, stressed, yo))
+            found = TRUE;
           if (found)
             {
               int v = 0;

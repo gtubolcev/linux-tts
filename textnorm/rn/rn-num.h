@@ -66,6 +66,7 @@ extern unsigned long long rn_fixes;
 #define RN_FIX_WIKI_NAMES 0x100000000000000ull /* R83, designations, abbreviations, words */
 #define RN_FIX_WIKI_GRAMMAR 0x200000000000000ull /* R84, case and gender of numerals */
 #define RN_FIX_NIGHT 0x400000000000000ull /* R85, ordinals, results, abbreviations */
+#define RN_FIX_LIST_CASE 0x800000000000000ull /* R86, "…амина и др." → "и других" */
 #define RN_FIX_DATE_NOMN 0x40000000u   /* R3, "Сегодня 23 ноября." → "двадцать третье" */
 #define RN_FIX_ABBR_READ 0x80000000u   /* R35, "ГИБДД" → "гибэдэд+э", "Гашек Я." → "Гашек, йа" */
 

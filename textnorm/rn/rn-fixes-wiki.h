@@ -1079,6 +1079,102 @@ static int fix_goal_minute(const rn_match *m, rn_str *o, void *ctx)
 }
 
 #define ONE_NTH "1/(2|4|8|16|32|64)(?= финала(?![\\p{L}]))"
+/* ---- R86: "и др." in the case of the list before it ---- */
+
+/* the cases of a known word as a bit set (noun parses, else adjective ones); 0:
+ * unknown; *adj: it can be an adjective */
+static unsigned list_cases(const uint32_t *s, size_t n, int *adj)
+{
+	const cmorphy3_form *f;
+	int k = rn_mparse(s, n, &f);
+	unsigned noun = 0, other = 0;
+	*adj = 0;
+	for (int i = 0; i < k; i++) {
+		int pos = rn_pos(f[i].tag);
+		if (pos == rn_g.ADJF || pos == rn_g.PRTF)
+			*adj = 1;
+		int c = rn_case(f[i].tag);
+		if (c < 0)
+			continue;
+		unsigned bit = 1u << rn_n2w_case(rn_canon_case(c));
+		if (rn_has(f[i].tag, rn_g.NOUN))
+			noun |= bit;
+		else
+			other |= bit;
+	}
+	if (!rn_word_is_known(s, n))
+		return 0;
+	return noun ? noun : other;
+}
+
+/* "распад серотонина, дофамина и др." → "и других"; 1: the list, one or two words
+ * between the commas.  The nominative stays when the words allow it: telling
+ * "кто на ком стоял" needs a parser */
+static int fix_list_others(const rn_match *m, rn_str *o, void *ctx)
+{
+	(void)ctx;
+	if (!(rn_fixes & RN_FIX_LIST_CASE))
+		return keep(o, m);
+	size_t i = m->start[1], end = m->end[1];
+	unsigned all = ~0u;
+	int known = 0, first = 1;
+	while (i < end) {
+		size_t w[2], l[2];
+		int nw = 0;
+		while (i < end && m->s[i] != ',') {
+			while (i < end && m->s[i] == ' ')
+				i++;
+			size_t a = i;
+			while (i < end && m->s[i] != ' ' && m->s[i] != ',')
+				i++;
+			if (nw < 2 && i > a) {
+				w[nw] = a;
+				l[nw++] = i - a;
+			}
+		}
+		i++;
+		if (!nw)
+			continue;
+		int adj;
+		if (nw == 2) {
+			list_cases(m->s + w[0], l[0], &adj);
+			/* the word before the first item governs the list */
+			if (!adj && !first)
+				return keep(o, m);
+		}
+		unsigned c = list_cases(m->s + w[nw - 1], l[nw - 1], &adj);
+		if (c) {
+			all &= c;
+			known = 1;
+		}
+		first = 0;
+	}
+	if (!known)
+		return keep(o, m);
+	struct word w;
+	int hp = word_before(m, m->start[1], &w);
+	const char *others = NULL;
+	if (hp && word_is(&w, " к ко по ") && all >> N2W_DATV & 1)
+		others = "другим";
+	else if (hp && word_is(&w, " с со между ") && all >> N2W_ABLT & 1)
+		others = "другими";
+	else if (all >> N2W_NOMN & 1 || (all >> N2W_ACCS & 1 && !(all >> N2W_GENT & 1)))
+		return keep(o, m);
+	else if (all >> N2W_GENT & 1 || all >> N2W_LOCT & 1)
+		others = "других";
+	else if (all >> N2W_DATV & 1)
+		others = "другим";
+	else if (all >> N2W_ABLT & 1)
+		others = "другими";
+	else
+		return keep(o, m);
+	if (gput(o, m, 1) < 0 || put(o, " и ") < 0 || put(o, others) < 0)
+		return -1;
+	return ends_sentence(m, m->end[0]) ? rn_str_putc(o, '.') : 0;
+}
+
+#define LIST_WORD "[А-ЯЁа-яё][а-яё-]+"
+
 #define IN_TOWNS "((?<![\\p{L}])(?:[Вв]|[Вв]о) (?:\\p{Lu}[\\p{Ll}-]+(?:е|ии), )+" \
 	"\\p{Lu}[\\p{Ll}-]+(?:е|ии) и )др\\."
 
@@ -1139,6 +1235,9 @@ static const struct rule RULES85[] = {
 	/* "в Гонконге, Эдинбурге и др." */
 	{IN_TOWNS "(?=\\s+[«\"]?[А-ЯЁ]|\\s*$)", wiki_replace, "других."},
 	{IN_TOWNS, wiki_replace, "других"},
+	/* "серотонина, дофамина и др." */
+	{"(?<![\\p{L}-])((?:(?:" LIST_WORD " )?" LIST_WORD ", )+(?:" LIST_WORD " )?" LIST_WORD ") и др\\.",
+	 fix_list_others, NULL},
 };
 
 #define NRULES83 (sizeof RULES83 / sizeof *RULES83)

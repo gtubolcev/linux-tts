@@ -109,6 +109,7 @@ Examples marked "core" are from the oracle output `tests/golden/core.jsonl.zst`.
 | R83 | Designations and names from Wikipedia: leading zeros dropped, slashed numbers read as fractions, party and hardware letters said as a word, an unknown possessive read letter by letter ("Columb's" → "колюмбс") | "730/1/0530" → "семьсот тридцать первых/пятисот тридцати"; "ТМА-03М" → "три" | fixed, `RN_FIX_WIKI_NAMES` |
 | R84 | Case, gender and number of numerals after common words | "сезона 2008/09" → "две тысячи восемь — ноль девять"; "в 41 км … 7 км от" → nominative | fixed, `RN_FIX_WIKI_GRAMMAR` |
 | R85 | Night check: English ordinals outside Russian words, results with parts of a second, championship years, abbreviations said as words, letter pairs taken for Roman numerals, places and finals, goal minutes | "(11-th)" → "…тиейч"; "3:03:38.2" → "секунд.Два"; "DV" → "пятьсот пять"; "77′" left as is | fixed, `RN_FIX_NIGHT` |
+| R86 | «и др.» is read «и другие» whatever the case of the list before it | "распад моноаминов (серотонина, дофамина и др.)" → "и другие"; now "и других" (also "другим", "другими"); the nominative stays when the words allow it: a parser would be needed to tell more | fixed, `RN_FIX_LIST_CASE` |
 
 ## pymorphy3 (`cmorphy3/`)
 
