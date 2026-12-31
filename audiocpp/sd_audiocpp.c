@@ -146,6 +146,7 @@ typedef struct
   RuStressMark stress;       /* stress=: RU_STRESS_NONE without */
   const char *onset;         /* goes before every text, or NULL */
   gboolean slow_letters;     /* spelled letters are read slower, "и" long */
+  gboolean part_ea;          /* "е а" at the start of a text is read apart */
 #ifdef AUDIOCPP_TERATTS
   struct TeraText *tera_text;
 #endif
@@ -657,6 +658,13 @@ add_model_dir (const gchar *dir)
       /* his letters are unclear at full speed (chosen by ear 2026-12-26) */
       m->slow_letters = TRUE;
     }
+  /* Piper's Russian "irina" reads the initials "Е. А." at the start of a
+   * phrase as "йа а"; with a quotation mark between the two it says them
+   * apart (chosen by ear 2026-12-31). In the middle of a phrase they are
+   * right as they are. */
+  else if (strcmp (m->family, "piper_tts") == 0 && g_str_has_prefix (lang, "ru")
+           && strstr (low_name, "irina") != NULL)
+    m->part_ea = TRUE;
   /* Pocket's German model often leaves out a short first word ("So spricht
    * Ihr Computer." comes out as "spricht Ihr Computer."), in about a third
    * of the runs; after a comma it seldom does (2026-12-26) */
@@ -1858,6 +1866,33 @@ unit_audio (const float *s, gsize n, int rate, int trail_ms)
 
 static int unit_tail_ms = -1;   /* the most silence left at the end; -1: as it is */
 
+/* @text with a quotation mark between "е" and "а" if it starts with these two
+ * letters as words of their own (stressed or not); NULL otherwise */
+static gchar *
+part_initials (const gchar *text)
+{
+  const gchar *p = text, *a;
+
+  while (*p != '\0' && !g_unichar_isalpha (g_utf8_get_char (p)))
+    p = g_utf8_next_char (p);
+  if (!g_str_has_prefix (p, "е") && !g_str_has_prefix (p, "Е"))
+    return NULL;
+  p = g_utf8_next_char (p);
+  if (g_str_has_prefix (p, "\u0301"))
+    p = g_utf8_next_char (p);
+  if (*p != ' ')
+    return NULL;
+  a = ++p;
+  if (!g_str_has_prefix (p, "а") && !g_str_has_prefix (p, "А"))
+    return NULL;
+  p = g_utf8_next_char (p);
+  if (g_str_has_prefix (p, "\u0301"))
+    p = g_utf8_next_char (p);
+  if (g_unichar_isalpha (g_utf8_get_char (p)))
+    return NULL;
+  return g_strdup_printf ("%.*s\"%s", (int) (a - text), text, a);
+}
+
 static gboolean
 synthesize (Model *m, TtsVoice *tv, const gchar *text, double speed, double tempo,
             gboolean really, GError **error)
@@ -1865,7 +1900,9 @@ synthesize (Model *m, TtsVoice *tv, const gchar *text, double speed, double temp
   GError *nothing = NULL;
   g_autofree gchar *led = m->onset != NULL && *text != *m->onset && !((Voice *) tv->data)->no_onset
                           ? g_strconcat (m->onset, text, NULL) : NULL;
-  audiocpp_request *rq = make_request (m, tv, led != NULL ? led : text, speed, &nothing);
+  g_autofree gchar *parted = m->part_ea ? part_initials (text) : NULL;
+  audiocpp_request *rq = make_request (m, tv, parted != NULL ? parted
+                                       : led != NULL ? led : text, speed, &nothing);
   const float *s;
   gsize n = 0, total = 0;
   int rate = 0;
