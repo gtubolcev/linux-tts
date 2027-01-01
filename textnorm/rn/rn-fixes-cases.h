@@ -457,44 +457,6 @@ static int fix_month_year(const rn_match *m, rn_str *o, void *ctx)
 	return put_template(m, o, " {o:gm:3} года{.}");
 }
 
-/* "05/01/13" (day, month, year); 1: day, 2: month, 3: two digits of the year */
-static int fix_short_date(const rn_match *m, rn_str *o, void *ctx)
-{
-	(void)ctx;
-	char num[16];
-	long d = case_number(m, 1, num, sizeof num), mo = case_number(m, 2, num, sizeof num);
-	long y = case_number(m, 3, num, sizeof num);
-	if (d < 1 || d > 31 || mo < 1 || mo > 12)
-		return keep(o, m);
-	if (put_template(m, o, "{o:nn:1} ") < 0 || put_month(o, m, 2, 0) < 0 ||
-	    rn_str_putc(o, ' ') < 0)
-		return -1;
-	if (ordv(o, (y > 30 ? 1900 : 2000) + y, N2W_GENT, N2W_MASC, 0) < 0 || put(o, " года") < 0)
-		return -1;
-	return ends_sentence(m, m->end[0]) && (m->end[0] == m->n || m->s[m->end[0]] != '.')
-	               ? rn_str_putc(o, '.') : 0;
-}
-
-/* "2013/03/30" and "28.10.2015" alone; ctx: "ymd" or "dmy" */
-static int fix_full_date(const rn_match *m, rn_str *o, void *ctx)
-{
-	const char *order = ctx;
-	int yg = order[0] == 'y' ? 2 : 4, mg = 3, dg = order[0] == 'y' ? 4 : 2;
-	char num[16];
-	long d = case_number(m, dg, num, sizeof num), mo = case_number(m, mg, num, sizeof num);
-	long y = case_number(m, yg, num, sizeof num);
-	if (d < 1 || d > 31 || mo < 1 || mo > 12)
-		return keep(o, m);
-	struct word w;
-	int gent = word_before(m, m->start[0], &w) && word_is(&w, " от с со до после ");
-	if (gput(o, m, 1) < 0 || ordv(o, d, gent ? N2W_GENT : N2W_NOMN, N2W_NEUT, 0) < 0 ||
-	    rn_str_putc(o, ' ') < 0 || put_month(o, m, mg, 0) < 0 || rn_str_putc(o, ' ') < 0 ||
-	    ordv(o, y, N2W_GENT, N2W_MASC, 0) < 0 || put(o, " года") < 0)
-		return -1;
-	return ends_sentence(m, m->end[0]) && (m->end[0] == m->n || m->s[m->end[0]] != '.')
-	               ? rn_str_putc(o, '.') : 0;
-}
-
 /* "Июнь 2, 2011"; 1: the month, 2: the day, 3: the year */
 static int fix_month_first(const rn_match *m, rn_str *o, void *ctx)
 {
@@ -1416,13 +1378,10 @@ static const struct {
 	T("(?<![\\p{L}\\p{N}])СО(?= (?:РАН|РАМН|АМН|РАСХН|АН)(?![\\p{L}]))", "эс+о"),	/* #acronym */
 	T("(?<![\\d.,])(\\d{1,2}) \\((\\d{1,2}) (" MONTH ")\\)", "{o:gn:1} ({o:gn:2} $3)"),	/* #date #case */
 	T("(?<![\\p{L}\\p{N}])[cCсС] ((?:19|20)\\d\\d)(?=\\))", "с {o:gm:1}"),	/* #year #case */
-	T("(?<![\\d.])((?:0[1-9]|[12]\\d|3[01])\\.(?:0[1-9]|1[0-2])\\.)([4-9]\\d)(?![\\d]|\\.\\d)",
-	  "$119$2"),	/* #date */
 	{"((?<![\\p{L}])(?:[Сс]|[Пп]о|[Дд]о|[Вв]) )(0[1-9]|1[0-2])\\.(" YEAR ")(?![\\d]|\\.\\d)",
 	 fix_month_year, NULL},	/* #date #case */
 	T("((?<![\\p{L}])[Нн]а )((?:19|20)\\d\\d)" DASH "((?:19|20)\\d\\d) (?:гг\\.|годы(?![\\p{L}]))",
 	  "$1{o:nm:2} — {o:nm:3} годы{.}"),	/* #year #range #case */
-	{"(?<![\\d./])(\\d\\d)/(\\d\\d)/(\\d\\d)(?![\\d/])", fix_short_date, NULL},	/* #date */
 	{"(?<![\\p{L}])(январь|февраль|март|апрель|май|июнь|июль|август|сентябрь|октябрь|ноябрь|"
 	 "декабрь|Январь|Февраль|Март|Апрель|Май|Июнь|Июль|Август|Сентябрь|Октябрь|Ноябрь|"
 	 "Декабрь) (\\d{1,2}), (" YEAR ")(?!\\d)", fix_month_first, NULL},	/* #date #year */
@@ -1431,8 +1390,6 @@ static const struct {
 	  "$1{o:gm:2} года"),	/* #date #year */
 	T("((?i:чемпион|призёр|победител)\\p{Ll}*(?: [\\p{L}]+){0,2} )(19\\d\\d|20\\d\\d)[—–-]"
 	  "(\\d\\d)(?![\\p{N}\\p{L}]| гг?\\.| год)", "$1{o:gm:2} и {o:gm:3} годов{.}"),	/* #year #sport #range */
-	{"^()(\\d\\d)\\.(\\d\\d)\\.(" YEAR ")(?=\\.?\\s*$)", fix_full_date, "dmy"},	/* #date */
-	{"()(?<![\\d./])(" YEAR ")/(\\d\\d)/(\\d\\d)(?![\\d/])", fix_full_date, "ymd"},	/* #date */
 	{"(?<![\\d.-])(" YEAR ")-(\\d\\d)-(\\d\\d)T(\\d\\d):(\\d\\d)(?::(\\d\\d)(?:\\.\\d+)?)?"
 	 "(Z|[+−-]\\d\\d:?\\d\\d)?", fix_iso_time, NULL},	/* #date #time */
 	{"(?<=\\()(1\\d\\d\\d)/(\\d\\d)([—–-](?:после |ок\\. |около )?)(1\\d\\d\\d)?",

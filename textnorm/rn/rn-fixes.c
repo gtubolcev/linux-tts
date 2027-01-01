@@ -2111,24 +2111,6 @@ static int fix_mark(const rn_match *m, rn_str *o, void *ctx)
 	return gput(o, m, 2);
 }
 
-/* "12/9/2025", "10/31/2014" */
-static int fix_slash_date(const rn_match *m, rn_str *o, void *ctx)
-{
-	(void)ctx;
-	char num[16], out[40];
-	long a = number(m, 1, num, sizeof num), b = number(m, 2, num, sizeof num),
-	     y = number(m, 3, num, sizeof num);
-	if (b > 12 && a <= 12) {
-		long t = a;
-		a = b;
-		b = t;
-	}
-	if (a < 1 || a > 31 || b < 1 || b > 12)
-		return keep(o, m);
-	snprintf(out, sizeof out, "%02ld.%02ld.%ld", a, b, y);
-	return put(o, out);
-}
-
 /* "1998/99", "2016/17": a season over two years */
 static int fix_season(const rn_match *m, rn_str *o, void *ctx)
 {
@@ -3717,35 +3699,6 @@ static int fix_issue_month(const rn_match *m, rn_str *o, void *ctx)
 	return put(o, " года");
 }
 
-/* "5. IX.1840": "5 сентября 1840 года"; 1: day, 2: the month, 3: year */
-static int fix_roman_month(const rn_match *m, rn_str *o, void *ctx)
-{
-	(void)ctx;
-	long mo = roman_of(m, 2);
-	if (mo < 1 || mo > 12)
-		return keep(o, m);
-	if (gput(o, m, 1) < 0 || rn_str_putc(o, ' ') < 0 || put(o, MONTH_GEN[mo - 1]) < 0 ||
-	    rn_str_putc(o, ' ') < 0 || gput(o, m, 3) < 0)
-		return -1;
-	return put(o, " года");
-}
-
-/* "с 21-23.11.2003": "с двадцать первого по двадцать третье ноября" */
-static int fix_day_range(const rn_match *m, rn_str *o, void *ctx)
-{
-	(void)ctx;
-	char num[16];
-	long a = number(m, 1, num, sizeof num), b = number(m, 2, num, sizeof num),
-	     mo = number(m, 3, num, sizeof num);
-	if (mo < 1 || mo > 12 || a < 1 || b <= a || b > 31)
-		return keep(o, m);
-	if (put(o, "с ") < 0 || ordv(o, a, N2W_GENT, N2W_NEUT, 0) < 0 || put(o, " по ") < 0 ||
-	    ordv(o, b, N2W_NOMN, N2W_NEUT, 0) < 0 || rn_str_putc(o, ' ') < 0 ||
-	    put(o, MONTH_GEN[mo - 1]) < 0 || rn_str_putc(o, ' ') < 0 || gput(o, m, 4) < 0)
-		return -1;
-	return put(o, " года");
-}
-
 /* "III летняя Универсиада": "третья"; 1: the numeral, 2: the space, 3: the ending */
 static int fix_games_roman(const rn_match *m, rn_str *o, void *ctx)
 {
@@ -4223,6 +4176,8 @@ struct rule {
 	const char *ctx;
 };
 
+#include "rn-fixes-dates.h"
+
 static const struct rule RULES[] = {
 	{"(?<![\\p{L}])((?:[A-Z]\\. ?){1,3})(?=([A-ZÀ-Þ]\\p{Ll}+))", fix_latin_initials, NULL},	/* #name #latin #roman */
 	{"(?m:^)([ \\t]*)([IVXCDM])(?=\\.\\s?(?:\\p{Latin}{2}|\\p{Latin}\\.|\\p{Lu}\\.))", fix_initial, NULL},
@@ -4382,7 +4337,6 @@ static const struct rule RULES[] = {
 	{"(?<![\\p{N}.,])(\\d{2}),\\s?([XY]{2,4})(?![\\p{L}])", fix_karyotype, NULL},	/* #chem */
 	{"(?<![\\p{N}/.,])(?!1\\s?/)(100|\\d{1,2}(?:[.,]\\d)?)\\s?/\\s?100(?![\\p{N}/]|[.,]\\d|\\s?мм)", NULL, "\\1 из 100"},	/* #fraction */
 	{"((?i:оценк|балл|рейтинг)\\p{Ll}*[^.\\n]{0,40}?)(?<![\\p{N}.,/])(\\d{1,2}(?:[.,]\\d)?)/10(?![\\p{N}/]|[.,]\\d)", NULL, "\\1\\2 из 10"},	/* #fraction */
-	{"(?<![\\p{N}.,/:-])(\\d{1,2})\\s?[—–-]\\s?(\\d{1,2})\\.(\\d{2})\\.((?:19|20)\\d\\d)(?![\\p{N}])(?!\\s?[—–-]\\s?\\d{1,2}\\.\\d\\d\\.)", fix_day_range, NULL},	/* #date #range */
 	{"(?<![\\p{N}:])([01]?\\d|2[0-3]):([0-5]\\d)(?=, \\d{1,2} (?:января|февраля|марта|апреля|мая|июня|июля|августа|сентября|октября|ноября|декабря))", fix_time_before_date, NULL},	/* #time #date */
 	{"(?<![\\p{N}.,/:-])(\\d{1,2}):([0-5]\\d),(\\d\\d)(?![\\p{N}:])", fix_race_time, NULL},	/* #time #sport */
 	{"(?:номер |№\\s?|#)(\\d{1,3}) [-—–] (?=\\d{1,2} (?:января|февраля|марта|апреля|мая|июня|июля|августа|сентября|октября|ноября|декабря))", fix_issue_number, NULL},	/* #ref #date #symbol */
@@ -4396,7 +4350,6 @@ static const struct rule RULES[] = {
 	{"(?<![\\p{L}])DV-(?=\\d)", NULL, "дэ вэ "},	/* #latin #acronym */
 	{"((?i:тетрасоми|трисоми|моносоми|дисоми|полисоми|хромосом)\\p{Ll}*\\s)X(?![\\p{L}])", NULL, "\\1икс"},	/* #chem */
 	{"(\\p{Ll}) I(?=»|\")", NULL, "\\1 один"},	/* #roman */
-	{"(?<![\\p{N}.,/:-])(\\d{1,2})\\.\\s?([IVX]{1,4})\\.\\s?(1\\d{3}|20\\d\\d)(?![\\p{N}])", fix_roman_month, NULL},	/* #date #roman */
 	{"(?<=— )((?:19|20)\\d\\d)-(0\\d|1[0-2])(?=\\.\\s*(?:—|$))", fix_issue_month, NULL},	/* #date #ref */
 	{"(?<![\\p{N}.,/:-])(\\d{4})г\\.", NULL, "\\1 г."},	/* #year #abbr */
 	{"(?<![\\p{L}\\p{N}.,/:-])((?:[Сс] )?)((?:января|февраля|марта|апреля|мая|июня|июля|августа|сентября|октября|ноября|декабря) )?((?:19|20)\\d\\d)(?: ?(?:года?|гг?\\.))? ?[-—–] ?(?:наст\\. ?(?:время|вр\\.)|настоящее время|н\\. ?в\\.|н/в(?![\\p{L}]))", fix_until_now, NULL},	/* #date */
@@ -4667,8 +4620,6 @@ static const struct rule RULES[] = {
 	{"(?<![\\p{L}])(?:н/в|н\\.\\s?в\\.)(?![\\p{L}])", fix_words_end, "настоящее время"},	/* #abbr #year */
 	{"(?<![\\p{N}.,])(\\d{1,5})-лети(\\p{Ll}+)", fix_anniversary, NULL},	/* #number #case */
 	{"(?<![\\p{N}.,/])(\\d{1,2}[.,]\\d)\\s*/\\s*(10|100|5)(?![\\p{N}/]|[.,]\\p{N})", fix_mark, NULL},	/* #fraction */
-	{"(?<![\\p{N}/.])(\\d{1,2})/(\\d{1,2})/((?:19|20)\\d\\d)(?![\\p{N}/])", fix_slash_date,
-	 NULL},	/* #date */
 	{"((?<![\\p{L}])(?i:сезон)\\p{Ll}* )((?:19|20)\\d\\d/\\d\\d(?:(?:, | и )(?:19|20)\\d\\d/\\d\\d)*)(?![\\p{N}/]|[.,]\\d)(?! ?(?:год|гг?\\.))", fix_season_named, NULL},	/* #sport #year */
 	{"(?<![\\p{N}/.,])((?:19|20)\\d\\d)/((?:19|20)?\\d\\d)(?![\\p{N}/.,]\\d)(?![\\p{N}/])", fix_season,
 	 NULL},	/* #sport #year */
@@ -5056,6 +5007,11 @@ static void compile(void)
 			fprintf(stderr, "rn-fixes: case rule %zu: %s\n", i, err);
 			failed = 1;
 		}
+	for (size_t i = 0; i < NDATES; i++)
+		if (rn_re_compile_ucp(&DRE[i], DATE_RULES[i].re, err, sizeof err) < 0) {
+			fprintf(stderr, "rn-fixes: date rule %zu: %s\n", i, err);
+			failed = 1;
+		}
 	for (size_t i = 0; i < NRULES; i++) {
 		if (!RULES[i].fn && !RULES[i].ctx)
 			continue;
@@ -5106,6 +5062,8 @@ int rn_fix_texts(const rn_str *in, rn_str *out)
 	int r = rn_str_put(&cur, in->s, in->n);
 	for (size_t i = 0; !r && i < NCASES; i++)
 		r = rn_resub(&CRE[i], &cur, CASE_RULES[i].fn, (void *)CASE_RULES[i].ctx) < 0;
+	for (size_t i = 0; !r && i < NDATES; i++)
+		r = apply(&DATE_RULES[i], &DRE[i], &cur);
 	for (size_t i = 0; !r && (rn_fixes & RN_FIX_TEXTS74) && i < NRULES74; i++)
 		r = apply(&RULES74[i], &RE74[i], &cur);
 	for (size_t i = 0; !r && i < NRULES; i++) {
