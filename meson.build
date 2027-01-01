@@ -184,6 +184,8 @@ if rn_dep.found()
   # needs the data in $RN_DATA (meson test --setup or env); skipped without it
   test('norm-rn', find_program('tests/norm-rn.py'), args: [tts_norm_test], timeout: 300)
 endif
+# every fix of the normalizer carries its topics (textnorm/tags.py)
+test('norm-tags', find_program('textnorm/tags.py'), args: ['--check'])
 
 # the same text stages as a private library for other engines' modules
 # (the PPA's sd_rhvoice loads it with dlopen)

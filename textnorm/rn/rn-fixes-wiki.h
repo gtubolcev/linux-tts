@@ -388,63 +388,63 @@ static int fix_mines(const rn_match *m, rn_str *o, void *ctx)
 static const struct rule RULES83[] = {
 	/* "Люнд[дат.]": the mark of a link to another Wikipedia, not to be read */
 	{"(?<=\\p{L})\\[(?:англ|белор|венг|дат|исп|ит|кит|латыш|лит|нем|нидерл|норв|польск|порт|укр|фин|фр|"
-	 "чеш|швед|эст|яп)\\.\\]", fix_words, ""},
+	 "чеш|швед|эст|яп)\\.\\]", fix_words, ""},	/* #ref #symbol */
 	{"(?<![\\p{L}\\p{N}])([А-ЯЁ])-(\\d{3})-(0\\d)([А-ЯЁ]?)(?![\\p{L}\\p{N}])",
-	 fix_double_index, NULL},
-	{"(?<![\\p{L}])Бр-(?=\\d)", fix_words, "бэ-эр-"},
-	{"(?<=[а-яёА-ЯЁ»”\")]) c(?= [«\"(]?[А-Яа-яЁё])", fix_latin_c, NULL},
-	{"(?<![\\p{L}\\p{N}])C(?= \\d{1,2}(?:-го)? " WIKI_MONTH ")", fix_words, "с"},
+	 fix_double_index, NULL},	/* #code */
+	{"(?<![\\p{L}])Бр-(?=\\d)", fix_words, "бэ-эр-"},	/* #code */
+	{"(?<=[а-яёА-ЯЁ»”\")]) c(?= [«\"(]?[А-Яа-яЁё])", fix_latin_c, NULL},	/* #symbol */
+	{"(?<![\\p{L}\\p{N}])C(?= \\d{1,2}(?:-го)? " WIKI_MONTH ")", fix_words, "с"},	/* #symbol #date */
 	/* zeros that are part of a name */
 	{"(?<![\\p{L}\\p{N}])([А-ЯЁ]{1,3}|[A-Z]{1,6})(0\\d{1,5})([А-ЯЁ]{0,3})(?![\\p{L}\\p{N}])",
-	 fix_zero_glued, NULL},
+	 fix_zero_glued, NULL},	/* #code #number */
 	/* "22Р-0152", a road, is left as the other rules read it */
-	{"(?<=[А-ЯЁ]-)(?<!\\d[А-ЯЁ]-)0\\d{1,5}(?![\\p{N}]|[.,:]\\d)", fix_zero_hyphen, NULL},
+	{"(?<=[А-ЯЁ]-)(?<!\\d[А-ЯЁ]-)0\\d{1,5}(?![\\p{N}]|[.,:]\\d)", fix_zero_hyphen, NULL},	/* #code #number */
 	/* longer strings are catalogue numbers, left in their groups */
 	{"(?<![\\p{L}\\p{N}.,:+—–№/_-])(?<![Nn]o\\. )(?<!млн )(?<!млрд )(?<!тыс )(?<!тыс\\. )(?<!\\+\\d )(?<!\\+\\d\\d )(?<!\\+\\d\\d\\d )(?:(?<!\\d[ \\x{a0}])0\\d{2}|0\\d{3,4})"
-	 "(?![\\p{L}\\p{N}/_-]|[.,:]\\d)", fix_zero_hyphen, NULL},
+	 "(?![\\p{L}\\p{N}/_-]|[.,:]\\d)", fix_zero_hyphen, NULL},	/* #code #number */
 	{"(?<=\\d )0\\d(?![\\p{L}\\p{N}/-]|[.,:]\\d)(?! ?(?:" WIKI_MONTH "|час|мин|сек|год|г\\.))",
-	 fix_zero_hyphen, NULL},
+	 fix_zero_hyphen, NULL},	/* #number */
 	/* abbreviations */
-	{"(?<![\\p{L}\\p{N}])(РКП|ВКП|РСДРП)\\s?\\(б\\)", fix_bolsheviks, NULL},
-	{"(?<![\\p{L}\\p{N}-])[А-ЯЁ]{2,4}(?=-\\d)(?!-\\d+ ?[АВ](?![\\p{L}]))", fix_abbr_number, NULL},
-	{"(?<=[а-яё]-\\d)с(?![\\p{L}\\p{N}])", fix_words, " эс"},
-	{"(?<=РУС-\\d)с(?![\\p{L}\\p{N}])", fix_words, " эс"},
-	{"(?<![\\p{L}])ЗУР(?:а|ы|у|ом|ов|ам|ами|ах|е)?(?![\\p{L}])", fix_said_word, NULL},
-	{"(?<![\\p{L}])(?:КАБ|ДИСС|СНАР|РАХ)(?![\\p{L}])", fix_said_word, NULL},
-	{"(?<![\\p{L}])IRCAM(?![\\p{L}])", fix_words, "иркам"},
-	{"((?i:групп)\\p{Ll}* [«\"]?)Ira!", fix_ira, NULL},
+	{"(?<![\\p{L}\\p{N}])(РКП|ВКП|РСДРП)\\s?\\(б\\)", fix_bolsheviks, NULL},	/* #acronym */
+	{"(?<![\\p{L}\\p{N}-])[А-ЯЁ]{2,4}(?=-\\d)(?!-\\d+ ?[АВ](?![\\p{L}]))", fix_abbr_number, NULL},	/* #acronym #code */
+	{"(?<=[а-яё]-\\d)с(?![\\p{L}\\p{N}])", fix_words, " эс"},	/* #code */
+	{"(?<=РУС-\\d)с(?![\\p{L}\\p{N}])", fix_words, " эс"},	/* #code */
+	{"(?<![\\p{L}])ЗУР(?:а|ы|у|ом|ов|ам|ами|ах|е)?(?![\\p{L}])", fix_said_word, NULL},	/* #acronym #military */
+	{"(?<![\\p{L}])(?:КАБ|ДИСС|СНАР|РАХ)(?![\\p{L}])", fix_said_word, NULL},	/* #acronym #military */
+	{"(?<![\\p{L}])IRCAM(?![\\p{L}])", fix_words, "иркам"},	/* #latin #acronym */
+	{"((?i:групп)\\p{Ll}* [«\"]?)Ira!", fix_ira, NULL},	/* #latin #name */
 	/* signs */
-	{"(?<=[A-Za-z0-9])\\+(?=[\\s),;:!?»]|\\.(?!\\d)|$)", fix_words, " плюс"},
-	{"(?<![\\p{L}])X-[Rr]ay(?![\\p{L}])", fix_words, "икс-рэй"},
-	{"(?<![\\p{L}])Z-[Rr]ay(?![\\p{L}])", fix_words, "зэт-рэй"},
-	{"(?<![<\\p{L}/|-])([A-Za-z]{2,})>(?=[»\",.;:)]|\\s*$| [А-Яа-яЁё—–(])", NULL, "\\1"},
-	{"(?<=[«\"])>>>(?=[»\"])", fix_words, "три знака больше"},
-	{"(?<=[«\"])>>(?=[»\"])", fix_words, "два знака больше"},
+	{"(?<=[A-Za-z0-9])\\+(?=[\\s),;:!?»]|\\.(?!\\d)|$)", fix_words, " плюс"},	/* #symbol */
+	{"(?<![\\p{L}])X-[Rr]ay(?![\\p{L}])", fix_words, "икс-рэй"},	/* #latin */
+	{"(?<![\\p{L}])Z-[Rr]ay(?![\\p{L}])", fix_words, "зэт-рэй"},	/* #latin */
+	{"(?<![<\\p{L}/|-])([A-Za-z]{2,})>(?=[»\",.;:)]|\\s*$| [А-Яа-яЁё—–(])", NULL, "\\1"},	/* #symbol #tech */
+	{"(?<=[«\"])>>>(?=[»\"])", fix_words, "три знака больше"},	/* #symbol */
+	{"(?<=[«\"])>>(?=[»\"])", fix_words, "два знака больше"},	/* #symbol */
 	/* short words */
-	{"(?<![\\p{L}\\p{N}])((?<=\\()англ\\. )?St\\.?(?= [A-Z][a-z])", fix_saint, NULL},
-	{"(?<![\\p{L}])кит\\.\\s?(упр|трад)\\.", fix_chinese, NULL},
-	{"(?<![\\p{L}])Дол\\.", fix_dol, NULL},
-	{"(?<![\\p{L}])(?:(мл|ст)\\.\\s?)?л-т(а|у|ом|ы|ов)?(?![\\p{L}])", fix_lieutenant, NULL},
+	{"(?<![\\p{L}\\p{N}])((?<=\\()англ\\. )?St\\.?(?= [A-Z][a-z])", fix_saint, NULL},	/* #latin #name #abbr */
+	{"(?<![\\p{L}])кит\\.\\s?(упр|трад)\\.", fix_chinese, NULL},	/* #abbr */
+	{"(?<![\\p{L}])Дол\\.", fix_dol, NULL},	/* #geo #name */
+	{"(?<![\\p{L}])(?:(мл|ст)\\.\\s?)?л-т(а|у|ом|ы|ов)?(?![\\p{L}])", fix_lieutenant, NULL},	/* #military #abbr */
 	{"(?<![\\p{L}])пом\\.(?=\\s(?:командира|начальника|машиниста|капитана|директора|прокурора|"
-	 "режисс[её]ра|военного|главного|старшего))", fix_assistant, NULL},
-	{"(?<![\\p{L}])бывш\\.(?= \\d{1,4}-(й|я|е|го|му|м)(?![\\p{L}]))", fix_former, NULL},
-	{"(?<![\\p{L}])им\\.(?=\\s?[А-ЯЁ](?:\\.|[а-яё]{2}))", fix_named_after, NULL},
-	{"(?<![\\p{L}])и пр\\.(?=[)\\]»])", fix_words, "и прочее"},
-	{"(?<![\\p{L}\\p{N}.,])(\\d{1,3}) мин(?= [А-ЯЁ]{2,}-?\\d)", fix_mines, NULL},
+	 "режисс[её]ра|военного|главного|старшего))", fix_assistant, NULL},	/* #abbr */
+	{"(?<![\\p{L}])бывш\\.(?= \\d{1,4}-(й|я|е|го|му|м)(?![\\p{L}]))", fix_former, NULL},	/* #abbr */
+	{"(?<![\\p{L}])им\\.(?=\\s?[А-ЯЁ](?:\\.|[а-яё]{2}))", fix_named_after, NULL},	/* #abbr #name */
+	{"(?<![\\p{L}])и пр\\.(?=[)\\]»])", fix_words, "и прочее"},	/* #abbr */
+	{"(?<![\\p{L}\\p{N}.,])(\\d{1,3}) мин(?= [А-ЯЁ]{2,}-?\\d)", fix_mines, NULL},	/* #military #abbr */
 	/* numbers */
-	{"(?<![\\p{L}\\p{N}/.,])\\d{4}(?:/\\d{4}){2,}(?![\\p{N}/])", fix_number_list, NULL},
+	{"(?<![\\p{L}\\p{N}/.,])\\d{4}(?:/\\d{4}){2,}(?![\\p{N}/])", fix_number_list, NULL},	/* #number #ref */
 	{"(?<![\\p{L}\\p{N}])([OBAFGKM])(\\d)/(\\d)(IV|V|I{1,3})(?![\\p{L}\\p{N}])", fix_spectral,
-	 NULL},
+	 NULL},	/* #science */
 	{"(?<![\\p{L}\\p{N}/.,])\\d{1,4}(?:/\\d{1,4}){1,3}(?![\\p{N}/]|[.,]\\d)", fix_zero_slash,
-	 NULL},
+	 NULL},	/* #number #code */
 	{"((?<![\\p{L}])(?:в/ч|[Вв]ойсков\\p{Ll}+ част\\p{Ll}+)\\s?(?:№\\s?)?)(\\d{4,6})"
-	 "(?![\\p{L}\\p{N}])", fix_unit_no, NULL},
-	{"(?<![\\p{L}\\p{N}.,])2[хx]2(?![\\p{L}\\p{N}]|[.,]\\d)", fix_twice_two, NULL},
+	 "(?![\\p{L}\\p{N}])", fix_unit_no, NULL},	/* #military #code */
+	{"(?<![\\p{L}\\p{N}.,])2[хx]2(?![\\p{L}\\p{N}]|[.,]\\d)", fix_twice_two, NULL},	/* #number */
 	{"(?<![\\p{N}:.,])1\\s?:\\s?(\\d{1,3}(?: \\d{3})+|\\d{3,7})(?![\\p{N}:]|[.,]\\d)", fix_scale,
-	 NULL},
+	 NULL},	/* #fraction #number */
 	/* "Д4М1": after everything that reads a particular shape */
 	{"(?<![\\p{L}\\p{N}])([А-ЯЁ]{1,3})(\\d{1,3})([А-ЯЁ]{1,3})(\\d{0,3})(?![\\p{L}\\p{N}])",
-	 fix_letter_number, NULL},
+	 fix_letter_number, NULL},	/* #code */
 };
 
 /* ---- R84: the case, gender and number of numerals ---- */
@@ -796,84 +796,84 @@ static int fix_war_years(const rn_match *m, rn_str *o, void *ctx)
 
 static const struct rule RULES84[] = {
 	/* Roman numerals */
-	{"(?<![\\p{L}\\p{N}])([IVXL]+)(?= сери(я|и|ю|ей)(?![\\p{L}]))", fix_series, NULL},
-	{"(?<=«)([А-ЯЁ][а-яё]+) (II|III|IV|VI|VII|VIII)(?=»)", fix_name_number, NULL},
-	{"(?m:^)([А-ЯЁ][а-яё]+) (II|III|IV|VI|VII|VIII)(?=[ \\t]*$)", fix_name_number, NULL},
-	{"(?<![\\p{L}])(" RULERS_ABLT ") ([IVX]+)(?![\\p{L}\\p{N}])", fix_ruler_case, "a"},
+	{"(?<![\\p{L}\\p{N}])([IVXL]+)(?= сери(я|и|ю|ей)(?![\\p{L}]))", fix_series, NULL},	/* #roman #ordinal #case */
+	{"(?<=«)([А-ЯЁ][а-яё]+) (II|III|IV|VI|VII|VIII)(?=»)", fix_name_number, NULL},	/* #roman #name */
+	{"(?m:^)([А-ЯЁ][а-яё]+) (II|III|IV|VI|VII|VIII)(?=[ \\t]*$)", fix_name_number, NULL},	/* #roman #name */
+	{"(?<![\\p{L}])(" RULERS_ABLT ") ([IVX]+)(?![\\p{L}\\p{N}])", fix_ruler_case, "a"},	/* #name #roman #case */
 	{"((?:смерти(?: в \\d{4} году)?|приближ[её]нного|сына|брата|отца|правления|княжения) Мешко)"
-	 " ([IVX]+)(?![\\p{L}\\p{N}])", fix_ruler_case, "g"},
+	 " ([IVX]+)(?![\\p{L}\\p{N}])", fix_ruler_case, "g"},	/* #name #roman #case */
 	{"((?<![\\p{L}])(?:[Ии]сторики|авторы|исследователи|уч[её]ные|писатели|мыслители) )"
-	 "([IVX]+)\\s?[—–-]\\s?([IVX]+)(?![\\p{L}\\p{N}])", fix_century_people, NULL},
+	 "([IVX]+)\\s?[—–-]\\s?([IVX]+)(?![\\p{L}\\p{N}])", fix_century_people, NULL},	/* #century #roman */
 	{"(?<![\\p{L}\\p{N}])([IVXL]+)\\s?[—–]\\s?([IVXL]+)(?= (?:съезды|конгрессы|пленумы)"
-	 "(?![\\p{L}]))", fix_congresses, NULL},
+	 "(?![\\p{L}]))", fix_congresses, NULL},	/* #roman #ordinal #range */
 	/* years */
-	{"((?<![\\p{L}])[Вв] )(\\d{4}) \\((1\\d{3})\\)", fix_two_calendars, NULL},
-	{"((?<![\\p{L}])[Пп]осле )(" WIKI_YEAR ")(?=[ \\t]*(?:[.;)\\n]|$))", fix_year_as, "g"},
+	{"((?<![\\p{L}])[Вв] )(\\d{4}) \\((1\\d{3})\\)", fix_two_calendars, NULL},	/* #year #date */
+	{"((?<![\\p{L}])[Пп]осле )(" WIKI_YEAR ")(?=[ \\t]*(?:[.;)\\n]|$))", fix_year_as, "g"},	/* #year #case */
 	{"((?<![\\p{L}])(?:[Оо]т|[Сс]) )(" WIKI_YEAR ")( \\(или )(" WIKI_YEAR ")\\)(?= год)", fix_year_or,
-	 NULL},
-	{"(?<![\\p{N}/.,])(" WIKI_YEAR ")/(" WIKI_YEAR ")(?= (года|год)(?![\\p{L}]))", fix_double_year, NULL},
+	 NULL},	/* #year #case */
+	{"(?<![\\p{N}/.,])(" WIKI_YEAR ")/(" WIKI_YEAR ")(?= (года|год)(?![\\p{L}]))", fix_double_year, NULL},	/* #year #case */
 	{"((?<![\\p{L}])(?:[Оо]сенью|[Вв]есной|[Лл]етом|[Зз]имой) )(" WIKI_YEAR ")(?![\\p{N}/]|[.,]\\d)"
-	 "(?!\\s?(?:г\\.|год))(?!\\s+\\p{Ll}+(?:ов|ей|ек)(?![\\p{L}]))", fix_year_as, "g"},
-	{"((?<=\\. ))(1\\d{3})(?= поход(?![\\p{L}]))", fix_year_as, "n"},
+	 "(?!\\s?(?:г\\.|год))(?!\\s+\\p{Ll}+(?:ов|ей|ек)(?![\\p{L}]))", fix_year_as, "g"},	/* #year #case */
+	{"((?<=\\. ))(1\\d{3})(?= поход(?![\\p{L}]))", fix_year_as, "n"},	/* #year #case */
 	{"((?:указывают|называют|датируют) )(1\\d{3})(?![\\p{N}/]|[.,]\\d)"
-	 "(?!\\s?(?:г\\.|год))(?!\\s+\\p{Ll}+(?:ов|ей|ек)(?![\\p{L}]))", fix_year_as, "n"},
+	 "(?!\\s?(?:г\\.|год))(?!\\s+\\p{Ll}+(?:ов|ей|ек)(?![\\p{L}]))", fix_year_as, "n"},	/* #year #case */
 	{"((?<![\\p{L}])[Вв] )(" WIKI_YEAR ")\\s?[–—-]\\s?(\\d{1,2})(?= (?:хозяйств|дворов|домов)"
-	 "(?![\\p{L}]))", fix_year_count, NULL},
+	 "(?![\\p{L}]))", fix_year_count, NULL},	/* #year #number #case */
 	{"(?<![\\p{N}/.,])((?:19|20)\\d\\d)/(\\d\\d)(?![\\p{N}/]|[.,]\\d)"
-	 "(?! ?(?:учебн|финансов|бюджетн|год|гг))", fix_season_pair, NULL},
+	 "(?! ?(?:учебн|финансов|бюджетн|год|гг))", fix_season_pair, NULL},	/* #year #range */
 	{"((?<![\\p{L}])(?:[Вв]ойн\\p{Ll}+) )(" WIKI_YEAR ")\\s?[-–—]\\s?(" WIKI_YEAR ") гг\\.", fix_war_years,
-	 NULL},
+	 NULL},	/* #year #range #case */
 	/* cases after words */
 	{"((?<![\\p{L}])(?:[Жж]ил[аи]?|[Жж]ив[её]т|[Пп]роживал[аи]?|[Нн]аходи(?:тся|лся|лась)|"
-	 "[Рр]асположен[аы]?) на )ул\\.", wiki_replace, "улице"},
+	 "[Рр]асположен[аы]?) на )ул\\.", wiki_replace, "улице"},	/* #address #abbr #case */
 	{"((?<![\\p{L}])(?:[Оо]т|[Дд]о|[Уу]|[Ии]з|центра|около|близ|вблизи) )пос\\.", wiki_replace,
-	 "посёлка"},
+	 "посёлка"},	/* #geo #abbr #case */
 	{"(?<![\\p{L}])((?:[Пп]о|[Вв]о?|[Ии]з|[Сс]огласно) )?ч\\.\\s?(\\d{1,2}) ст\\.\\s?(\\d{1,4})"
-	 "(?![\\p{N}]|\\.\\d)", fix_part_article, NULL},
-	{"(?<![\\p{L}\\p{N}.,])(\\d{1,4})-й(?= [А-ЯЁ]{0,3}АП(?![\\p{L}]))", fix_unit_gender, "m"},
-	{"(?<![\\p{L}\\p{N}.,])(\\d{1,4})-й(?= [А-ЯЁ]{0,3}АД(?![\\p{L}]))", fix_unit_gender, "f"},
+	 "(?![\\p{N}]|\\.\\d)", fix_part_article, NULL},	/* #abbr #ref #case */
+	{"(?<![\\p{L}\\p{N}.,])(\\d{1,4})-й(?= [А-ЯЁ]{0,3}АП(?![\\p{L}]))", fix_unit_gender, "m"},	/* #military #ordinal #case */
+	{"(?<![\\p{L}\\p{N}.,])(\\d{1,4})-й(?= [А-ЯЁ]{0,3}АД(?![\\p{L}]))", fix_unit_gender, "f"},	/* #military #ordinal #case */
 	{"((?:(?<![\\p{L}])[А-ЯЁ]{0,3}А[ДП]|составе|армии) )(\\d{1,3})(?= ВА(?![\\p{L}]))",
-	 fix_air_army, NULL},
+	 fix_air_army, NULL},	/* #military #ordinal #case */
 	{"((?<![\\p{L}])[Сс] )(\\d{1,3})(?:\\s?[-–—]\\s?(\\d{1,3}))?(?= \\p{Cyrillic}+(?:ыми|ими)"
-	 "(?![\\p{L}]))", fix_with_count, NULL},
+	 "(?![\\p{L}]))", fix_with_count, NULL},	/* #case #range */
 	{"((?<![\\p{L}])(?:[Вв] )(?:списке|рейтинге|числе|чарте) )(\\d{1,4})(?= \\p{Ll}+(?:ых|их)"
-	 "(?![\\p{L}]))", fix_of_count, NULL},
+	 "(?![\\p{L}]))", fix_of_count, NULL},	/* #case */
 	{"((?<![\\p{L}])[Вв] (?:объ[её]ме|количестве|размере|сумме|тираже) )(\\d{1,6})"
-	 "(?= \\p{Ll}+(?:ов|ей|ек)(?![\\p{L}]))", fix_of_count, NULL},
+	 "(?= \\p{Ll}+(?:ов|ей|ек)(?![\\p{L}]))", fix_of_count, NULL},	/* #case */
 	{"(?<![\\p{L}\\p{N}.,/-])(\\d{0,1}[2-4])\\s?[-–—]\\s?(\\d{0,1}[2-4])(?= (?:вида|раза|часа|"
 	 "года|дня|метра|месяца|слова|человека|листа|сорта|этажа|вагона|цвета)(?![\\p{L}]))",
-	 fix_few_range, NULL},
+	 fix_few_range, NULL},	/* #range #case */
 	{"((?<![\\p{L}])(?:[Пп]роплыв|[Пп]роплыл[аи]?|[Пп]реодолев|[Пп]реодолел[аи]?|[Пп]робежав|"
-	 "[Пп]робежал[аи]?) )(\\d{1,5}) м(?![\\p{L}\\p{N}²³/])", fix_swum, NULL},
+	 "[Пп]робежал[аи]?) )(\\d{1,5}) м(?![\\p{L}\\p{N}²³/])", fix_swum, NULL},	/* #sport #case */
 	{"(?<![\\p{L}\\p{N}.,])(\\d{1,3})-м(?= \\p{Lu}\\p{Ll}+(?:ском|цком) фронт)", fix_on_front,
-	 NULL},
+	 NULL},	/* #military #ordinal #case */
 	{"((?<![\\p{L}])[Пп]озднее )(\\d{1,3})(?= \\(\\d{4}\\))", fix_later_count, NULL},
 	/* not "[Вв]о?": the JIT of PCRE2 10.46 misses "в " with it here */
 #define IN_PLACES "((?<![\\p{L}])(?:[Вв]|[Вв]о|[Ии]з|[Пп]о) \\p{Lu}[^.!?\\n]{0,200}" \
-	"(?<![\\p{L}])\\p{Lu}\\p{Ll}+ии и )др\\."
-	{IN_PLACES "(?=\\s+[«\"]?[А-ЯЁ]|\\s*$)", wiki_replace, "других."},
-	{IN_PLACES, wiki_replace, "других"},
+	"(?<![\\p{L}])\\p{Lu}\\p{Ll}+ии и )др\\."	/* #case */
+	{IN_PLACES "(?=\\s+[«\"]?[А-ЯЁ]|\\s*$)", wiki_replace, "других."},	/* #abbr #case */
+	{IN_PLACES, wiki_replace, "других"},	/* #abbr #case */
 	/* "-мм" */
 	{"(?<![\\p{N},.])(\\d{1,3}),(\\d{1,2})-мм(?= \\p{Ll}+(?:ый|ий)(?![\\p{L}]))", fix_mm_decimal,
-	 NULL},
+	 NULL},	/* #unit #case */
 	{"(?<=\\d)-мм(?= \\p{Ll}+(?:ый|ий)(?![\\p{L}])| \\p{Ll}+ой \\p{Ll}+(?:ый|ий)(?![\\p{L}])|"
-	 " ОФС(?![\\p{L}]))", fix_mm, "m"},
-	{"(?<=\\d)-мм(?= САУ(?![\\p{L}]))", fix_mm, "f"},
-	{"(\\((?:англ|фр|нем|исп|итал)\\.[^()]{2,60}; )род\\.(?= \\d)", fix_born_neutral, NULL},
+	 " ОФС(?![\\p{L}]))", fix_mm, "m"},	/* #military #unit #case */
+	{"(?<=\\d)-мм(?= САУ(?![\\p{L}]))", fix_mm, "f"},	/* #military #unit #case */
+	{"(\\((?:англ|фр|нем|исп|итал)\\.[^()]{2,60}; )род\\.(?= \\d)", fix_born_neutral, NULL},	/* #abbr #case */
 	{"((?<![\\p{L}])(?:виконт|граф|барон|герцог|маркиз|лорд|сэр)(?![\\p{L}])[^().]{0,40}\\()род\\."
-	 "(?= \\d)", wiki_replace, "родился"},
+	 "(?= \\d)", wiki_replace, "родился"},	/* #abbr #case */
 	/* distances */
-	{"((?<![\\p{L}])[Нн]а расстоянии (?:примерно |приблизительно )?)" DIST, wiki_distance, "g"},
+	{"((?<![\\p{L}])[Нн]а расстоянии (?:примерно |приблизительно )?)" DIST, wiki_distance, "g"},	/* #geo #case */
 	{"((?<![\\p{L}])[Вв] )" DIST "(?=\\s(?:по|к|от|выше|ниже|южнее|севернее|западнее|восточнее|"
-	 "на (?:юг|север|запад|восток)|(?:юго|северо)-\\p{Ll}+)(?![\\p{L}]))", wiki_distance, "p"},
+	 "на (?:юг|север|запад|восток)|(?:юго|северо)-\\p{Ll}+)(?![\\p{L}]))", wiki_distance, "p"},	/* #geo #case */
 	/* "в 41 км на юг от …, 7 км от …": the first one is in words by now */
 	{"((?<![\\p{L}])[Вв] " SAID_KM "[^.\\n]{0,80}?, )" DIST "(?= от(?![\\p{L}]))", wiki_distance,
-	 "p"},
+	 "p"},	/* #geo #case */
 	{"((?<![\\p{L}])[Вв] " SAID_KM "[^.\\n]{0,80}?, " SAID_KM "[^.\\n]{0,80}?, )" DIST
-	 "(?= от(?![\\p{L}]))", wiki_distance, "p"},
+	 "(?= от(?![\\p{L}]))", wiki_distance, "p"},	/* #geo #case */
 	{"((?<![\\p{L}])(?:[Зз]апуск|[Пп]уск|[Зз]алп|[Пп]еревозк|[Тт]ранспортировк)[а-яё]{0,3} )"
 	 /* "зур", "каб": R83 has spelled them as said by now */
-	 "(\\d{1,3})(?= (?:[А-ЯЁ]{2,5}|зур|каб)(?![\\p{L}\\p{N}-]))", fix_launch_count, NULL},
+	 "(\\d{1,3})(?= (?:[А-ЯЁ]{2,5}|зур|каб)(?![\\p{L}\\p{N}-]))", fix_launch_count, NULL},	/* #military #case */
 };
 
 /* ---- R85: the night check of the readings ---- */
@@ -1180,64 +1180,64 @@ static int fix_list_others(const rn_match *m, rn_str *o, void *ctx)
 
 static const struct rule RULES85[] = {
 	{"(?<![\\p{L}\\p{N}.,])(\\d{1,4})-?(?:st|nd|rd|th)(?![\\p{L}\\p{N}])(?!\\s*[А-Яа-яЁё])",
-	 fix_english_th, NULL},
+	 fix_english_th, NULL},	/* #latin #ordinal */
 	/* with hours, or with a dot: "1:10,5" may be a ratio */
 	{"(?<![\\p{L}\\p{N}:.,])((?<![\\p{L}])[Зз]а )?(?:(\\d{1,2}):(?=\\d\\d:\\d\\d)|(?=\\d{1,2}:\\d\\d\\.))"
-	 "(\\d{1,2}):(\\d\\d)[.,](\\d{1,3})(?![\\p{L}\\p{N}:]|[.,]\\d)", fix_result_time, NULL},
+	 "(\\d{1,2}):(\\d\\d)[.,](\\d{1,3})(?![\\p{L}\\p{N}:]|[.,]\\d)", fix_result_time, NULL},	/* #time #sport */
 	{"(?<![\\p{L}])((?:ЧМ|ЧЕ|ЧР|ОИ)[ -])(19\\d\\d|20\\d\\d)(?![\\p{N}]|\\s?[-–—/]\\s?\\d|[.,]\\d)"
-	 "(?!\\s?(?:год|г\\.))", fix_cup_year, NULL},
+	 "(?!\\s?(?:год|г\\.))", fix_cup_year, NULL},	/* #sport #year */
 	{"((?<![\\p{L}])проверки требу(?:ет|ют) )(\\d{1,4})(?= прав(?:ок|ки|ка)(?![\\p{L}]))",
-	 fix_edits, NULL},
+	 fix_edits, NULL},	/* #case #ref */
 	{"((?<![\\p{L}])(?:[Нн]оминалом|[Дд]остоинством) )(\\d{1,6})\\s?[-–—]\\s?(\\d{1,6})"
-	 "(?= (?:рубл|доллар|копе|евро))", fix_face_range, NULL},
+	 "(?= (?:рубл|доллар|копе|евро))", fix_face_range, NULL},	/* #money #range #case */
 	{"(?<![\\p{L}\\p{N}])[А-ЯЁA-Z][А-ЯЁа-яёA-Za-z]{0,5}-\\d{1,4}[А-ЯЁ]{0,3}"
-	 "(?:(?:, | и )-\\d{1,4}[А-ЯЁ]{0,3}(?![\\p{L}\\p{N}°]|[.,]\\d))+", fix_model_list, NULL},
+	 "(?:(?:, | и )-\\d{1,4}[А-ЯЁ]{0,3}(?![\\p{L}\\p{N}°]|[.,]\\d))+", fix_model_list, NULL},	/* #military #code */
 	/* abbreviations said as words */
-	{"(?<![\\p{L}\\p{N}])ВОВ(?![\\p{L}\\p{N}-])", fix_words, "вэ о вэ"},
-	{"(?<![\\p{L}\\p{N}])СКА(?![\\p{L}\\p{N}])", fix_words, "ска"},
+	{"(?<![\\p{L}\\p{N}])ВОВ(?![\\p{L}\\p{N}-])", fix_words, "вэ о вэ"},	/* #acronym */
+	{"(?<![\\p{L}\\p{N}])СКА(?![\\p{L}\\p{N}])", fix_words, "ска"},	/* #acronym #sport */
 	/* no mark on the bare word: "в+ак РФ" would be taken for "АК РФ" further on */
-	{"(?<![\\p{L}\\p{N}])ВАК(?![\\p{L}\\p{N}])", fix_words, "вак"},
-	{"(?<![\\p{L}\\p{N}])ВАК(?=(?:а|у|ом|е)(?![\\p{L}\\p{N}]))", fix_words, "в+ак"},
-	{"(?<![\\p{L}\\p{N}])ВГИК(?![\\p{L}\\p{N}])", fix_words, "вгик"},
-	{"(?<![\\p{L}\\p{N}])ВГИК(?=(?:а|у|ом|е)(?![\\p{L}\\p{N}]))", fix_words, "вг+ик"},
-	{"(?<![\\p{L}\\p{N}])ПОРП(?![\\p{L}\\p{N}])", fix_words, "порп"},
-	{"(?<![\\p{L}\\p{N}])НовГУ(?![\\p{L}\\p{N}])", fix_words, "новг+у"},
+	{"(?<![\\p{L}\\p{N}])ВАК(?![\\p{L}\\p{N}])", fix_words, "вак"},	/* #acronym */
+	{"(?<![\\p{L}\\p{N}])ВАК(?=(?:а|у|ом|е)(?![\\p{L}\\p{N}]))", fix_words, "в+ак"},	/* #acronym */
+	{"(?<![\\p{L}\\p{N}])ВГИК(?![\\p{L}\\p{N}])", fix_words, "вгик"},	/* #acronym */
+	{"(?<![\\p{L}\\p{N}])ВГИК(?=(?:а|у|ом|е)(?![\\p{L}\\p{N}]))", fix_words, "вг+ик"},	/* #acronym */
+	{"(?<![\\p{L}\\p{N}])ПОРП(?![\\p{L}\\p{N}])", fix_words, "порп"},	/* #acronym */
+	{"(?<![\\p{L}\\p{N}])НовГУ(?![\\p{L}\\p{N}])", fix_words, "новг+у"},	/* #acronym */
 	/* letters */
 	{"(?<![\\p{L}\\p{N}.-])(?:DV|DL|DX|CX)(?![\\p{L}\\p{N}]|-[IVXLC\\d])"
-	 "(?!\\s?(?:вв?\\.|век|столет|съезд))", fix_roman_pair, NULL},
-	{"(?<![\\p{L}\\p{N}_./-])ln(?![\\p{L}\\p{N}_./])", fix_words, "эл эн"},
-	{"(?<![\\p{L}\\p{N}-])X(?=-[а-яё]{2})", fix_words, "икс"},
-	{"(?<![\\p{L}\\p{N}-])Y(?=-хромосом)", fix_words, "игрек"},
-	{"(?<![\\p{L}\\p{N}.])p(?= в (?:степени|квадрате|кубе))", fix_words, "пэ"},
-	{"(?<=равно )p(?![\\p{L}\\p{N}.])", fix_words, "пэ"},
+	 "(?!\\s?(?:вв?\\.|век|столет|съезд))", fix_roman_pair, NULL},	/* #roman #latin #acronym */
+	{"(?<![\\p{L}\\p{N}_./-])ln(?![\\p{L}\\p{N}_./])", fix_words, "эл эн"},	/* #science #latin */
+	{"(?<![\\p{L}\\p{N}-])X(?=-[а-яё]{2})", fix_words, "икс"},	/* #science #latin */
+	{"(?<![\\p{L}\\p{N}-])Y(?=-хромосом)", fix_words, "игрек"},	/* #science #latin */
+	{"(?<![\\p{L}\\p{N}.])p(?= в (?:степени|квадрате|кубе))", fix_words, "пэ"},	/* #science #latin */
+	{"(?<=равно )p(?![\\p{L}\\p{N}.])", fix_words, "пэ"},	/* #science #latin */
 	/* numbers */
 	{"((?<![\\p{L}])(?:[Дд]о|[Мм]атч[а-яё]{0,3}|[Сс]тади[а-яё]{1,3}|[Вв]стреч[а-яё]{0,2}) )" ONE_NTH,
-	 fix_of_final, NULL},
+	 fix_of_final, NULL},	/* #sport #fraction #case */
 	{"((?<![\\p{L}])(?:[Пп]роиграл[аи]?|[Уу]ступил[аи]?|[Вв]ыбыл[аи]?|[Вв]ылетел[аи]?|"
 	 "[Сс]ыграл[аи]?|[Ии]грал[аи]?|[Пп]роиграв|[Уу]ступив|[Вв]ыбыв) (?:[\\p{L}«»\"-]+ ){0,4}в )"
-	 ONE_NTH, fix_of_final, NULL},
+	 ONE_NTH, fix_of_final, NULL},	/* #sport #fraction #case */
 	{"((?<![\\p{L}])[Вв] )1/(2|4|8|16|32|64)(?= финала, (?:четверть|полу)финал(?:ах|е)(?![\\p{L}]))",
-	 fix_of_final, NULL},
+	 fix_of_final, NULL},	/* #sport #fraction #case */
 	{"(?<![\\p{L}\\p{N}.,/-])(\\d{1,2})\\s?[-–—]\\s?(\\d{1,2})(?= (место|месте)(?![\\p{L}]))",
-	 fix_shared_place, NULL},
+	 fix_shared_place, NULL},	/* #sport #range */
 	{"(?<![\\p{N}.,])(1\\d\\d[1-9]|20\\d[1-9])\\s?[-–—]\\s?(1\\d\\d0|20\\d0)-е(?![\\p{L}])",
-	 fix_year_decade, NULL},
+	 fix_year_decade, NULL},	/* #year #range */
 	{"((?<![\\p{L}])(?:[Сс]ери[а-яё]{1,2}|[Мм]одел[а-яё]{1,2}|[Мм]арк[а-яё]{1,2}) [A-Z])"
-	 "(\\d{0,2}(?<!1)2)(?![\\p{L}\\p{N}]|[.,]\\d)", fix_model_two, NULL},
-	{"(?<![\\p{L}])P\\. ([ABCDEL])(?=\\d{1,6}(?![\\p{L}\\p{N}]))", fix_letter_page, NULL},
+	 "(\\d{0,2}(?<!1)2)(?![\\p{L}\\p{N}]|[.,]\\d)", fix_model_two, NULL},	/* #code #latin */
+	{"(?<![\\p{L}])P\\. ([ABCDEL])(?=\\d{1,6}(?![\\p{L}\\p{N}]))", fix_letter_page, NULL},	/* #ref #latin */
 	{"(?<![\\p{L}\\p{N}.,])([234])\\s?×\\s?(?=(?:[Пп]латинов|[Зз]олот|[Мм]ультиплатинов|"
-	 "[Бб]риллиантов))", fix_times_prize, NULL},
+	 "[Бб]риллиантов))", fix_times_prize, NULL},	/* #symbol */
 	/* "Поштар-064": a zero that is part of a name */
-	{"(?<=[а-яё]{2}-)0\\d{1,5}(?![\\p{L}\\p{N}]|[.,:]\\d)", fix_zero_hyphen, NULL},
+	{"(?<=[а-яё]{2}-)0\\d{1,5}(?![\\p{L}\\p{N}]|[.,:]\\d)", fix_zero_hyphen, NULL},	/* #code */
 	{"((?<![\\p{L}])\\p{Lu}\\p{Ll}+ \\p{Lu}\\p{Ll}+ )"
 	 "(\\d{1,3}′(?:(?: \\((?:пен\\.|а/г)\\))?, \\d{1,3}′)*)(?![\\p{L}\\p{N}″×-])"
-	 "(?! ?(?:конц|→|×))", fix_goal_minute, NULL},
+	 "(?! ?(?:конц|→|×))", fix_goal_minute, NULL},	/* #sport #time */
 	/* "в Гонконге, Эдинбурге и др." */
-	{IN_TOWNS "(?=\\s+[«\"]?[А-ЯЁ]|\\s*$)", wiki_replace, "других."},
-	{IN_TOWNS, wiki_replace, "других"},
+	{IN_TOWNS "(?=\\s+[«\"]?[А-ЯЁ]|\\s*$)", wiki_replace, "других."},	/* #abbr #geo */
+	{IN_TOWNS, wiki_replace, "других"},	/* #abbr #geo */
 	/* "серотонина, дофамина и др." */
 	{"(?<![\\p{L}-])((?:(?:" LIST_WORD " )?" LIST_WORD ", )+(?:" LIST_WORD " )?" LIST_WORD ") и др\\.",
-	 fix_list_others, NULL},
+	 fix_list_others, NULL},	/* #abbr #geo */
 };
 
 /* ---- R87: findings of the trial over 200 articles (2026-12-31) ---- */
@@ -1465,36 +1465,36 @@ static int fix_box_label(const rn_match *m, rn_str *o, void *ctx)
 }
 
 static const struct rule RULES88[] = {
-	{"(?<![\\p{L}])полувывед\\.", fix_box_label, "полувыведения"},
-	{"(?<![\\p{L}])[Бб]иодоступн\\.", fix_box_label, "биодоступность"},
-	{"(?<![\\p{L}])((?:[Кк]линико-)?)([Фф])армакол\\.", fix_pharm, NULL},
+	{"(?<![\\p{L}])полувывед\\.", fix_box_label, "полувыведения"},	/* #chem #abbr */
+	{"(?<![\\p{L}])[Бб]иодоступн\\.", fix_box_label, "биодоступность"},	/* #chem #abbr */
+	{"(?<![\\p{L}])((?:[Кк]линико-)?)([Фф])армакол\\.", fix_pharm, NULL},	/* #chem #abbr */
 };
 
 static const struct rule RULES87[] = {
-	{"(?<![\\p{L}\\p{N}.,])(\\d{1,6}) м\\.\\s?[—–-]\\s?(\\d{1,6}) ж\\.", fix_census, NULL},
-	{"((?<![\\p{L}])[Вв] )(" A_YEAR ")\\s?[—–-]\\s?(\\d{1,6})(?= " COUNTED ")", fix_year_count, NULL},
-	{"((?:^|[;,.] ))(" A_YEAR ")(?= ?[—–] ?\\d{1,6} " COUNTED ")", fix_year_as, "n"},
-	{"((?:\\p{L}{3}|[.;]) )(" A_YEAR ")(?=, (?:ул\\.|улиц|пл\\.|площад|просп))", fix_year_as, "n"},
-	{"((?<![\\p{L}])(?:[Сс]|[Дд]о) )(" A_YEAR ")" NOT_MORE NOT_PAIR, fix_prep_year, "g"},
-	{"((?<![\\p{L}])[Пп]о )(" A_YEAR ")" NOT_MORE NOT_PAIR, fix_prep_year, "n"},
-	{"((?<![\\p{L}])[Сс]езон(?:а|у|ом|е) )(" A_YEAR ")" NOT_MORE, fix_year_as, "g"},
+	{"(?<![\\p{L}\\p{N}.,])(\\d{1,6}) м\\.\\s?[—–-]\\s?(\\d{1,6}) ж\\.", fix_census, NULL},	/* #abbr #number #geo */
+	{"((?<![\\p{L}])[Вв] )(" A_YEAR ")\\s?[—–-]\\s?(\\d{1,6})(?= " COUNTED ")", fix_year_count, NULL},	/* #year #case */
+	{"((?:^|[;,.] ))(" A_YEAR ")(?= ?[—–] ?\\d{1,6} " COUNTED ")", fix_year_as, "n"},	/* #year #case */
+	{"((?:\\p{L}{3}|[.;]) )(" A_YEAR ")(?=, (?:ул\\.|улиц|пл\\.|площад|просп))", fix_year_as, "n"},	/* #year #case */
+	{"((?<![\\p{L}])(?:[Сс]|[Дд]о) )(" A_YEAR ")" NOT_MORE NOT_PAIR, fix_prep_year, "g"},	/* #year #case */
+	{"((?<![\\p{L}])[Пп]о )(" A_YEAR ")" NOT_MORE NOT_PAIR, fix_prep_year, "n"},	/* #year #case */
+	{"((?<![\\p{L}])[Сс]езон(?:а|у|ом|е) )(" A_YEAR ")" NOT_MORE, fix_year_as, "g"},	/* #year #case */
 	{"((?<![\\p{L}])(?:[Мм]аккабиад|[Оо]лимпиад|[Уу]ниверсиад)[а-я]{0,3} )(" A_YEAR ")" NOT_MORE,
-	 fix_games_year, NULL},
-	{"(\\p{L}+[.»\")]* )(19\\d\\d|20[0-3]\\d)(?= — [«\"\\p{Lu}])", fix_work_year, NULL},
-	{"(\\((?:все|обе|оба) )(" A_YEAR ")(?=\\))", fix_all_year, "g"},
-	{"((?<![\\p{L}])[Вв] )(" A_YEAR ")( и (?:в )?)(" A_YEAR ")(?= годах)", fix_in_two_years, NULL},
-	{"(?<![\\p{N}/])1/(2|4|8|16|32|64)-й(?![\\p{L}])", fix_nth_th, NULL},
+	 fix_games_year, NULL},	/* #sport #year */
+	{"(\\p{L}+[.»\")]* )(19\\d\\d|20[0-3]\\d)(?= — [«\"\\p{Lu}])", fix_work_year, NULL},	/* #year */
+	{"(\\((?:все|обе|оба) )(" A_YEAR ")(?=\\))", fix_all_year, "g"},	/* #year #case */
+	{"((?<![\\p{L}])[Вв] )(" A_YEAR ")( и (?:в )?)(" A_YEAR ")(?= годах)", fix_in_two_years, NULL},	/* #year #case */
+	{"(?<![\\p{N}/])1/(2|4|8|16|32|64)-й(?![\\p{L}])", fix_nth_th, NULL},	/* #fraction #sport #ordinal */
 	{"((?<![\\p{L}])(?:[Жж]еребь[её]вк[а-яё]{1,2}|[Пп]обедител[а-яё]{1,2}) )" ONE_NTH, fix_of_final,
-	 NULL},
-	{"((?:^|[.!?] )В |, в )1/(2|4|8|16|32|64)(?= финала(?![\\p{L}]))", fix_of_final, NULL},
+	 NULL},	/* #sport #fraction */
+	{"((?:^|[.!?] )В |, в )1/(2|4|8|16|32|64)(?= финала(?![\\p{L}]))", fix_of_final, NULL},	/* #sport #fraction */
 	{"(?<![\\p{L}\\p{N}.,-])([1-9])-(?=(?:хлор|бром|фтор|метил|амино|нитро|гидрокси)"
-	 "(?:бутан|пропан|пентан|гексан|этан|фенол|бензо|толуол|бутен|пропен))", fix_locant, NULL},
-	{"((?<![\\p{L}\\p{N}.,+-])8\\s?-\\s?)(0\\d{3,5})(?![\\p{N}-])", fix_dial_zero, NULL},
+	 "(?:бутан|пропан|пентан|гексан|этан|фенол|бензо|толуол|бутен|пропен))", fix_locant, NULL},	/* #chem */
+	{"((?<![\\p{L}\\p{N}.,+-])8\\s?-\\s?)(0\\d{3,5})(?![\\p{N}-])", fix_dial_zero, NULL},	/* #code */
 	{"((?<![\\p{L}])(?:[Сс]ч[её]т до|[Пп]ов[её]л[аи]? в (?:матче|серии)) )(\\d{1,3})\\s?[-–—:]\\s?"
-	 "(\\d{1,3})(?![\\p{N}])", fix_score_to, NULL},
+	 "(\\d{1,3})(?![\\p{N}])", fix_score_to, NULL},	/* #sport */
 	{"((?<![\\p{L}])(?:[Нн]аходится|[Нн]аходящ[а-я]+|[Рр]асположен[аоы]?|[Рр]одил(?:ся|ась)|"
 	 "[Жж]ил[аи]?|[Пп]роживает|[Пп]роживал[аи]?|[Рр]аботал[аи]?|[Бб]ыл[аои]?) в )пгт(?![\\p{L}])", wiki_replace,
-	 "посёлке городского типа"},
+	 "посёлке городского типа"},	/* #geo #abbr */
 };
 
 #define NRULES83 (sizeof RULES83 / sizeof *RULES83)

@@ -5,6 +5,9 @@ bug found in the originals is listed here, shown to the user and fixed behind a 
 normal mode has the fixes on. Status: **fixed** (flag, in C), **ask** (needs the user's
 judgement), **later** (fix belongs to a pass not ported yet).
 
+Every fix also gets its topics as `/* #tag */` in the code (the list of topics: `tags.py`;
+the fixes grouped by topic: [RULES-BY-TOPIC.md](RULES-BY-TOPIC.md), `python3 textnorm/tags.py`).
+
 Examples marked "core" are from the oracle output `tests/golden/core.jsonl.zst`.
 
 ## num2words lang_RU (`num2words/`, flags `N2W_FIX_*`)
