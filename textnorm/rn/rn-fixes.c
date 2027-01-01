@@ -2433,28 +2433,6 @@ static int fix_diacritic(const rn_match *m, rn_str *o, void *ctx)
 
 /* ---- readings of the 100-article check (2026-12-27) ---- */
 
-/* "12 (23) декабря": old and new style */
-static int fix_two_styles(const rn_match *m, rn_str *o, void *ctx)
-{
-	(void)ctx;
-	char num[16];
-	long a = number(m, 1, num, sizeof num), b = number(m, 2, num, sizeof num);
-	if (a < 1 || a > 31 || b < 1 || b > 31)
-		return keep(o, m);
-	int c = N2W_GENT;
-	struct word w;
-	if (word_before(m, m->start[1], &w)) {
-		if (word_is(&w, " к ко "))
-			c = N2W_DATV;
-		else if (word_is(&w, " по на "))
-			c = N2W_ACCS;
-	}
-	if (ordv(o, a, (enum n2w_case)c, N2W_NEUT, 0) < 0 || put(o, " (") < 0 ||
-	    ordv(o, b, (enum n2w_case)c, N2W_NEUT, 0) < 0 || put(o, ") ") < 0)
-		return -1;
-	return gput(o, m, 3);
-}
-
 /* "(с 2019)": years, not counts */
 static int fix_since(const rn_match *m, rn_str *o, void *ctx)
 {
@@ -4392,7 +4370,6 @@ static const struct rule RULES[] = {
 	{"(?:(?<![\\p{L}\\p{N}])|(?<=\\d[xх]))(\\d{1,4})\\s?[xх]\\s?(?=\\d{1,4}(?![\\p{L}\\p{N}])|\\d{1,4}[xх]\\d)", NULL, "\\1 на "},	/* #tech #symbol */
 	{"(?<![\\p{L}\\p{N}«-])([А-ЯЁ][а-яё]{1,3})(\\d{1,2})(?![\\p{L}\\p{N}])", fix_model_digit, NULL},	/* #code #supsub */
 	{"(?<![\\p{L}])(Т\\.|[Тт]ом) ([IVXL]+)(?![\\p{L}\\p{N}])", fix_volume_roman, NULL},	/* #ref #roman */
-	{"(?<![\\p{N}.,/])(\\d{1,2}) \\((\\d{1,2})\\) (" MONTH ")", fix_two_styles, NULL},	/* #date */
 	{"\\((с|по|до) (1\\d{3}|20\\d\\d)\\)", fix_since, NULL},	/* #year #case */
 	{"(?<![\\p{L}])([Вв] )(\\d{1,4}) км(?= (?:к (?:северу|югу|западу|востоку|северо-|юго-)|на (?:север|юг|запад|восток|северо-|юго-)|южнее|севернее|восточнее|западнее|юго-|северо-))", fix_distance, NULL},	/* #geo #case */
 	{"(?<![\\p{L}\\p{N}.,])(\\d{1,3})-й(\\s+и\\s+)(\\d{1,3})-й((?:\\s+\\p{Ll}+(?:ые|ие|ых|их)){0,2}\\s+)(\\p{Ll}+)(?![\\p{L}])", fix_ordinal_pair, NULL},	/* #ordinal #case */

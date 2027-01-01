@@ -130,6 +130,142 @@ static int fix_date_line(const rn_match *m, rn_str *o, void *ctx)
 	               ? rn_str_putc(o, '.') : 0;
 }
 
+/* ---- old and new style: "2 (14) сентября" ---- */
+
+/* the case the word before a day asks for: "к" dative, "по", "на" accusative, else genitive */
+static enum n2w_case day_case_after(const rn_match *m, size_t p)
+{
+	struct word w;
+	if (!word_before(m, p, &w))
+		return N2W_GENT;
+	return word_is(&w, " к ко ") ? N2W_DATV : word_is(&w, " по на ") ? N2W_ACCS : N2W_GENT;
+}
+
+/* "второго (четырнадцатого": day g1, its other calendar g2 */
+static int put_day_pair(rn_str *o, const rn_match *m, int g1, int g2, enum n2w_case c)
+{
+	char num[16];
+	long a = number(m, g1, num, sizeof num), b = number(m, g2, num, sizeof num);
+	if (ordv(o, a, c, N2W_NEUT, 0) < 0 || put(o, " (") < 0)
+		return -1;
+	return ordv(o, b, c, N2W_NEUT, 0);
+}
+
+static int days_ok(const rn_match *m, int g)
+{
+	char num[16];
+	long v = number(m, g, num, sizeof num);
+	return v >= 1 && v <= 31;
+}
+
+/* the month of a double date and its year, which gets "года" as a plain one does */
+static int put_month_year(rn_str *o, const rn_match *m, int month, int year)
+{
+	if (gput(o, m, month) < 0)
+		return -1;
+	if (!has(m, year))
+		return 0;
+	return rn_str_putc(o, ' ') < 0 || gput(o, m, year) < 0 ? -1 : put(o, " года");
+}
+
+/* 1: no preposition of its own, so the range gets "с … по"; "на 10—15 мая" keeps the dash */
+static int own_range(const rn_match *m)
+{
+	struct word w;
+	return m->end[1] > m->start[1] || !word_before(m, m->start[0], &w) ||
+	       !word_is(&w, " на от до в во за к ко по после для ");
+}
+
+/* a range of double days. 1: "с ", 2, 3: the first day, 4: its month, 5, 6: the second day,
+ * 7: its month, 8: the year; "с 10 (22) по 15 (27) апреля" */
+static int fix_old_style_range(const rn_match *m, rn_str *o, void *ctx)
+{
+	(void)ctx;
+	if (!days_ok(m, 2) || !days_ok(m, 3) || !days_ok(m, 5) || !days_ok(m, 6))
+		return keep(o, m);
+	int own = own_range(m);
+	enum n2w_case c = own ? N2W_GENT : day_case_after(m, m->start[2]);
+	if ((m->end[1] > m->start[1] ? gput(o, m, 1) : own ? put(o, "с ") : 0) < 0 ||
+	    put_day_pair(o, m, 2, 3, c) < 0 || rn_str_putc(o, ')') < 0 ||
+	    (has(m, 4) && (rn_str_putc(o, ' ') < 0 || gput(o, m, 4) < 0)) ||
+	    put(o, own ? " по " : " — ") < 0 ||
+	    put_day_pair(o, m, 5, 6, own ? N2W_ACCS : c) < 0 || put(o, ") ") < 0)
+		return -1;
+	return put_month_year(o, m, 7, 8);
+}
+
+/* "10—15 (22—27) апреля"; 1: "с ", 2, 3: the days, 4, 5: in the other calendar, 6: the month,
+ * 7: the year */
+static int fix_old_style_days(const rn_match *m, rn_str *o, void *ctx)
+{
+	(void)ctx;
+	if (!days_ok(m, 2) || !days_ok(m, 3) || !days_ok(m, 4) || !days_ok(m, 5))
+		return keep(o, m);
+	int own = own_range(m);
+	enum n2w_case c = own ? N2W_GENT : day_case_after(m, m->start[2]);
+	if ((m->end[1] > m->start[1] ? gput(o, m, 1) : own ? put(o, "с ") : 0) < 0 ||
+	    put_day_pair(o, m, 2, 4, c) < 0 || put(o, own ? ") по " : ") — ") < 0 ||
+	    put_day_pair(o, m, 3, 5, own ? N2W_ACCS : c) < 0 || put(o, ") ") < 0)
+		return -1;
+	return put_month_year(o, m, 6, 7);
+}
+
+/* one double day. 1: the day, 2: in the other calendar, 3: the month inside its brackets
+ * ("1 (14 февраля)"), 4: the month after them, 5, 6: ".03.1877", 7: the year */
+static int fix_old_style(const rn_match *m, rn_str *o, void *ctx)
+{
+	(void)ctx;
+	char num[16];
+	long a = number(m, 1, num, sizeof num), b = number(m, 2, num, sizeof num);
+	/* "2/14 сентября": only days that are a calendar apart */
+	if (!days_ok(m, 1) || !days_ok(m, 2) ||
+	    (m->s[m->start[2] - 1] == '/' && b - a != 11 && b - a != 12 && b - a != 13))
+		return keep(o, m);
+	if (put_day_pair(o, m, 1, 2, day_case_after(m, m->start[1])) < 0)
+		return -1;
+	if (has(m, 3)) {
+		if (rn_str_putc(o, ' ') < 0 || gput(o, m, 3) < 0 || rn_str_putc(o, ')') < 0)
+			return -1;
+	} else if (put(o, ") ") < 0) {
+		return -1;
+	}
+	if (has(m, 5)) {
+		long mo = number(m, 5, num, sizeof num);
+		if (put(o, MONTH_GEN[mo - 1]) < 0 || rn_str_putc(o, ' ') < 0 || gput(o, m, 6) < 0)
+			return -1;
+		return put(o, " года");
+	}
+	if (has(m, 4) && gput(o, m, 4) < 0)
+		return -1;
+	/* the year of a double date gets its "года" as a plain one does */
+	if (has(m, 7))
+		return rn_str_putc(o, ' ') < 0 || gput(o, m, 7) < 0 ? -1 : put(o, " года");
+	return 0;
+}
+
+/* "25 октября (7 ноября)", "[9 июня]": round brackets, and after a preposition both days in
+ * its case. 1: the preposition with its space, 2, 3: day and month, 4, 5: the other pair */
+static int fix_old_style_months(const rn_match *m, rn_str *o, void *ctx)
+{
+	(void)ctx;
+	if (!days_ok(m, 2) || !days_ok(m, 4))
+		return keep(o, m);
+	char num[16];
+	if (!has(m, 1)) {
+		if (gput(o, m, 2) < 0 || rn_str_putc(o, ' ') < 0 || gput(o, m, 3) < 0 ||
+		    put(o, " (") < 0 || gput(o, m, 4) < 0)
+			return -1;
+	} else {
+		enum n2w_case c = day_case_after(m, m->start[2]);
+		if (gput(o, m, 1) < 0 ||
+		    ordv(o, number(m, 2, num, sizeof num), c, N2W_NEUT, 0) < 0 ||
+		    rn_str_putc(o, ' ') < 0 || gput(o, m, 3) < 0 || put(o, " (") < 0 ||
+		    ordv(o, number(m, 4, num, sizeof num), c, N2W_NEUT, 0) < 0)
+			return -1;
+	}
+	return rn_str_putc(o, ' ') < 0 || gput(o, m, 5) < 0 ? -1 : rn_str_putc(o, ')');
+}
+
 /* "Июнь 2, 2011"; 1: the month, 2: the day, 3: the year */
 static int fix_month_first(const rn_match *m, rn_str *o, void *ctx)
 {
@@ -241,7 +377,29 @@ static int fix_until_now(const rn_match *m, rn_str *o, void *ctx)
 	"ма[йяюе]|июн[ьяюе]м?|июл[ьяюе]м?|августа|августе|августу|август|сентябр[ьяюе]м?|" \
 	"октябр[ьяюе]м?|ноябр[ьяюе]м?|декабр[ьяюе]м?)"
 
+/* an optional year after the month, without its "года" */
+#define DATE_YEAR "(?: (" YEAR ")(?![\\p{L}\\p{N}]| ?(?:год|г\\.|гг)))?"
+
 static const struct rule DATE_RULES[] = {
+	/* old and new style: "с 10 (22) по 15 (27) апреля", "10—15 (22—27) апреля",
+	 * "2 [14] сентября 1917", "2/14 сентября", "1 (14 февраля)", "12 (24).03.1877",
+	 * "25 октября (7 ноября)" */
+	{"(?<![\\p{N}.,/:])((?:[Сс] )?)(\\d{1,2}) ?[\\[(](\\d{1,2})[\\])](?: (" MONTH "))?"
+	 "(?: ?[—–-] ?| по )(\\d{1,2}) ?[\\[(](\\d{1,2})[\\])] (" MONTH ")" DATE_YEAR,
+	 fix_old_style_range, NULL},	/* #date #range #case */
+	{"(?<![\\p{N}.,/:])((?:[Сс] )?)(\\d{1,2}) ?[—–-] ?(\\d{1,2}) ?[\\[(](\\d{1,2}) ?[—–-] ?"
+	 "(\\d{1,2})[\\])] (" MONTH ")" DATE_YEAR, fix_old_style_days, NULL},	/* #date #range #case */
+	{"(?<![\\p{N}.,/:])(?<!№)(?<!№ )(\\d{1,2})(?: ?[\\[(](?=\\d{1,2}[\\]) ])|/(?=\\d{1,2} ))(\\d{1,2})"
+	 "(?:(?<=[\\[(]\\d|[\\[(]\\d\\d) (" MONTH ")[\\])]"
+	 "|(?:(?<=[\\[(]\\d|[\\[(]\\d\\d)[\\])]|(?<=/\\d|/\\d\\d)) (" MONTH ")"
+	 "|(?<=[\\[(]\\d|[\\[(]\\d\\d)[\\])]\\.(0[1-9]|1[0-2])\\.((?:1\\d|20)\\d\\d)(?![\\p{N}]))"
+	 DATE_YEAR,
+	 fix_old_style, NULL},	/* #date #case */
+	/* the years of both written: one "года" too many after the brackets */
+	{"(\\d{1,2} (?:" MONTH ") " YEAR " ?[\\[(]\\d{1,2} (?:" MONTH ") " YEAR "[\\])])"
+	 " (?:года(?![\\p{L}])|г\\.(?! [А-ЯЁ]|\\s*$))", NULL, "\\1"},	/* #date */
+	{"((?<![\\p{L}])(?i:с|со|по|до|от|после|к|ко|на) )?(?<![\\p{N}.,/:])(\\d{1,2}) (" MONTH ")"
+	 " [\\[(](\\d{1,2}) (" MONTH ")[\\])]", fix_old_style_months, NULL},	/* #date #case */
 	/* numeric ranges, before the single dates:
 	 * "21-23.11.2003", "с 21 по 23.11.2003", "30.11-02.12.2003" */
 	{"(?<![\\p{N}.,/:-])((?:[Сс] )?)(\\d{1,2})(?:\\.(\\d{1,2})\\.?)?( ?[—–-] ?| по )"

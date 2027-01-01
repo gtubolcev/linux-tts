@@ -1319,15 +1319,8 @@ static const struct {
 	T("((?:Press|Publishing|Publishers|Books), )(" YEAR ")(?=[.;)]|$)", "$1{o:nm:2} год"),	/* #year #ref */
 	T("((?<![\\p{L}])[Вв] )(" YEAR ")" DASH "(" YEAR ")(?![\\d]|-\\p{L}| ?(?:гг?\\.|год))",
 	  "$1{o:lm:2} — {o:lm:3}"),	/* #year #range #case */
-	/* "28 мая [9 июня] 1806": the other calendar in square brackets */
-	T("(\\d{1,2} " MONTH " )\\[(\\d{1,2} " MONTH ")\\](?= " YEAR "(?![\\p{L}\\p{N}]))", "$1($2)"),	/* #date */
-	/* "16 [28] января 1893": the year of a double date gets its "года" as a plain one does */
-	T("(\\d{1,2} )[\\[(](\\d{1,2})[\\])]( " MONTH " " YEAR ")(?![\\p{L}\\p{N}]| ?(?:год|г\\.|гг))",
-	  "$1($2)$3 года"),	/* #date */
-	T("(\\d{1,2} )\\[(\\d{1,2})\\](?= " MONTH " " YEAR "(?![\\p{L}\\p{N}]))", "$1($2)"),	/* #date */
 	/* "СО РАН": the Siberian branch is spelt, not the preposition "со" */
 	T("(?<![\\p{L}\\p{N}])СО(?= (?:РАН|РАМН|АМН|РАСХН|АН)(?![\\p{L}]))", "эс+о"),	/* #acronym */
-	T("(?<![\\d.,])(\\d{1,2}) \\((\\d{1,2}) (" MONTH ")\\)", "{o:gn:1} ({o:gn:2} $3)"),	/* #date #case */
 	T("(?<![\\p{L}\\p{N}])[cCсС] ((?:19|20)\\d\\d)(?=\\))", "с {o:gm:1}"),	/* #year #case */
 	T("((?<![\\p{L}])[Нн]а )((?:19|20)\\d\\d)" DASH "((?:19|20)\\d\\d) (?:гг\\.|годы(?![\\p{L}]))",
 	  "$1{o:nm:2} — {o:nm:3} годы{.}"),	/* #year #range #case */
