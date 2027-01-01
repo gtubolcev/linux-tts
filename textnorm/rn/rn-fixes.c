@@ -1370,29 +1370,6 @@ static int fix_season_named(const rn_match *m, rn_str *o, void *ctx)
 	return 0;
 }
 
-/* "(2019-наст. время)": "с ... года по настоящее время"; 1: "с ", 2: the month,
- * 3: the year */
-static int fix_until_now(const rn_match *m, rn_str *o, void *ctx)
-{
-	(void)ctx;
-	char num[16];
-	long y = number(m, 3, num, sizeof num);
-	struct word w;
-	if (m->end[1] == m->start[1] && word_before(m, m->start[0], &w) && word_is(&w, " в во за по до "))
-		return keep(o, m);
-	/* "30 апреля 2017 — наст.": a full date, not "с апреля" */
-	size_t p = m->start[0];
-	while (p && m->s[p - 1] == ' ')
-		p--;
-	if (has(m, 2) && p && rn_py_isdecimal(m->s[p - 1]))
-		return keep(o, m);
-	int from = m->end[1] > m->start[1];
-	if ((from ? gput(o, m, 1) : put(o, "с ")) < 0 || (has(m, 2) && gput(o, m, 2) < 0) ||
-	    ordv(o, y, N2W_GENT, N2W_MASC, 0) < 0 || put(o, " года по настоящее время") < 0)
-		return -1;
-	return m->s[m->end[0] - 1] == '.' && ends_sentence(m, m->end[0]) ? rn_str_putc(o, '.') : 0;
-}
-
 /* "достигла #2": a place in a chart, neuter; ctx: the case */
 static int fix_chart_place(const rn_match *m, rn_str *o, void *ctx)
 {
@@ -3685,20 +3662,6 @@ static const char *const MONTH_NOM[] = {"январь", "февраль", "ма�
 static const char *const MONTH_GEN[] = {"января", "февраля", "марта", "апреля", "мая", "июня",
 	"июля", "августа", "сентября", "октября", "ноября", "декабря"};
 
-/* "— 2009-04." in a reference: "апрель две тысячи девятого года"; 1: year, 2: month */
-static int fix_issue_month(const rn_match *m, rn_str *o, void *ctx)
-{
-	(void)ctx;
-	char num[16];
-	long y = number(m, 1, num, sizeof num), mo = number(m, 2, num, sizeof num);
-	if (mo < 1 || mo > 12)
-		return keep(o, m);
-	if (put(o, MONTH_NOM[mo - 1]) < 0 || rn_str_putc(o, ' ') < 0 ||
-	    ordv(o, y, N2W_GENT, N2W_MASC, 0) < 0)
-		return -1;
-	return put(o, " года");
-}
-
 /* "III летняя Универсиада": "третья"; 1: the numeral, 2: the space, 3: the ending */
 static int fix_games_roman(const rn_match *m, rn_str *o, void *ctx)
 {
@@ -4350,13 +4313,8 @@ static const struct rule RULES[] = {
 	{"(?<![\\p{L}])DV-(?=\\d)", NULL, "дэ вэ "},	/* #latin #acronym */
 	{"((?i:тетрасоми|трисоми|моносоми|дисоми|полисоми|хромосом)\\p{Ll}*\\s)X(?![\\p{L}])", NULL, "\\1икс"},	/* #chem */
 	{"(\\p{Ll}) I(?=»|\")", NULL, "\\1 один"},	/* #roman */
-	{"(?<=— )((?:19|20)\\d\\d)-(0\\d|1[0-2])(?=\\.\\s*(?:—|$))", fix_issue_month, NULL},	/* #date #ref */
 	{"(?<![\\p{N}.,/:-])(\\d{4})г\\.", NULL, "\\1 г."},	/* #year #abbr */
-	{"(?<![\\p{L}\\p{N}.,/:-])((?:[Сс] )?)((?:января|февраля|марта|апреля|мая|июня|июля|августа|сентября|октября|ноября|декабря) )?((?:19|20)\\d\\d)(?: ?(?:года?|гг?\\.))? ?[-—–] ?(?:наст\\. ?(?:время|вр\\.)|настоящее время|н\\. ?в\\.|н/в(?![\\p{L}]))", fix_until_now, NULL},	/* #date */
 	{"(?<![\\p{N}.,/:-])(\\d{4})\\s?[-—–]\\s?наст\\.\\s?(?:время|вр\\.)", NULL, "\\1 — настоящее время"},	/* #year #abbr #range */
-	{"(?<![\\p{L}])((?i:январь|февраль|март|апрель|май|июнь|июль|август|сентябрь|октябрь|ноябрь|декабрь) )(\\d{3,4})(?:\\s?(?:года?|гг?\\.)(?![\\p{L}]))?(?= [—–-] (?i:январь|февраль|март|апрель|май|июнь|июль|август|сентябрь|октябрь|ноябрь|декабрь) \\d)", fix_ordinal_as, "gm"},	/* #date #year */
-	{"((?i:январь|февраль|март|апрель|май|июнь|июль|август|сентябрь|октябрь|ноябрь|декабрь) \\d{3,4}(?:\\s?(?:года?|гг?\\.)(?![\\p{L}]))? [—–-] (?i:январь|февраль|март|апрель|май|июнь|июль|август|сентябрь|октябрь|ноябрь|декабрь) )(\\d{3,4})(?:\\s?(?:года?|гг?\\.)(?![\\p{L}]))?", fix_ordinal_as, "gm"},	/* #date #year */
-	{"((?<![\\p{L}])(?i:январь|февраль|март|апрель|май|июнь|июль|август|сентябрь|октябрь|ноябрь|декабрь) \\d{3,4}) г\\.(?=\\s+(?:до |[\\p{Ll}])|\\s*[,;)])", NULL, "\\1 года"},	/* #date #year */
 	{"((?i:тротил|заряд)\\p{Ll}*[^.\\n]{0,20}?\\d+) г(?=\\.)", NULL, "\\1 грамм"},	/* #unit #military */
 	{"(?<![\\p{L}])([Сс] )((?:19|20)\\d\\d)(?= [—–] )", fix_ordinal_as, "gmy"},	/* #year #case */
 	{"(?<![\\p{L}])([Сс] )((?:19|20)\\d\\d)(?= по н\\.)", fix_ordinal_as, "gmy"},	/* #year #case */
@@ -4410,8 +4368,6 @@ static const struct rule RULES[] = {
 	{"(?<![\\p{N}.,])(\\d{1,6}) (муж|жен)\\.(?= пола)", fix_sex, NULL},	/* #abbr #case */
 	{"(?<![\\p{L}])муж\\.(?= пола)", NULL, "мужского"},	/* #abbr #case */
 	{"(?<![\\p{L}])жен\\.(?= пола)", NULL, "женского"},	/* #abbr #case */
-	{"((?:января|февраля|марта|апреля|мая|июня|июля|августа|сентября|октября|ноября|декабря) )((?:19|20)\\d\\d)( — настоящее время)", fix_ordinal_as, "gmy"},	/* #date #year */
-	{"()((?:19|20)\\d\\d)( — настоящее время)", fix_ordinal_as, "nm"},	/* #year */
 	{"((?<![\\p{L}])[Сс] )((?:19|20)\\d\\d)(?= (\\p{Ll}+))", fix_year_verb, NULL},	/* #year #case */
 	{"(?<=ого и )(x\\b)?([А-ЯЁ][а-яё]+(?:-[А-ЯЁ][а-яё]+)? )([IVX]+)(?![\\p{L}\\p{N}-]|\\s?[—–]\\s?[IVXL])", fix_regnal, "g"},	/* #name #roman #case */
 	/* characters that only confuse */

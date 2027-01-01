@@ -1475,7 +1475,8 @@ static const struct rule RULES87[] = {
 	{"((?<![\\p{L}])[Вв] )(" A_YEAR ")\\s?[—–-]\\s?(\\d{1,6})(?= " COUNTED ")", fix_year_count, NULL},	/* #year #case */
 	{"((?:^|[;,.] ))(" A_YEAR ")(?= ?[—–] ?\\d{1,6} " COUNTED ")", fix_year_as, "n"},	/* #year #case */
 	{"((?:\\p{L}{3}|[.;]) )(" A_YEAR ")(?=, (?:ул\\.|улиц|пл\\.|площад|просп))", fix_year_as, "n"},	/* #year #case */
-	{"((?<![\\p{L}])(?:[Сс]|[Дд]о) )(" A_YEAR ")" NOT_MORE NOT_PAIR, fix_prep_year, "g"},	/* #year #case */
+	{"((?<![\\p{L}])(?:[Сс]|[Дд]о) )(" A_YEAR ")" NOT_MORE NOT_PAIR
+	 "(?! ?[—–-] ?(?:настоящее|наст\\.|н\\. ?в|н/в))", fix_prep_year, "g"},	/* #year #case */
 	{"((?<![\\p{L}])[Пп]о )(" A_YEAR ")" NOT_MORE NOT_PAIR, fix_prep_year, "n"},	/* #year #case */
 	{"((?<![\\p{L}])[Сс]езон(?:а|у|ом|е) )(" A_YEAR ")" NOT_MORE, fix_year_as, "g"},	/* #year #case */
 	{"((?<![\\p{L}])(?:[Мм]аккабиад|[Оо]лимпиад|[Уу]ниверсиад)[а-я]{0,3} )(" A_YEAR ")" NOT_MORE,

@@ -433,52 +433,6 @@ static int put_month(rn_str *o, const rn_match *m, int g, int nominative)
 	return put(o, nominative ? MONTH_NOM[v - 1] : MONTH_GEN[v - 1]);
 }
 
-/* "с 01.1946 по 03.1947"; 1: the preposition with its space, 2: the month, 3: the year */
-static int fix_month_year(const rn_match *m, rn_str *o, void *ctx)
-{
-	(void)ctx;
-	if (gput(o, m, 1) < 0)
-		return -1;
-	size_t p = m->start[1];
-	uint32_t c = m->s[p] | 0x20;
-	int po = m->end[1] - p == 3 && (c == U'п' || m->s[p] == U'П') && m->s[p + 1] == U'о';
-	int in = m->end[1] - p == 2 && (m->s[p] == U'в' || m->s[p] == U'В');
-	if (in) {
-		/* "в 01.1946" → "в январе" */
-		static const char *const LOCT[] = {"январе", "феврале", "марте", "апреле", "мае",
-			"июне", "июле", "августе", "сентябре", "октябре", "ноябре", "декабре"};
-		char num[16];
-		long v = case_number(m, 2, num, sizeof num);
-		if (put(o, LOCT[v - 1]) < 0)
-			return -1;
-	} else if (put_month(o, m, 2, po) < 0) {
-		return -1;
-	}
-	return put_template(m, o, " {o:gm:3} года{.}");
-}
-
-/* "Июнь 2, 2011"; 1: the month, 2: the day, 3: the year */
-static int fix_month_first(const rn_match *m, rn_str *o, void *ctx)
-{
-	(void)ctx;
-	for (int i = 0; i < 12; i++) {
-		rn_str name = {0};
-		if (rn_str_utf8(&name, MONTH_NOM[i]) < 0)
-			return -1;
-		size_t p = m->start[1];
-		int same = m->end[1] - p == name.n && (m->s[p] == name.s[0] ||
-		           m->s[p] + 32 == name.s[0]) &&
-		           !memcmp(m->s + p + 1, name.s + 1, (name.n - 1) * 4);
-		rn_str_free(&name);
-		if (same) {
-			if (put_template(m, o, "{o:nn:2} ") < 0 || put(o, MONTH_GEN[i]) < 0)
-				return -1;
-			return put_template(m, o, " {o:gm:3} года{.}");
-		}
-	}
-	return keep(o, m);
-}
-
 /* "2 апр.", "14 апр. был матч" → "2 апреля"; 1: the day, 2: the short month */
 static int fix_short_month(const rn_match *m, rn_str *o, void *ctx)
 {
@@ -1260,9 +1214,6 @@ static int fix_letter_f(const rn_match *m, rn_str *o, void *ctx)
 #define YEAR "(?:1\\d|20)\\d\\d"
 #define DASH "\\s?[—–-]\\s?"
 #define ELEMENT "(?:Fe|Ni|Cu|Sn|Zn|Pb|Ag|Au|Hg|Mn|Cr|Co|Ti|Al|Mg|Ca|Na|Si|Sb|As|Ba|Pt|Cl|Br|Li)"
-#define MONTH_ANY "(?i:январ[ьяюе]м?|феврал[ьяюе]м?|марта|марте|марту|март|апрел[ьяюе]м?|" \
-	"ма[йяюе]|июн[ьяюе]м?|июл[ьяюе]м?|августа|августе|августу|август|сентябр[ьяюе]м?|" \
-	"октябр[ьяюе]м?|ноябр[ьяюе]м?|декабр[ьяюе]м?)"
 #define T(pattern, template) {pattern, fix_template, template}
 #define BORN_HEAD "(?<![\\p{L}-])([Рр]од|[Уу]м)\\.[  ]?(?:в )?"
 #define MONTH_GENITIVE "января|февраля|марта|апреля|мая|июня|июля|августа|сентября|" \
@@ -1378,16 +1329,8 @@ static const struct {
 	T("(?<![\\p{L}\\p{N}])СО(?= (?:РАН|РАМН|АМН|РАСХН|АН)(?![\\p{L}]))", "эс+о"),	/* #acronym */
 	T("(?<![\\d.,])(\\d{1,2}) \\((\\d{1,2}) (" MONTH ")\\)", "{o:gn:1} ({o:gn:2} $3)"),	/* #date #case */
 	T("(?<![\\p{L}\\p{N}])[cCсС] ((?:19|20)\\d\\d)(?=\\))", "с {o:gm:1}"),	/* #year #case */
-	{"((?<![\\p{L}])(?:[Сс]|[Пп]о|[Дд]о|[Вв]) )(0[1-9]|1[0-2])\\.(" YEAR ")(?![\\d]|\\.\\d)",
-	 fix_month_year, NULL},	/* #date #case */
 	T("((?<![\\p{L}])[Нн]а )((?:19|20)\\d\\d)" DASH "((?:19|20)\\d\\d) (?:гг\\.|годы(?![\\p{L}]))",
 	  "$1{o:nm:2} — {o:nm:3} годы{.}"),	/* #year #range #case */
-	{"(?<![\\p{L}])(январь|февраль|март|апрель|май|июнь|июль|август|сентябрь|октябрь|ноябрь|"
-	 "декабрь|Январь|Февраль|Март|Апрель|Май|Июнь|Июль|Август|Сентябрь|Октябрь|Ноябрь|"
-	 "Декабрь) (\\d{1,2}), (" YEAR ")(?!\\d)", fix_month_first, NULL},	/* #date #year */
-	T("((?<![\\p{L}])(?<![\\d)\\]] )" MONTH_ANY " )(" YEAR ")(?![\\p{L}\\p{N}]|[.,:/]\\d|[—–]\\d|-|"
-	  " ?(?:год|гг?(?![\\p{L}]))| (?:[а-яё]+(?:ов|ев)|человек|тысяч|раз|лет)(?![\\p{L}]))",
-	  "$1{o:gm:2} года"),	/* #date #year */
 	T("((?i:чемпион|призёр|победител)\\p{Ll}*(?: [\\p{L}]+){0,2} )(19\\d\\d|20\\d\\d)[—–-]"
 	  "(\\d\\d)(?![\\p{N}\\p{L}]| гг?\\.| год)", "$1{o:gm:2} и {o:gm:3} годов{.}"),	/* #year #sport #range */
 	{"(?<![\\d.-])(" YEAR ")-(\\d\\d)-(\\d\\d)T(\\d\\d):(\\d\\d)(?::(\\d\\d)(?:\\.\\d+)?)?"
