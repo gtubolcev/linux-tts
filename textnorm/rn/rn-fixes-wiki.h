@@ -1447,7 +1447,26 @@ static int fix_pharm(const rn_match *m, rn_str *o, void *ctx)
 	return 0;
 }
 
+/* labels of a drug's info box: "Период полувывед.", "Биодоступн."; ctx: the word */
+static int fix_box_label(const rn_match *m, rn_str *o, void *ctx)
+{
+	size_t at = o->n;
+	if (put(o, ctx) < 0)
+		return -1;
+	if (m->s[m->start[0]] == U'Б' && at < o->n)
+		o->s[at] = U'Б';
+	/* a colon before the value, or "полувыведения 1-3" reads "одного - трёх" */
+	size_t p = m->end[0];
+	while (p < m->n && (m->s[p] == ' ' || m->s[p] == 0xA0 || m->s[p] == '\n'))
+		p++;
+	if (p < m->n && (rn_py_isdigit(m->s[p]) || m->s[p] == '~' || m->s[p] == 0x2248))
+		return put(o, ":");
+	return ends_sentence(m, m->end[0]) ? put(o, ".") : 0;
+}
+
 static const struct rule RULES88[] = {
+	{"(?<![\\p{L}])полувывед\\.", fix_box_label, "полувыведения"},
+	{"(?<![\\p{L}])[Бб]иодоступн\\.", fix_box_label, "биодоступность"},
 	{"(?<![\\p{L}])((?:[Кк]линико-)?)([Фф])армакол\\.", fix_pharm, NULL},
 };
 
