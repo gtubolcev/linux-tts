@@ -1382,6 +1382,75 @@ static int fix_games_year(const rn_match *m, rn_str *o, void *ctx)
 #define NOT_PAIR "(?!\\s?(?:по|до|и)\\s(?:\\d{4}|н\\.)\\s?(?:год|гг))"
 #define COUNTED "(?:мужчин|женщин|жител|двор|домохозяйств|человек)"
 
+/* "Фармакол. группа", "фармакол. свойства": the adjective agreeing with the noun
+ * after it.  1: "клинико-" or nothing, 2: "Ф"/"ф" */
+static int fix_pharm(const rn_match *m, rn_str *o, void *ctx)
+{
+	(void)ctx;
+	size_t a = m->end[0];
+	while (a < m->n && (m->s[a] == ' ' || m->s[a] == 0xA0))
+		a++;
+	size_t b = a;
+	while (b < m->n && ((m->s[b] >= U'а' && m->s[b] <= U'я') || m->s[b] == U'ё'))
+		b++;
+	/* the word in front: "по фармакол. группе", "препарат фармакол. группы" */
+	struct word prev;
+	int has = word_before(m, m->start[0], &prev);
+	int prep = has ? prep_cases(&prev) : 0, prev_noun = 0;
+	const cmorphy3_form *f, *af;
+	if (has && !prep && rn_mparse(prev.s, prev.n, &f) > 0)
+		prev_noun = rn_pos(f[0].tag) == rn_g.NOUN;
+	int k = b > a ? rn_mparse(m->s + a, b - a, &f) : 0;
+	int best = -1, score = -1, adj = 0;
+	for (int i = 0; i < k; i++) {
+		int pos = rn_pos(f[i].tag);
+		adj |= pos == rn_g.ADJF || pos == rn_g.PRTF;
+		if (pos != rn_g.NOUN || rn_case(f[i].tag) < 0)
+			continue;
+		int c = rn_n2w_case(rn_canon_case(rn_case(f[i].tag)));
+		int sc = prep ? (prep >> c & 1 ? (c == N2W_LOCT ? 9 : 8) : 0)
+		       : prev_noun ? (c == N2W_GENT ? 9 : c == N2W_NOMN ? 4 : 1)
+		       : c == N2W_NOMN ? 9 : c == N2W_ACCS ? 5 : 1;
+		if (sc > score) {
+			score = sc;
+			best = i;
+		}
+	}
+	const char *out = NULL;
+	if (best >= 0) {
+		int c = rn_case(f[best].tag);
+		int plur = rn_number(f[best].tag) == rn_g.plur;
+		/* an inanimate accusative, masculine or plural, is the nominative */
+		if (rn_n2w_case(rn_canon_case(c)) == N2W_ACCS && rn_has(f[best].tag, rn_g.inan) &&
+		    (plur || rn_gender(f[best].tag) == rn_g.masc))
+			c = -1;
+		cmorphy3_gset g = rn_gset1(plur ? rn_g.plur : rn_g.sing);
+		if (!plur)
+			g = rn_gset_or(g, rn_gset1(rn_gender(f[best].tag)));
+		if (c >= 0)
+			g = rn_gset_or(g, rn_gset1(c));
+		cmorphy3_form in;
+		if (rn_mparse8("фармакологический", &af) > 0 && rn_minflect(&af[0], g, &in))
+			out = in.word;
+	} else if (adj) {
+		out = "фармакологически";   /* "фармакол. активные вещества" */
+	}
+	if (!out)
+		return keep(o, m);
+	if (gput(o, m, 1) < 0)
+		return -1;
+	size_t at = o->n;
+	if (put(o, out) < 0)
+		return -1;
+	if (is(m, 2, "Ф") && at < o->n)
+		o->s[at] = U'Ф';
+	return 0;
+}
+
+static const struct rule RULES88[] = {
+	{"(?<![\\p{L}])((?:[Кк]линико-)?)([Фф])армакол\\.", fix_pharm, NULL},
+};
+
 static const struct rule RULES87[] = {
 	{"(?<![\\p{L}\\p{N}.,])(\\d{1,6}) м\\.\\s?[—–-]\\s?(\\d{1,6}) ж\\.", fix_census, NULL},
 	{"((?<![\\p{L}])[Вв] )(" A_YEAR ")\\s?[—–-]\\s?(\\d{1,6})(?= " COUNTED ")", fix_year_count, NULL},
@@ -1413,7 +1482,8 @@ static const struct rule RULES87[] = {
 #define NRULES84 (sizeof RULES84 / sizeof *RULES84)
 #define NRULES85 (sizeof RULES85 / sizeof *RULES85)
 #define NRULES87 (sizeof RULES87 / sizeof *RULES87)
-static rn_re RE83[NRULES83], RE84[NRULES84], RE85[NRULES85], RE87[NRULES87];
+#define NRULES88 (sizeof RULES88 / sizeof *RULES88)
+static rn_re RE83[NRULES83], RE84[NRULES84], RE85[NRULES85], RE87[NRULES87], RE88[NRULES88];
 static int failed_wiki;
 static pthread_once_t once_wiki = PTHREAD_ONCE_INIT;
 
@@ -1424,7 +1494,7 @@ static void compile_wiki(void)
 		rn_re *re;
 		size_t n;
 	} SET[] = {{RULES83, RE83, NRULES83}, {RULES84, RE84, NRULES84}, {RULES85, RE85, NRULES85},
-	           {RULES87, RE87, NRULES87}};
+	           {RULES87, RE87, NRULES87}, {RULES88, RE88, NRULES88}};
 	char err[320];
 	for (size_t k = 0; k < sizeof SET / sizeof *SET; k++)
 		for (size_t i = 0; i < SET[k].n; i++)
@@ -1450,6 +1520,8 @@ int rn_fix_wiki(const rn_str *in, rn_str *out)
 		r = apply(&RULES85[i], &RE85[i], &cur);
 	for (size_t i = 0; !r && (rn_fixes & RN_FIX_PILOT) && i < NRULES87; i++)
 		r = apply(&RULES87[i], &RE87[i], &cur);
+	for (size_t i = 0; !r && (rn_fixes & RN_FIX_PHARM) && i < NRULES88; i++)
+		r = apply(&RULES88[i], &RE88[i], &cur);
 	if (!r)
 		r = rn_str_put(out, cur.s, cur.n);
 	rn_str_free(&cur);
