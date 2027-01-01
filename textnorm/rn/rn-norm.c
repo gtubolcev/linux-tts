@@ -47,14 +47,25 @@ int rn_run_pipeline(const rn_str *in, rn_str *out)
 		rn_remove_numeric_footnotes, rn_run_dates_time, rn_run_years, rn_run_numerals,
 		rn_run_abbreviations, rn_run_latinization, rn_run_finalize,
 	};
-	rn_ph paths = {0}, overlong = {0}, lanes = {0};
+	rn_ph paths = {0}, overlong = {0}, lanes = {0}, formulas = {0};
 	rn_str t = {0}, u = {0};
 	int r = -1;
 	if (rn_str_put(&t, in->s, in->n) < 0 || (!t.s && rn_str_put(&t, NULL, 0) < 0) ||
 	    ((rn_fixes & RN_FIX_RUST_ATTR) && step(rn_fix_attrs, &t) < 0) ||
 	    /* first: the passes below take "В12" for "в 12" and "С." for an initial */
-	    ((rn_fixes & RN_FIX_VITAMIN) && step(rn_fix_vitamins, &t) < 0) ||
-	    ((rn_fixes & (RN_FIX_WIKI_NAMES | RN_FIX_WIKI_GRAMMAR | RN_FIX_NIGHT)) &&
+	    ((rn_fixes & RN_FIX_VITAMIN) && step(rn_fix_vitamins, &t) < 0))
+		goto done;
+	/* the formulas are read first and come back at the end */
+	if (rn_fixes & RN_FIX_CHECKED) {
+		if (rn_protect_formulas(&t, &u, &formulas) < 0 ||
+		    (!u.s && rn_str_put(&u, NULL, 0) < 0))
+			goto done;
+		rn_str_free(&t);
+		t = u;
+		u = (rn_str){0};
+	}
+	if (((rn_fixes & (RN_FIX_WIKI_NAMES | RN_FIX_WIKI_GRAMMAR | RN_FIX_NIGHT |
+	                  RN_FIX_CHECKED)) &&
 	     step(rn_fix_wiki, &t) < 0) ||
 	    ((rn_fixes & RN_FIX_TEXTS) && step(rn_fix_texts, &t) < 0) ||
 	    ((rn_fixes & RN_FIX_SCIENCES) && step(rn_fix_sciences, &t) < 0) ||
@@ -88,7 +99,8 @@ int rn_run_pipeline(const rn_str *in, rn_str *out)
 		if (step(middle[i], &t) < 0)
 			goto done;
 	if (((rn_fixes & RN_FIX_TEXTS) && restore(&lanes, &t) < 0) ||
-	    restore(&overlong, &t) < 0 || restore(&paths, &t) < 0)
+	    restore(&overlong, &t) < 0 || restore(&paths, &t) < 0 ||
+	    ((rn_fixes & RN_FIX_CHECKED) && restore(&formulas, &t) < 0))
 		goto done;
 	if ((rn_fixes & RN_FIX_SO) && step(rn_run_so, &t) < 0)
 		goto done;
@@ -97,6 +109,7 @@ done:
 	rn_ph_free(&paths);
 	rn_ph_free(&overlong);
 	rn_ph_free(&lanes);
+	rn_ph_free(&formulas);
 	rn_str_free(&t);
 	rn_str_free(&u);
 	return r;

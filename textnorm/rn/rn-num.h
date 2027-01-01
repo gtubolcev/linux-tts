@@ -70,6 +70,7 @@ extern unsigned long long rn_fixes;
 #define RN_FIX_PILOT 0x1000000000000000ull /* R87, years without "год", lists of films #batch */
 #define RN_FIX_PHARM 0x2000000000000000ull /* R88, "фармакол. группа", "период полувывед." #chem #abbr */
 #define RN_FIX_NEMO 0x4000000000000000ull /* R89, "за 1 м²", "4-х тактный", "XIX — нач. XX вв." #unit #century #ordinal #code #case #supsub */
+#define RN_FIX_CHECKED 0x8000000000000000ull /* R90, "C2H5OH", "2 р/сут", "М., 2007" #formula #chem #abbr #ref #unit #ordinal #supsub #century #sport #fraction #acronym */
 #define RN_FIX_DATE_NOMN 0x40000000u   /* R3, "Сегодня 23 ноября." → "двадцать третье" #date #ordinal #case */
 #define RN_FIX_ABBR_READ 0x80000000u   /* R35, "ГИБДД" → "гибэдэд+э", "Гашек Я." → "Гашек, йа" #acronym #name */
 

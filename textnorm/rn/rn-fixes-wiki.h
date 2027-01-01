@@ -812,7 +812,7 @@ static const struct rule RULES84[] = {
 	{"((?<![\\p{L}])(?:[Оо]т|[Сс]) )(" WIKI_YEAR ")( \\(или )(" WIKI_YEAR ")\\)(?= год)", fix_year_or,
 	 NULL},	/* #year #case */
 	{"(?<![\\p{N}/.,])(" WIKI_YEAR ")/(" WIKI_YEAR ")(?= (года|год)(?![\\p{L}]))", fix_double_year, NULL},	/* #year #case */
-	{"((?<![\\p{L}])(?:[Оо]сенью|[Вв]есной|[Лл]етом|[Зз]имой) )(" WIKI_YEAR ")(?![\\p{N}/]|[.,]\\d)"
+	{"((?<![\\p{L}])(?:[Оо]сенью|[Вв]есной|[Лл]етом|[Зз]имой) )(" WIKI_YEAR ")(?![\\p{N}/]|[.,]\\d|-\\p{L})"
 	 "(?!\\s?(?:г\\.|год))(?!\\s+\\p{Ll}+(?:ов|ей|ек)(?![\\p{L}]))", fix_year_as, "g"},	/* #year #case */
 	{"((?<=\\. ))(1\\d{3})(?= поход(?![\\p{L}]))", fix_year_as, "n"},	/* #year #case */
 	{"((?:указывают|называют|датируют) )(1\\d{3})(?![\\p{N}/]|[.,]\\d)"
@@ -1719,9 +1719,12 @@ static const struct rule RULES89[] = {
 #define NRULES84 (sizeof RULES84 / sizeof *RULES84)
 #define NRULES85 (sizeof RULES85 / sizeof *RULES85)
 #define NRULES87 (sizeof RULES87 / sizeof *RULES87)
+#include "rn-fixes-checked.h"
+
 #define NRULES88 (sizeof RULES88 / sizeof *RULES88)
 #define NRULES89 (sizeof RULES89 / sizeof *RULES89)
-static rn_re RE83[NRULES83], RE84[NRULES84], RE85[NRULES85], RE87[NRULES87], RE88[NRULES88], RE89[NRULES89];
+#define NRULES90 (sizeof RULES90 / sizeof *RULES90)
+static rn_re RE83[NRULES83], RE84[NRULES84], RE85[NRULES85], RE87[NRULES87], RE88[NRULES88], RE89[NRULES89], RE90[NRULES90];
 static int failed_wiki;
 static pthread_once_t once_wiki = PTHREAD_ONCE_INIT;
 
@@ -1732,7 +1735,8 @@ static void compile_wiki(void)
 		rn_re *re;
 		size_t n;
 	} SET[] = {{RULES83, RE83, NRULES83}, {RULES84, RE84, NRULES84}, {RULES85, RE85, NRULES85},
-	           {RULES87, RE87, NRULES87}, {RULES88, RE88, NRULES88}, {RULES89, RE89, NRULES89}};
+	           {RULES87, RE87, NRULES87}, {RULES88, RE88, NRULES88}, {RULES89, RE89, NRULES89},
+	           {RULES90, RE90, NRULES90}};
 	char err[320];
 	for (size_t k = 0; k < sizeof SET / sizeof *SET; k++)
 		for (size_t i = 0; i < SET[k].n; i++)
@@ -1750,6 +1754,9 @@ int rn_fix_wiki(const rn_str *in, rn_str *out)
 	rn_mx_trim();
 	rn_str cur = {0};
 	int r = rn_str_put(&cur, in->s, in->n);
+	/* first: the rules below read the "+" of "Na+" and the "/" of "2024/25" */
+	for (size_t i = 0; !r && (rn_fixes & RN_FIX_CHECKED) && i < NRULES90; i++)
+		r = apply(&RULES90[i], &RE90[i], &cur);
 	for (size_t i = 0; !r && (rn_fixes & RN_FIX_WIKI_NAMES) && i < NRULES83; i++)
 		r = apply(&RULES83[i], &RE83[i], &cur);
 	for (size_t i = 0; !r && (rn_fixes & RN_FIX_WIKI_GRAMMAR) && i < NRULES84; i++)

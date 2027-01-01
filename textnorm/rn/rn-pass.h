@@ -41,6 +41,8 @@ int rn_run_so(const rn_str *in, rn_str *out);
 int rn_fix_texts(const rn_str *in, rn_str *out);
 int rn_fix_wiki(const rn_str *in, rn_str *out);
 int rn_protect_per(const rn_str *in, rn_str *out, rn_ph *ph);
+/* R90: chemical formulas are read at once and hidden from the passes that follow */
+int rn_protect_formulas(const rn_str *in, rn_str *out, rn_ph *ph);
 /* run_numerals of normalizer.py with the tts() options (rn-nrun.c) */
 int rn_run_numerals(const rn_str *in, rn_str *out);
 int rn_run_abbreviations(const rn_str *in, rn_str *out);
