@@ -446,6 +446,19 @@ static int fix_times_a_day(const rn_match *m, rn_str *o, void *ctx)
 	return m->s[m->end[0] - 1] == '.' && ends_sentence(m, m->end[0]) ? rn_str_putc(o, '.') : 0;
 }
 
+/* "график 6/1", "этаж 6/14": the numbers are spelled here, or the words around would decline
+ * them; 1: what is before, 2, 3: the numbers; ctx: the word between */
+static int fix_pair(const rn_match *m, rn_str *o, void *ctx)
+{
+	char num[16];
+	long a = number(m, 2, num, sizeof num);
+	if (gput(o, m, 1) < 0 || cardv(o, a, N2W_NOMN, N2W_MASC) < 0 || rn_str_putc(o, ' ') < 0 ||
+	    put(o, ctx) < 0 || rn_str_putc(o, ' ') < 0)
+		return -1;
+	long b = number(m, 3, num, sizeof num);
+	return cardv(o, b, strcmp(ctx, "из") ? N2W_NOMN : N2W_GENT, N2W_MASC);
+}
+
 /* "5 См/м", "5 МОм": the units keep their case apart; 1: number, 2: unit, 3: per */
 static int fix_siemens(const rn_match *m, rn_str *o, void *ctx)
 {
@@ -587,6 +600,18 @@ static int fix_volume_pages(const rn_match *m, rn_str *o, void *ctx)
 }
 
 static const struct rule RULES90[] = {
+	/* fractions: the division slash, the minus before one (it was lost), "24/7" */
+	{"(?<=\\d)∕(?=\\d)", NULL, "/"},	/* #fraction #symbol */
+	{"(?<![\\p{L}\\p{N}\\p{Pd}−/.,])(?<!\\d )[-−](?=(?:\\d+ )?\\d{1,3}/\\d{1,3}(?![\\d/])|[½⅓⅔¼¾⅕⅖⅗⅘⅙⅚⅐⅑⅒⅛⅜⅝⅞])",
+	 NULL, "минус "},	/* #fraction #symbol */
+	{"(?<![\\p{N}.,/])24/7(?![\\p{N}/]|[.,]\\d)", NULL, "двадцать четыре на семь"},	/* #fraction #number */
+	/* not fractions: a work schedule "5/2", a floor "6/14", a number in a path "RES/60/252" */
+	{"((?<![\\p{L}])(?:[Гг]рафик(?:а|у|ом|е|и|ов)?|[Вв]ахт(?:а|ы|е|у|ой)?|[Сс]мен(?:а|ы|е|у|ой)?|"
+	 "[Рр]асписани(?:е|я|ю|ем|и))(?![\\p{L}])(?: работы)?(?:(?: [а-яё]+){0,2}:)? )"
+	 "(\\d{1,2})/(\\d{1,2})(?![\\p{N}/]|[.,]\\d)", fix_pair, "на"},	/* #fraction #number */
+	{"((?<![\\p{L}])[Ээ]таж(?:а|е)?:? )(\\d{1,3})/(\\d{1,3})(?![\\p{N}/]|[.,]\\d)",
+	 fix_pair, "из"},	/* #fraction #address */
+	{"((?<![\\p{L}])[A-Z]{1,8}/ ?)(\\d{1,4})/(\\d{1,4})(?![\\p{N}/])", fix_pair, "дробь"},	/* #fraction #code */
 	/* "USD 100", "₸100": the code or the sign before the number, not after "курс" */
 	{"(?<![\\p{L}\\p{N}/])(?<!\\d )(?<!урс )(?<!урса )(?<!урсу )(?<!урсе )(?<!урсом )(?<!од )"
 	 "(USD|EUR|RUB|RUR|GBP|CNY|JPY|CHF|BYN|UAH|KZT|AED|PLN|TRY|INR|"

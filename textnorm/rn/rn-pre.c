@@ -4,6 +4,7 @@
 #include <string.h>
 
 #include "rn-morph.h"
+#include "rn-num.h"
 #include "rn-pass.h"
 #include "rn-pat.h"
 #include "rn-pre.h"
@@ -295,9 +296,14 @@ int rn_pre_normalize_unicode_fractions(const rn_str *in, rn_str *out)
 	} F[] = {
 		{0xBC, U"1/4"}, {0xBD, U"1/2"}, {0xBE, U"3/4"}, {0x2153, U"1/3"}, {0x2154, U"2/3"},
 		{0x215B, U"1/8"}, {0x215C, U"3/8"}, {0x215D, U"5/8"}, {0x215E, U"7/8"},
+		/* the ones the original lacks, last: RN_FIX_CHECKED */
+		{0x2150, U"1/7"}, {0x2151, U"1/9"}, {0x2152, U"1/10"}, {0x2155, U"1/5"},
+		{0x2156, U"2/5"}, {0x2157, U"3/5"}, {0x2158, U"4/5"}, {0x2159, U"1/6"},
+		{0x215A, U"5/6"},	/* #fraction #symbol */
 	};
+	size_t nf = rn_fixes & RN_FIX_CHECKED ? N(F) : N(F) - 9;
 	WORK_BEGIN(in)
-	for (size_t k = 0; k < N(F); k++) {
+	for (size_t k = 0; k < nf; k++) {
 		if (!has(&t, F[k].c))
 			continue;
 		/* re.sub(rf"(?<=\d){char}", f" {repl}") then text.replace(char, repl): one pass,

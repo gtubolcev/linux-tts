@@ -920,12 +920,38 @@ static int plain_repl(const rn_match *m, rn_str *o, void *ctx)
 	return 0;
 }
 
+/* a noncharacter that stands for a list comma while the fractions are read */
+#define LIST_COMMA 0xFDD0
+
+/* "2/3, 1/2": the patterns of the original take a comma after (or before) a fraction
+ * for a decimal one and leave "2/3" unread. A comma is decimal only when digits
+ * follow it and are not a fraction themselves. */
+static void hide_list_commas(rn_str *t)
+{
+	for (size_t i = 1; i < t->n; i++) {
+		if (t->s[i] != ',')
+			continue;
+		size_t a = i;
+		while (a && rn_py_isdecimal(t->s[a - 1]))
+			a--;
+		if (a == i || a < 2 || t->s[a - 1] != '/' || !rn_py_isdecimal(t->s[a - 2]))
+			continue;
+		size_t b = i + 1;
+		while (b < t->n && rn_py_isdecimal(t->s[b]))
+			b++;
+		if (b == i + 1 || (b < t->n && t->s[b] == '/'))
+			t->s[i] = LIST_COMMA;
+	}
+}
+
 int rn_n_fractions(rn_str *t)
 {
 	nx_resub(F(PRESSURE_RATIO_PATTERN), t, pressure_repl, NULL);
 	nx_resub(F(REFERENCE_SLASH_PATTERN), t, refslash_repl, NULL);
 	if (rn_resub_tmpl(F(HALF_ATTRIBUTE_PATTERN), t, RN_U("полу")) < 0)
 		nx_fail();
+	if (rn_fixes & RN_FIX_CHECKED)
+		hide_list_commas(t);	/* #fraction */
 	rn_str text = {0};
 	nx_put(&text, t->s, t->n);
 	ftext ft = {text.s, text.n};
@@ -948,5 +974,8 @@ int rn_n_fractions(rn_str *t)
 		nx_resub(rn_pat(SUBS[i].pat), t, SUBS[i].fn, &ft);
 	}
 	rn_str_free(&text);
+	for (size_t c = 0; c < t->n; c++)
+		if (t->s[c] == LIST_COMMA)
+			t->s[c] = ',';
 	return rn_mx_failed ? -1 : 0;
 }

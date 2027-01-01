@@ -19,14 +19,14 @@
 | Падеж, род и число по контексту | `#case` | 19 | 177 |
 | Порядковые числительные | `#ordinal` | 5 | 56 |
 | Римские числа | `#roman` | 2 | 54 |
-| Дроби, проценты, отношения, десятичные | `#fraction` | 5 | 21 |
-| Числа: большие, с нулями, группы разрядов | `#number` | 6 | 37 |
-| Деньги | `#money` | 4 | 16 |
+| Дроби, проценты, отношения, десятичные | `#fraction` | 5 | 27 |
+| Числа: большие, с нулями, группы разрядов | `#number` | 6 | 39 |
+| Деньги | `#money` | 5 | 19 |
 | Единицы измерения | `#unit` | 9 | 46 |
 | Раскрытие сокращений | `#abbr` | 11 | 161 |
 | Аббревиатуры: по буквам или словом | `#acronym` | 6 | 40 |
 | Имена, инициалы, правители | `#name` | 4 | 40 |
-| Адреса, дома, дороги | `#address` | 0 | 17 |
+| Адреса, дома, дороги | `#address` | 0 | 18 |
 | География: координаты, расстояния, страны | `#geo` | 2 | 34 |
 | Ссылки и библиография: издания, страницы, тома, сноски | `#ref` | 7 | 106 |
 | Химия, фармакология, медицина | `#chem` | 4 | 12 |
@@ -35,9 +35,9 @@
 | Спорт | `#sport` | 3 | 46 |
 | Военное дело | `#military` | 0 | 27 |
 | Компьютеры: адреса в сети, код, файлы | `#tech` | 6 | 20 |
-| Обозначения и шифры: модели техники, буквенно-цифровые коды | `#code` | 5 | 59 |
+| Обозначения и шифры: модели техники, буквенно-цифровые коды | `#code` | 5 | 60 |
 | Латиница и английский | `#latin` | 12 | 95 |
-| Знаки и символы | `#symbol` | 6 | 60 |
+| Знаки и символы | `#symbol` | 6 | 63 |
 | Символы в верхнем и нижнем регистрах: степени, индексы, сноски | `#supsub` | 3 | 20 |
 | Пакетные правки (темы смотрите по строкам таблиц) | `#batch` | 11 | 0 |
 
@@ -170,7 +170,7 @@
 ## Века и тысячелетия (`#century`)
 
 - **R89** Found with the NeMo tests: accusative "квадратный" got the animate form; the "2" of "м2" started a range before a dash; "м²" without a number read as "м в … _(#unit #ordinal #code #case #supsub)_
-- **R90** Chemical formulas were spelt as English letters or not read at all; "р/сут", siemens, imprint cities, "ж/д", "ˢᵗ", a century in digits had no reading _(#formula #chem #abbr #ref #unit #ordinal #supsub #sport #fraction #acronym)_
+- **R90** Chemical formulas were spelt as English letters or not read at all; "р/сут", siemens, imprint cities, "ж/д", "ˢᵗ", a century in digits had no reading _(#formula #chem #abbr #ref #unit #ordinal #supsub #sport #fraction #acronym #money)_
 
 - `XVI века-1630-е.` → `шестнадцатого века — тысяча шестьсот тридцатые.` _(#year #symbol)_
 - `В I тыс. до` → `В первом тысячелетии до` _(#roman #case)_
@@ -396,7 +396,7 @@
 - **R53** An English ordinal in Russian text is read as a Russian number and the letters _(#latin)_
 - **R58** Roman numerals before a noun or after a ruler's name _(#roman #name)_
 - **R89** Found with the NeMo tests: accusative "квадратный" got the animate form; the "2" of "м2" started a range before a dash; "м²" without a number read as "м в … _(#unit #century #code #case #supsub)_
-- **R90** Chemical formulas were spelt as English letters or not read at all; "р/сут", siemens, imprint cities, "ж/д", "ˢᵗ", a century in digits had no reading _(#formula #chem #abbr #ref #unit #supsub #century #sport #fraction #acronym)_
+- **R90** Chemical formulas were spelt as English letters or not read at all; "р/сут", siemens, imprint cities, "ж/д", "ˢᵗ", a century in digits had no reading _(#formula #chem #abbr #ref #unit #supsub #century #sport #fraction #acronym #money)_
 
 - `Он финишировал 7-м в` → `Он финишировал седьмым в` _(#sport #case)_
 - `в 1945-м и` → `в тысяча девятьсот сорок пятом и` _(#year #case)_
@@ -495,7 +495,7 @@
 - **R20** Fractions: after a mixed fraction ("2 3/4") is read, the later fraction subs take their case from the text as it was before, at their own (shifted) offsets, …
 - **R37** a numeric "dd.mm" without a year after до/с/от/на/по/к/после/перед is read as a decimal fraction _(#date)_
 - **R82** A decimal below one is not declined
-- **R90** Chemical formulas were spelt as English letters or not read at all; "р/сут", siemens, imprint cities, "ж/д", "ˢᵗ", a century in digits had no reading _(#formula #chem #abbr #ref #unit #ordinal #supsub #century #sport #acronym)_
+- **R90** Chemical formulas were spelt as English letters or not read at all; "р/сут", siemens, imprint cities, "ж/д", "ˢᵗ", a century in digits had no reading _(#formula #chem #abbr #ref #unit #ordinal #supsub #century #sport #acronym #money)_
 
 - `масштаб 1:12` → `масштаб один к двенадцати` _(#number #case)_
 - `Достигают 1/7, а` → `Достигают одной седьмой, а` _(#case)_
@@ -514,7 +514,7 @@
 - `возросла с 9,8 % в октябре до 12 % в` → `возросла с девяти целых восьми десятых процента в октябре до двенадцати процентов в` _(#case)_
 - `на [3,5/5] и` → `на (три целых пять десятых из пяти) и`
 - `12,285 (97 %).` → `двенадцать целых двести восемьдесят пять тысячных (девяносто семь процентов).` _(#symbol)_
-- строк без примера: 4 — `python3 textnorm/tags.py fraction`
+- строк без примера: 10 — `python3 textnorm/tags.py fraction`
 
 ## Числа: большие, с нулями, группы разрядов (`#number`)
 
@@ -548,7 +548,7 @@
 - `Зрителей: 1,050.` → `Зрителей: тысяча пятьдесят.`
 - `(К [190-летию] со` → `(К (стадевяностолетию) со` _(#case)_
 - `до 20.000 человѣкъ.` → `до двадцати тысяч человѣкъ.`
-- строк без примера: 14 — `python3 textnorm/tags.py number`
+- строк без примера: 16 — `python3 textnorm/tags.py number`
 
 ## Деньги (`#money`)
 
@@ -556,6 +556,7 @@
 - **R36** A currency sign before "N млн/тыс/млрд" agrees with the number, not with the magnitude word _(#case)_
 - **R41** A currency sign before a grouped number or a ruble sign before a magnitude word
 - **R68** A sum of money after "цена", "стоимость", "сумма" _(#case)_
+- **R90** Chemical formulas were spelt as English letters or not read at all; "р/сут", siemens, imprint cities, "ж/д", "ˢᵗ", a century in digits had no reading _(#formula #chem #abbr #ref #unit #ordinal #supsub #century #sport #fraction #acronym)_
 
 - `Выручка $180M и` → `Выручка сто восемьдесят миллионов долларов и`
 - `$105 000` → `сто пять тысяч долларов` _(#number)_
@@ -570,7 +571,7 @@
 - `3 ДМ` → `три немецкие марки`
 - `3 млн. ДМ.` → `три миллиона немецких марок.`
 - `Купюры в 1, 3, 5 и 10 рублей.` → `Купюры в один, три, пять и десять рублей.` _(#case)_
-- строк без примера: 3 — `python3 textnorm/tags.py money`
+- строк без примера: 6 — `python3 textnorm/tags.py money`
 
 ## Единицы измерения (`#unit`)
 
@@ -582,7 +583,7 @@
 - **R70** units are matched ignoring case when the exact form is unknown _(#science)_
 - **R80** A range of a measure is read as two nominatives, the unit after the second _(#range #case)_
 - **R89** Found with the NeMo tests: accusative "квадратный" got the animate form; the "2" of "м2" started a range before a dash; "м²" without a number read as "м в … _(#century #ordinal #code #case #supsub)_
-- **R90** Chemical formulas were spelt as English letters or not read at all; "р/сут", siemens, imprint cities, "ж/д", "ˢᵗ", a century in digits had no reading _(#formula #chem #abbr #ref #ordinal #supsub #century #sport #fraction #acronym)_
+- **R90** Chemical formulas were spelt as English letters or not read at all; "р/сут", siemens, imprint cities, "ж/д", "ˢᵗ", a century in digits had no reading _(#formula #chem #abbr #ref #ordinal #supsub #century #sport #fraction #acronym #money)_
 
 - `Литораль шириной 40—60 м (не` → `Литораль шириной от сорока до шестидесяти метров (не` _(#range #case)_
 - `Орбита 1,6912E−9 а.е.` → `Орбита одна целая шесть тысяч девятьсот двенадцать десятитысячных на десять в минус девятой астрономических единиц.` _(#science)_
@@ -631,7 +632,7 @@
 - **R57** Abbreviations and words of references _(#ref #code)_
 - **R86** «и др.» is read «и другие» whatever the case of the list before it _(#case)_
 - **R88** "фармакол. группа", "период полувывед." _(#chem)_
-- **R90** Chemical formulas were spelt as English letters or not read at all; "р/сут", siemens, imprint cities, "ж/д", "ˢᵗ", a century in digits had no reading _(#formula #chem #ref #unit #ordinal #supsub #century #sport #fraction #acronym)_
+- **R90** Chemical formulas were spelt as English letters or not read at all; "р/сут", siemens, imprint cities, "ж/д", "ˢᵗ", a century in digits had no reading _(#formula #chem #ref #unit #ordinal #supsub #century #sport #fraction #acronym #money)_
 
 - `— 29 дек.` → `— двадцать девятое декабря.` _(#date)_
 - `2016—н. в.` → `с две тысячи шестнадцатого года по настоящее время.` _(#year #range #case)_
@@ -742,7 +743,7 @@
 - **R35** Letter acronyms and initials spelled letter by letter with doubled vowels _(#name)_
 - **R71** an acronym is read as one word or left to the synthesizer by its shape
 - **R78** A run of capitals is lowercased, Latin abbreviations with it; "A/B" of two loses its slash _(#latin)_
-- **R90** Chemical formulas were spelt as English letters or not read at all; "р/сут", siemens, imprint cities, "ж/д", "ˢᵗ", a century in digits had no reading _(#formula #chem #abbr #ref #unit #ordinal #supsub #century #sport #fraction)_
+- **R90** Chemical formulas were spelt as English letters or not read at all; "р/сут", siemens, imprint cities, "ж/д", "ˢᵗ", a century in digits had no reading _(#formula #chem #abbr #ref #unit #ordinal #supsub #century #sport #fraction #money)_
 
 - `и СО РАН.` → `и эс+о ран.`
 - `Шифры DES, RSA` → `Шифры ди и эс, ар эс эй` _(#tech #latin)_
@@ -834,7 +835,7 @@
 - `на Минском ш. стоит.` → `на Минском шоссе стоит.` _(#abbr)_
 - `корп. 2В` → `корпус два вэ`
 - `at 221B Baker` → `эт двести двадцать один бэ бейкэр` _(#code)_
-- строк без примера: 6 — `python3 textnorm/tags.py address`
+- строк без примера: 7 — `python3 textnorm/tags.py address`
 
 ## География: координаты, расстояния, страны (`#geo`)
 
@@ -876,7 +877,7 @@
 - **R56** Years and dates in ranges, brackets and references _(#year #date #range)_
 - **R57** Abbreviations and words of references _(#abbr #code)_
 - **R62** Leftovers of the same articles: "48 p.", a year after a title or between the dashes of a reference, "4DX", "II и III степеней", "СНиП", "изд., доп." _(#year)_
-- **R90** Chemical formulas were spelt as English letters or not read at all; "р/сут", siemens, imprint cities, "ж/д", "ˢᵗ", a century in digits had no reading _(#formula #chem #abbr #unit #ordinal #supsub #century #sport #fraction #acronym)_
+- **R90** Chemical formulas were spelt as English letters or not read at all; "р/сут", siemens, imprint cities, "ж/д", "ˢᵗ", a century in digits had no reading _(#formula #chem #abbr #unit #ordinal #supsub #century #sport #fraction #acronym #money)_
 
 - `arXiv:2102.12346` → `+арксив два один ноль два точка один два три четыре шесть` _(#code)_
 - `MIT Press, 1968.` → `Эм ай ти прэс, тысяча девятьсот шестьдесят восьмой год.` _(#year)_
@@ -961,7 +962,7 @@
 - **R54** The letter of a vitamin or a hepatitis is left as it is or read as a word or an English letter; Cyrillic "С" reads "эс"
 - **R81** Latin and digits of chemistry and biology _(#code)_
 - **R88** "фармакол. группа", "период полувывед." _(#abbr)_
-- **R90** Chemical formulas were spelt as English letters or not read at all; "р/сут", siemens, imprint cities, "ж/д", "ˢᵗ", a century in digits had no reading _(#formula #abbr #ref #unit #ordinal #supsub #century #sport #fraction #acronym)_
+- **R90** Chemical formulas were spelt as English letters or not read at all; "р/сут", siemens, imprint cities, "ж/д", "ˢᵗ", a century in digits had no reading _(#formula #abbr #ref #unit #ordinal #supsub #century #sport #fraction #acronym #money)_
 
 - `медь: Fe, Ni, Cu,` → `медь: феррум, никель, купрум,`
 - `Период полувывед.` → `Период полувыведения.` _(#abbr)_
@@ -976,7 +977,7 @@
 
 ## Химические формулы и ионы (`#formula`)
 
-- **R90** Chemical formulas were spelt as English letters or not read at all; "р/сут", siemens, imprint cities, "ж/д", "ˢᵗ", a century in digits had no reading _(#chem #abbr #ref #unit #ordinal #supsub #century #sport #fraction #acronym)_
+- **R90** Chemical formulas were spelt as English letters or not read at all; "р/сут", siemens, imprint cities, "ж/д", "ˢᵗ", a century in digits had no reading _(#chem #abbr #ref #unit #ordinal #supsub #century #sport #fraction #acronym #money)_
 
 - строк без примера: 2 — `python3 textnorm/tags.py formula`
 
@@ -1013,7 +1014,7 @@
 
 - **R44** season "2024/25" is read as a fraction ("…двадцати пятых") _(#year)_
 - **R59** Numbers with their own reading _(#time #unit)_
-- **R90** Chemical formulas were spelt as English letters or not read at all; "р/сут", siemens, imprint cities, "ж/д", "ˢᵗ", a century in digits had no reading _(#formula #chem #abbr #ref #unit #ordinal #supsub #century #fraction #acronym)_
+- **R90** Chemical formulas were spelt as English letters or not read at all; "р/сут", siemens, imprint cities, "ж/д", "ˢᵗ", a century in digits had no reading _(#formula #chem #abbr #ref #unit #ordinal #supsub #century #fraction #acronym #money)_
 
 - `Он финишировал 7-м в` → `Он финишировал седьмым в` _(#ordinal #case)_
 - `2006/2007 — 6 место.` → `две тысячи шестой — две тысячи седьмой — шестое место.` _(#year)_
@@ -1158,7 +1159,7 @@
 - `Обозначения: 15П011, 14П05.` → `Обозначения: пятнадцать пэ ноль одиннадцать, четырнадцать пэ ноль пять.` _(#military)_
 - `получил 32Х` → `получил тридцать два ха`
 - `at 221B Baker` → `эт двести двадцать один бэ бейкэр` _(#address)_
-- строк без примера: 12 — `python3 textnorm/tags.py code`
+- строк без примера: 13 — `python3 textnorm/tags.py code`
 
 ## Латиница и английский (`#latin`)
 
@@ -1307,13 +1308,13 @@
 - `A ерин, 波卢欣, Полухин,` → `эй ерин, Полухин,` _(#latin)_
 - ` СССР → Россия` → `эсэсэс+эр — Россия`
 - `12,285 (97 %).` → `двенадцать целых двести восемьдесят пять тысячных (девяносто семь процентов).` _(#fraction)_
-- строк без примера: 16 — `python3 textnorm/tags.py symbol`
+- строк без примера: 19 — `python3 textnorm/tags.py symbol`
 
 ## Символы в верхнем и нижнем регистрах: степени, индексы, сноски (`#supsub`)
 
 - **R52** Superscript digits after a number or a letter are glued to it or read as plain digits (rn has no notion of powers) _(#science #symbol)_
 - **R89** Found with the NeMo tests: accusative "квадратный" got the animate form; the "2" of "м2" started a range before a dash; "м²" without a number read as "м в … _(#unit #century #ordinal #code #case)_
-- **R90** Chemical formulas were spelt as English letters or not read at all; "р/сут", siemens, imprint cities, "ж/д", "ˢᵗ", a century in digits had no reading _(#formula #chem #abbr #ref #unit #ordinal #century #sport #fraction #acronym)_
+- **R90** Chemical formulas were spelt as English letters or not read at all; "р/сут", siemens, imprint cities, "ж/д", "ˢᵗ", a century in digits had no reading _(#formula #chem #abbr #ref #unit #ordinal #century #sport #fraction #acronym #money)_
 
 - `и 25 чел./км².` → `и двадцать пять человек на квадратный километр.` _(#unit #abbr)_
 - `на грунт, кг/см²` → `на грунт, килограммы на квадратный сантиметр` _(#unit)_
