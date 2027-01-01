@@ -587,6 +587,14 @@ static int fix_volume_pages(const rn_match *m, rn_str *o, void *ctx)
 }
 
 static const struct rule RULES90[] = {
+	/* "USD 100", "₸100": the code or the sign before the number, not after "курс" */
+	{"(?<![\\p{L}\\p{N}/])(?<!\\d )(?<!урс )(?<!урса )(?<!урсу )(?<!урсе )(?<!урсом )(?<!од )"
+	 "(USD|EUR|RUB|RUR|GBP|CNY|JPY|CHF|BYN|UAH|KZT|AED|PLN|TRY|INR|"
+	 "HKD|AUD|NZD|SEK|NOK|DKK|CZK|KRW|BRL|ILS|AZN) ?(\\d+(?:[ \\x{A0}]\\d{3})*(?:[.,]\\d+)?(?:\\s?[—–-]\\s?\\d+(?:[.,]\\d+)?)?(?:\\s(?:тыс\\.|млн|млрд|трлн))?)(?![\\p{L}\\p{N}%/])(?!\\s?(?:гг?\\.|год|[A-Za-z]))",
+	 NULL, "\\2 \\1"},	/* #money */
+	/* "2 злотых": the noun declines as an adjective */
+	{"(?<![\\p{N}.,])((?:\\d*[02-9])?[2-4]) PLN(?![\\p{L}\\p{N}])", NULL, "\\1 злотых"},	/* #money */
+	{"([₸₴₺₹])\\s?(\\d+(?:[ \\x{A0}]\\d{3})*(?:[.,]\\d+)?(?:\\s?[—–-]\\s?\\d+(?:[.,]\\d+)?)?(?:\\s(?:тыс\\.|млн|млрд|трлн))?)(?![\\p{L}\\p{N}])", NULL, "\\2 \\1"},	/* #money #symbol */
 	{"(\\()[-–—]\\s?OH(?=\\))", NULL, "\\1о аш"},	/* #formula #chem */
 	{"(?<![\\p{L}\\p{N}.,])(\\d{1,3})(?:ˢᵗ|ⁿᵈ|ʳᵈ|ᵗʰ)(?![\\p{L}\\p{N}])", fix_sup_ordinal, NULL},	/* #ordinal #supsub #latin */
 	{"(?<![\\p{L}\\p{N}.,])(?:(\\d{1,2})\\s?[—–-]\\s?)?(1[0-2]|[1-9])\\s?р\\.?/(сут|день|д)(?![\\p{L}])\\.?",

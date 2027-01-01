@@ -38,6 +38,52 @@ static const rn_unit *lookup(const rn_unit_alias *t, size_t n, const char *key)
 	return a ? &RN_UNITS[a->unit] : NULL;
 }
 
+/* ISO 4217 codes the registry of the original lacks (R90b), capitals only: "rub",
+ * "cny" in lower case may be words or names */
+static const rn_unit RN_CODE_UNITS[] = {
+	/* the registry's "рубль" is "рублей за доллар" */
+	{"рубль", "masc", "measure", NULL, {"рубль", "inan", 0, "", "", NULL, "", 0, 0}},
+	{"франк", "masc", "measure", NULL, {"франк", "inan", 0, "", "", NULL, "", 0, 0}},
+	{"дирхам", "masc", "measure", NULL, {"дирхам", "inan", 0, "", "", NULL, "gent sing дирхама;gent plur дирхамов;datv sing дирхаму;datv plur дирхамам;ablt sing дирхамом;ablt plur дирхамами;loct sing дирхаме;loct plur дирхамах", 0, 0}},
+	{"злотый", "masc", "measure", NULL, {"злотый", "inan", 0, "", "", NULL, "", 0, 0}},
+	{"белорусский рубль", "masc", "measure", NULL, {"белорусский рубль", "inan", 0, "", "", NULL, "", 0, 0}},
+	{"гонконгский доллар", "masc", "measure", NULL, {"гонконгский доллар", "inan", 0, "", "", NULL, "", 0, 0}},
+	{"австралийский доллар", "masc", "measure", NULL, {"австралийский доллар", "inan", 0, "", "", NULL, "", 0, 0}},
+	{"новозеландский доллар", "masc", "measure", NULL, {"новозеландский доллар", "inan", 0, "", "", NULL, "", 0, 0}},
+	{"шведская крона", "femn", "measure", NULL, {"шведская крона", "inan", 0, "", "", NULL, "", 0, 0}},
+	{"норвежская крона", "femn", "measure", NULL, {"норвежская крона", "inan", 0, "", "", NULL, "", 0, 0}},
+	{"датская крона", "femn", "measure", NULL, {"датская крона", "inan", 0, "", "", NULL, "", 0, 0}},
+	{"чешская крона", "femn", "measure", NULL, {"чешская крона", "inan", 0, "", "", NULL, "", 0, 0}},
+	{"южнокорейская вона", "femn", "measure", NULL, {"южнокорейская вона", "inan", 0, "", "", NULL, "", 0, 0}},
+	{"бразильский реал", "masc", "measure", NULL, {"бразильский реал", "inan", 0, "", "", NULL, "", 0, 0}},
+	{"шекель", "masc", "measure", NULL, {"шекель", "inan", 0, "", "", NULL, "gent plur шекелей", 0, 0}},
+	{"азербайджанский манат", "masc", "measure", NULL, {"азербайджанский манат", "inan", 0, "", "", NULL, "", 0, 0}},
+};
+
+static const rn_unit *currency_code(const char *s)
+{
+	static const char *const C[][2] = {
+		{"AED", "дирхам"}, {"BYN", "белорусский рубль"}, {"CHF", "франк"}, {"CNY", "юань"},
+		{"GBP", "фунт"},   {"JPY", "иена"},               {"PLN", "злотый"}, {"RUB", "рубль"},
+		{"RUR", "рубль"},
+		{"HKD", "гонконгский доллар"}, {"AUD", "австралийский доллар"},
+		{"NZD", "новозеландский доллар"}, {"SEK", "шведская крона"},
+		{"NOK", "норвежская крона"}, {"DKK", "датская крона"},
+		{"CZK", "чешская крона"}, {"KRW", "южнокорейская вона"},
+		{"BRL", "бразильский реал"}, {"ILS", "шекель"},
+		{"AZN", "азербайджанский манат"},
+	};
+	for (size_t i = 0; (rn_fixes & RN_FIX_CHECKED) && i < N(C); i++) {
+		if (strcmp(s, C[i][0]))
+			continue;
+		for (size_t k = 0; k < N(RN_CODE_UNITS); k++)
+			if (!strcmp(RN_CODE_UNITS[k].lemma, C[i][1]))
+				return &RN_CODE_UNITS[k];
+		return rn_unit_by_lemma(C[i][1]);
+	}
+	return NULL;
+}
+
 static _Thread_local char *B1, *B2;
 static _Thread_local size_t C1, C2;
 
@@ -59,6 +105,8 @@ const rn_unit *rn_unit_resolve(const uint32_t *s, size_t n)
 	if (!(B2 = rn_to_utf8(o, cn, B2, &C2)))
 		return NULL;
 	if (cn != on && (u = lookup(RN_UNITS_EXACT, N(RN_UNITS_EXACT), B2)))
+		return u;
+	if ((u = currency_code(B2)))
 		return u;
 	/* the capital tells newtons from nano: "Нм" (also what is left of "Н·м") */
 	if (rn_fixes & RN_FIX_NEWTON_METRE) {
@@ -98,7 +146,7 @@ int rn_unit_is_exact(const uint32_t *s, size_t n)
 		b--;
 	if (!(B1 = rn_to_utf8(s + a, b - a, B1, &C1)))
 		return 0;
-	return lookup(RN_UNITS_EXACT, N(RN_UNITS_EXACT), B1) != NULL;
+	return lookup(RN_UNITS_EXACT, N(RN_UNITS_EXACT), B1) != NULL || currency_code(B1) != NULL;
 }
 
 const rn_unit *rn_unit_resolve_expr(const uint32_t *s, size_t n, char *kind)

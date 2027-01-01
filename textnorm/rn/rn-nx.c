@@ -472,8 +472,9 @@ static void unit_lemma(rn_str *out, const char *lemma, const char *gender, const
 			at = rn_gset_or(at, rn_gset1(g));
 	}
 	/* R89: "за 1 м²": the adjective of an inanimate noun, "квадратный метр", not "квадратного" */
+	/* not the feminine, "шведскую крону": no such form of the adjective has animacy */
 	if ((rn_fixes & RN_FIX_NEMO) && cmorphy3_gset_has(at, rn_g.accs) &&
-	    rn_has(npc.tag, rn_g.inan))
+	    rn_has(npc.tag, rn_g.inan) && rn_gender(npc.tag) != rn_g.femn)
 		at = rn_gset_or(at, rn_gset1(rn_g.inan));
 	nx_safe_inflect(out, ap, at, adj);
 	nx_putc(out, ' ');

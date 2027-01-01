@@ -671,7 +671,21 @@ static int money_follows(const X *x)
 	                                       U"тысяч",     U"тысячи",    U"миллион", U"миллиона",
 	                                       U"миллионов", U"миллиард",  U"миллиарда",
 	                                       U"миллиардов", NULL};
-	static const char32_t *const MONEY[] = {U"руб", U"р", U"долл", U"дол", U"евро", NULL};
+	static const char32_t *const MONEY[] = {U"руб", U"р", U"долл", U"дол", U"евро",
+	                                        /* the codes, lower case here */
+	                                        U"usd", U"eur", U"rub", U"rur", U"gbp", U"cny",
+	                                        U"jpy", U"chf", U"byn", U"uah", U"kzt", U"aed",
+	                                        U"pln", U"try", U"inr",
+	                                        U"hkd", U"aud", U"nzd", U"sek", U"nok", U"dkk",
+	                                        U"czk", U"krw", U"brl", U"ils", U"azn",
+	                                        U"тенге",
+	                                        /* forms the morphology reads otherwise */
+	                                        U"песо", U"лари", U"лир", U"вон", U"крон", NULL};
+	static const char *const NAMES[] = {"рубль",  "доллар", "евро",   "фунт",  "иена",
+	                                    "йена",   "юань",   "франк",  "гривна", "тенге",
+	                                    "лира",   "рупия",  "злотый", "дирхам", "цент",
+	                                    "крона",  "динар",  "драм",   "сом",   "шекель",
+	                                    "биткоин", "реал",  "манат",  "вона",   NULL};
 	for (long off = 1; off <= 5; off++) {
 		size_t n;
 		const uint32_t *s = raw(x, off, &n);
@@ -690,10 +704,12 @@ static int money_follows(const X *x)
 			skip = eq(w->s, w->n, SKIP[i]);
 		/* "руб." may be written out by now */
 		const cmorphy3_form *f = skip ? NULL : parse(x, off);
-		if (f && (!strcmp(f->normal_form, "рубль") || !strcmp(f->normal_form, "доллар") ||
-		          !strcmp(f->normal_form, "евро") || !strcmp(f->normal_form, "фунт") ||
-		          !strcmp(f->normal_form, "иена") || !strcmp(f->normal_form, "йена")))
-			return 1;
+		for (int i = 0; f && NAMES[i]; i++)
+			if (!strcmp(f->normal_form, NAMES[i]))
+				return 1;
+		/* "100 швейцарских франков": the adjective is not the counted noun */
+		if (f && rn_pos(f->tag) == rn_g.ADJF)
+			skip = 1;
 		if (!skip)
 			return 0;
 	}
@@ -824,6 +840,11 @@ static int r_genitive_quantity_governor(X *x)
 	    money_follows(x))
 		return rn_g.nomn;
 	int c = rn_case(p->tag);
+	/* a named sum before R34: the first reading of "евро", "тенге" is genitive, and R34
+	 * would leave "цена 100 евро" to the noun on the right ("ста евро") */
+	if (rn_reliable(p) && nf_in(p, RN_T_GENITIVE_QUANTITY_GOVERNORS) &&
+	    (c == rn_g.nomn || c == rn_g.gent) && sum_named(x, p))
+		return rn_g.nomn;
 	/* R34: "цена 2 доллара", "цена 2.50 доллара": the written noun has the form a
 	 * nominative number takes (the genitive one would be "долларов"), so the number is
 	 * the price itself, not governed by "цена" */

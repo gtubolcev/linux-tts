@@ -717,6 +717,13 @@ static int unit_case_at_site(const site *s, const unitat *u, const rn_unit *info
 				nx_fail();
 			else
 				c = g;
+			/* "цена 100 евро": without the unit the resolver cannot see
+			 * that a sum of money is named; only a nominative from the whole
+			 * text is taken */
+			if ((rn_fixes & RN_FIX_MONEY_PRICE) && c != rn_g.nomn &&
+			    (!strcmp(info->lemma, "евро") || !strcmp(info->lemma, "тенге")) &&
+			    rn_ncase_get(s->nc, s->idx, SIZE_MAX, NULL) == rn_g.nomn)
+				c = rn_g.nomn;
 		}
 	}
 	return c;
