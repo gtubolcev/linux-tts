@@ -11,6 +11,9 @@
 /* UTF-32 literal: RN_U("слэш") */
 #define RN_U(s) ((const uint32_t *)U##s)
 
+/* reports a guess to the function of rn_set_guess() (rn-api.c) */
+void rn_guess(const char *kind, const uint32_t *w, size_t n);
+
 static inline size_t rn_u32len(const uint32_t *s)
 {
 	size_t n = 0;

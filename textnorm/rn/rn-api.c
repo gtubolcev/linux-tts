@@ -11,9 +11,32 @@
 #include "rn-num.h"
 #include "rn-pass.h"
 #include "rn-pat.h"
+#include "rn-util.h"
 
 static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
 static int state;   /* 0 never opened, 1 open, 2 closed */
+
+static rn_guess_fn guess_fn;   /* both under lock */
+static void *guess_ctx;
+
+void rn_set_guess(rn_guess_fn fn, void *ctx)
+{
+	pthread_mutex_lock(&lock);
+	guess_fn = fn;
+	guess_ctx = ctx;
+	pthread_mutex_unlock(&lock);
+}
+
+void rn_guess(const char *kind, const uint32_t *w, size_t n)
+{
+	size_t cap = 0;
+	if (!guess_fn)
+		return;
+	char *u8 = rn_to_utf8(w, n < 64 ? n : 64, NULL, &cap);
+	if (u8)
+		guess_fn(kind, u8, guess_ctx);
+	free(u8);
+}
 
 int rn_open(const char *morph, const char *ipa, unsigned long long fixes, unsigned n2w_fixes, char *err,
             size_t errlen)

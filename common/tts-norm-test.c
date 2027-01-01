@@ -3,10 +3,12 @@
  *
  *   tts-norm-test [--engine c|python|prolog|command] [--prolog SWIPL] [--command CMD] [--data DIR] [--helper PATH] [--python PATH] [--zt LIB]
  *                 [--timeout MS] [--idle S] [--lang ru]
- *                 [--stress DICT] [--mark plus|acute] [--cancel-after MS]
+ *                 [--stress DICT] [--mark plus|acute] [--cancel-after MS] [--guess yes]
  *
  * Prints "<ms>\t<normalized line>" for each line, so the timeouts and the
  * fallbacks of tts-norm.c can be tried with broken helpers (--engine python).
+ * --guess yes (C engine) adds a third column: the places where rn guessed,
+ * "kind:word" (rn_set_guess() in rn.h).
  *
  * Copyright (C) 2026 Grigory Tuboltsev
  * SPDX-License-Identifier: GPL-3.0-or-later
@@ -17,6 +19,21 @@
 
 #include "tts-norm.h"
 #include "tts-stress.h"
+#ifdef HAVE_RN
+#include "rn.h"
+
+/* the guesses of the current line, each once */
+static void
+note_guess (const char *kind, const char *word, void *ctx)
+{
+  GString *s = ctx;
+  gchar *one = g_strdup_printf (" %s:%s ", kind, word);
+
+  if (strstr (s->str, one) == NULL)
+    g_string_append (s, s->len ? one + 1 : one);
+  g_free (one);
+}
+#endif
 
 /* --cancel-after: the line counts as stopped this long after it started */
 static gint64 line_start, cancel_after_us = -1;
@@ -35,6 +52,7 @@ main (int argc, char **argv)
   TtsStressConfig scfg;
   TtsStress *st;
   const gchar *lang = "ru";
+  GString *guesses = NULL;
   gchar line[1 << 16];
 
   tts_norm_config_init (&cfg);
@@ -76,6 +94,13 @@ main (int argc, char **argv)
         tts_stress_config_parse (&scfg, "TextStressHomographsDir", argv[i + 1]);
       else if (strcmp (argv[i], "--cancel-after") == 0)
         cancel_after_us = g_ascii_strtoll (argv[i + 1], NULL, 10) * 1000;
+#ifdef HAVE_RN
+      else if (strcmp (argv[i], "--guess") == 0)
+        {
+          guesses = g_string_new (NULL);
+          rn_set_guess (note_guess, guesses);
+        }
+#endif
       else if (strcmp (argv[i], "--lang") == 0)
         lang = argv[i + 1];
       else
@@ -94,6 +119,8 @@ main (int argc, char **argv)
       gchar *out;
 
       line[strcspn (line, "\n")] = '\0';
+      if (guesses != NULL)
+        g_string_truncate (guesses, 0);
       out = tts_norm_text (n, line, lang);
       /* without --stress the normalizer's output as it is, "+" marks too */
       if (st != NULL)
@@ -102,7 +129,10 @@ main (int argc, char **argv)
         g_free (out);
         out = marked;
       }
-      printf ("%d\t%s\n", (int) ((g_get_monotonic_time () - t0) / 1000), out);
+      printf ("%d\t%s", (int) ((g_get_monotonic_time () - t0) / 1000), out);
+      if (guesses != NULL)
+        printf ("\t%s", guesses->str);
+      putchar ('\n');
       fflush (stdout);
       g_free (out);
     }
@@ -110,5 +140,7 @@ main (int argc, char **argv)
   tts_stress_free (st);
   tts_stress_config_clear (&scfg);
   tts_norm_config_clear (&cfg);
+  if (guesses != NULL)
+    g_string_free (guesses, TRUE);
   return 0;
 }

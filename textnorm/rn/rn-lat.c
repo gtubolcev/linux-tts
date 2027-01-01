@@ -576,6 +576,7 @@ static int english_reading(const rn_str *w, rn_str *out)
 		if (k == 0 && fused.n != w->n)
 			k = convert(fused.s, fused.n, &t);
 		if (k == 0) {
+			rn_guess("latin", w->s, w->n);
 			int g = guess_reading(w, out);
 			if (g) {
 				rn_str_free(&fused);

@@ -31,6 +31,13 @@ char *rn_latinize(const char *text, size_t len);
  * 0 or -1). Without it, or when it fails, the letters are transliterated by rules. */
 typedef int (*rn_g2p_fn)(const char *word, char *ipa, size_t len);
 void rn_set_g2p(rn_g2p_fn fn);
+/* marks of the weak places: called from inside rn_normalize() when a reading is a guess
+ * rather than a rule or a dictionary entry. kind "case": no case rule matched the number,
+ * nominative by default; "latin": a word the IPA table lacks, read by g2p or letter rules.
+ * word: the token, UTF-8. A place may be reported more than once. The function runs under
+ * rn's lock and must not call rn. NULL (the default) turns the marks off. */
+typedef void (*rn_guess_fn)(const char *kind, const char *word, void *ctx);
+void rn_set_guess(rn_guess_fn fn, void *ctx);
 /* frees everything, for leak checkers at exit; rn_open() may not be called again */
 void rn_close(void);
 

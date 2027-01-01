@@ -1617,6 +1617,8 @@ int rn_ncase_get(rn_ncase *c, size_t idx, size_t vlen, int *explicit_)
 		return -1;
 	if (explicit_)
 		*explicit_ = m->val != NONE;
+	if (m->val == NONE)
+		rn_guess("case", c->t[idx].s, c->t[idx].n);
 	return m->val != NONE ? m->val : rn_g.nomn;
 }
 
