@@ -44,7 +44,7 @@ extern unsigned long long rn_fixes;
 #define RN_FIX_LAT_SURNAME 0x400000000ull /* R48, "Ivanov" → "иванов" #latin #name */
 #define RN_FIX_LAT_ING 0x800000000ull    /* R49, "-ing" → "-инг" #latin */
 #define RN_FIX_LAT_CAMEL 0x1000000000ull /* R50, "RUAccent" → "RU" spelled, "Accent" #latin */
-#define RN_FIX_POWER 0x2000000000ull    /* R52, "10⁶" → "в шестой степени", "x²" #science #symbol */
+#define RN_FIX_POWER 0x2000000000ull    /* R52, "10⁶" → "в шестой степени", "x²" #science #symbol #supsub */
 #define RN_FIX_VITAMIN 0x4000000000ull  /* R54, "витамин С" → "витамин цэ" #chem */
 #define RN_FIX_TEXTS 0x8000000000ull   /* R55, readings found wrong in articles (rn-fixes.c) #batch */
 #define RN_FIX_MONEY_PRICE 0x20000000000ull /* R68, "Цена $100" → "сто долларов" #money #case */
@@ -69,7 +69,7 @@ extern unsigned long long rn_fixes;
 #define RN_FIX_LIST_CASE 0x800000000000000ull /* R86, "…амина и др." → "и других" #abbr #case */
 #define RN_FIX_PILOT 0x1000000000000000ull /* R87, years without "год", lists of films #batch */
 #define RN_FIX_PHARM 0x2000000000000000ull /* R88, "фармакол. группа", "период полувывед." #chem #abbr */
-#define RN_FIX_NEMO 0x4000000000000000ull /* R89, "за 1 м²", "4-х тактный", "XIX — нач. XX вв." #unit #century #ordinal #code #case */
+#define RN_FIX_NEMO 0x4000000000000000ull /* R89, "за 1 м²", "4-х тактный", "XIX — нач. XX вв." #unit #century #ordinal #code #case #supsub */
 #define RN_FIX_DATE_NOMN 0x40000000u   /* R3, "Сегодня 23 ноября." → "двадцать третье" #date #ordinal #case */
 #define RN_FIX_ABBR_READ 0x80000000u   /* R35, "ГИБДД" → "гибэдэд+э", "Гашек Я." → "Гашек, йа" #acronym #name */
 

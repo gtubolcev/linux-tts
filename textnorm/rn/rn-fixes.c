@@ -4133,7 +4133,7 @@ static const struct rule RULES[] = {
 	{"\\[" BR_TAG "([а-яё]{2,})\\](?=[а-яёА-ЯЁ])", NULL, "\\1"},	/* #symbol */
 	{"(?<![\\p{L}\\p{N}])[Пп]ер\\.(?:( и доп\\.)|(,\\s?[Дд]\\.(?=\\s?\\d)))?", fix_per, NULL},	/* #ref #abbr */
 	/* the wiki findings */
-	{"(?<![\\p{N}.,])10(?:\\^\\{(-?\\d{1,3})\\}|\\^(-?\\d{1,3})|(⁻?[⁰¹²³⁴⁵⁶⁷⁸⁹]+))(?:\\s?(м|км|кг|секунд|с|К)(?![\\p{L}\\p{N}²³/]))?", fix_power, NULL},	/* #science #number #symbol */
+	{"(?<![\\p{N}.,])10(?:\\^\\{(-?\\d{1,3})\\}|\\^(-?\\d{1,3})|(⁻?[⁰¹²³⁴⁵⁶⁷⁸⁹]+))(?:\\s?(м|км|кг|секунд|с|К)(?![\\p{L}\\p{N}²³/]))?", fix_power, NULL},	/* #science #number #symbol #supsub */
 	{"(?<=\\d)\\s?[⋅·∙×xх]\\s?10 (?=в )", fix_words, " на десять "},	/* #science #number #symbol */
 	{"(?<=\\d)(?:\\s?⋅\\s?|[·∙])(?=\\d)", fix_words, " на "},	/* #science #symbol */
 	{"(?<=\\d)(\\s?)(к?)Н(?:\\s?[·⋅∙*×]\\s?|[ -])м(?![\\p{L}\\p{N}²³])", fix_newton, NULL},	/* #unit #science */
@@ -4160,9 +4160,9 @@ static const struct rule RULES[] = {
 	{"(?<![\\p{N}.,])(\\d{3,6}) K(?![\\p{L}\\p{N}])", fix_kelvin, NULL},	/* #science #unit */
 	{"(?<![\\p{N}.,])(\\d+(?:[.,]\\d+)?)\\s?мг\\s?%", fix_mg_percent, NULL},	/* #chem #unit */
 	{"[▲▼△▽]\\s?", fix_words, ""},	/* #symbol */
-	{"(?<![\\p{L}])на км(?:²|2(?!\\d))", fix_words, "на квадратный километр"},	/* #unit #abbr */
-	{"(?<![\\p{L}])на м(?:²|2(?!\\d))", fix_words, "на квадратный метр"},	/* #unit #abbr */
-	{"(?<![\\p{L}])на м(?:³|3(?!\\d))", fix_words, "на кубический метр"},	/* #unit #abbr */
+	{"(?<![\\p{L}])на км(?:²|2(?!\\d))", fix_words, "на квадратный километр"},	/* #unit #abbr #supsub */
+	{"(?<![\\p{L}])на м(?:²|2(?!\\d))", fix_words, "на квадратный метр"},	/* #unit #abbr #supsub */
+	{"(?<![\\p{L}])на м(?:³|3(?!\\d))", fix_words, "на кубический метр"},	/* #unit #abbr #supsub */
 	{"(?<![\\p{L}])чел(?=\\s?/\\s?км)", fix_words, "чел."},	/* #unit #geo #abbr */
 	{"(?<=\\d )м\\s?/\\s?сек\\.(?=\\s+[а-яё]|\\s*[,;)])", fix_words, "м/с"},	/* #unit */
 	{"(?<=\\d )м\\s?/\\s?сек(?![\\p{L}])", fix_words, "м/с"},	/* #unit */
@@ -4174,7 +4174,7 @@ static const struct rule RULES[] = {
 	{"(?<![\\p{L}])((?:Ту|Ил|Ан|Як|Су|Ми|Ка|Ли|Ла|Бе|МиГ|Пе)-\\d{1,3})([А-ЯЁ]{1,3})(?![\\p{L}])", fix_spell_tail, NULL},	/* #military #code */
 	{"(\\d\\s?[—–-]?\\s)([А-ЯЁ])\\.(?=\\s?[А-ЯЁ]\\.\\s?[А-ЯЁ]\\p{Ll})", fix_spell_tail, NULL},	/* #name */
 	{"(?<![\\p{L}\\p{N}.])Г\\.\\s?Г\\.(?![\\p{L}])", fix_words, "гэ гэ"},	/* #name */
-	{"(?<![\\p{L}\\p{N}])([+−-]?\\d{1,2}[.,]\\d{1,2})\\s?[mᵐ](?![\\p{L}\\p{N}²³/])(?![^.]*метр)", fix_magnitude, NULL},	/* #science */
+	{"(?<![\\p{L}\\p{N}])([+−-]?\\d{1,2}[.,]\\d{1,2})\\s?[mᵐ](?![\\p{L}\\p{N}²³/])(?![^.]*метр)", fix_magnitude, NULL},	/* #science #supsub */
 	{"(\\d{1,2}[′']\\s?\\d{1,2}[.,]\\d+)\\s?[″\"]", NULL, "\\1 секунды"},	/* #geo #time */
 	{"(, )д\\.(?=\\s?\\d{1,4}[а-яА-Я]?(?![\\p{L}\\p{N}]))", fix_house_word, NULL},	/* #address #abbr */
 	{"(?<![\\p{L}\\p{N}])(\\d{1,2})([АБВГ])(?![\\p{L}\\p{N}])", fix_class_letter, NULL},	/* #code */
@@ -4275,8 +4275,8 @@ static const struct rule RULES[] = {
 	{"(?<![\\p{N}.,])(\\d{1,4}) человек(?= (?:был|явля|остал|оказал|состав|работал|прожива|име|получ|погиб|стал))", fix_nom_people, NULL},	/* #case */
 	{"((?<![\\p{L}])(?i:приз|гонорар|штраф|взнос) )(\\d{1,3}(?:[ .]\\d{3})+|\\d{1,8}) (?=(?:долларов|рублей|фунтов|евро)(?![\\p{L}]))", fix_nom_sum, NULL},	/* #case #money */
 	{"((?<![\\p{L}])(?i:оценк)\\p{Ll}* )(\\d{1,2}(?:, \\d{1,2})+ и \\d{1,2})(?![\\p{N}]|[.,]\\d)", fix_nom_list, NULL},	/* #case */
-	{"((?<![\\p{L}])(?i:из которых|из них|из не[её]) )(\\d{1,6}),(\\d{1,2}) ?(км²|км|м²|га|%)(?![\\p{L}\\p{N}²³/])", fix_nom_decimal, NULL},	/* #case #unit */
-	{"((?<![\\p{L}])(?i:площад)\\p{Ll}* ?[:—–-]? ?\\d+(?:,\\d+)?),(?= ?(?:км|м)²)", NULL, "\\1"},	/* #unit #geo #symbol */
+	{"((?<![\\p{L}])(?i:из которых|из них|из не[её]) )(\\d{1,6}),(\\d{1,2}) ?(км²|км|м²|га|%)(?![\\p{L}\\p{N}²³/])", fix_nom_decimal, NULL},	/* #case #unit #supsub */
+	{"((?<![\\p{L}])(?i:площад)\\p{Ll}* ?[:—–-]? ?\\d+(?:,\\d+)?),(?= ?(?:км|м)²)", NULL, "\\1"},	/* #unit #geo #symbol #supsub */
 	{"(?<![\\p{L}\\p{N}.])С(\\d{1,2})(?![\\p{L}\\p{N}-]|[.,]\\d)", NULL, "эс \\1"},	/* #chem */
 	{"(?<![\\p{N}.,])(\\d{2}),\\s?([XY]{2,4})(?![\\p{L}])", fix_karyotype, NULL},	/* #chem */
 	{"(?<![\\p{N}/.,])(?!1\\s?/)(\\d{1,3}(?:[.,]\\d)?)\\s?/\\s?100(?![\\p{N}/]|[.,]\\d)", NULL, "\\1 из 100"},	/* #fraction */
@@ -4393,7 +4393,7 @@ static const struct rule RULES[] = {
 	{"(?<![\\p{L}\\p{N}])V(\\d{1,2})(?![\\p{L}\\p{N}]|[.,]\\d)", fix_engine, NULL},	/* #code #latin */
 	{"(?<![\\p{L}\\p{N}.,])(?:(?:[A-Z]\\d{1,2}){3,}|\\d{1,4}[A-Z]\\d{3,}[a-z]?)(?![\\p{L}\\p{N}])", fix_letter_digits, NULL},	/* #code #latin */
 	{"(?:(?<![\\p{L}\\p{N}])|(?<=\\d[xх]))(\\d{1,4})\\s?[xх]\\s?(?=\\d{1,4}(?![\\p{L}\\p{N}])|\\d{1,4}[xх]\\d)", NULL, "\\1 на "},	/* #tech #symbol */
-	{"(?<![\\p{L}\\p{N}«-])([А-ЯЁ][а-яё]{1,3})(\\d{1,2})(?![\\p{L}\\p{N}])", fix_model_digit, NULL},	/* #code */
+	{"(?<![\\p{L}\\p{N}«-])([А-ЯЁ][а-яё]{1,3})(\\d{1,2})(?![\\p{L}\\p{N}])", fix_model_digit, NULL},	/* #code #supsub */
 	{"(?<![\\p{L}])(Т\\.|[Тт]ом) ([IVXL]+)(?![\\p{L}\\p{N}])", fix_volume_roman, NULL},	/* #ref #roman */
 	{"(?<![\\p{N}.,/])(\\d{1,2}) \\((\\d{1,2})\\) (" MONTH ")", fix_two_styles, NULL},	/* #date */
 	{"\\((с|по|до) (1\\d{3}|20\\d\\d)\\)", fix_since, NULL},	/* #year #case */
@@ -4418,9 +4418,9 @@ static const struct rule RULES[] = {
 	 "II(?![IVXL\\p{L}\\p{N}])|втор(?:ой|ом|ого|ому|ым|ую|ая|ое|ые|ых)(?![\\p{L}]))", NULL, "\\1о "},	/* #ordinal #case */
 	{"[↗↘]\\s*(?=\\d)", fix_words, ""},	/* #symbol */
 	{"(?<![\\p{Latin}\\p{N}])c(?= \\d{1,2} " MONTH ")", fix_words, "с"},	/* #symbol #date */
-	{"\\s*\\[неопр\\.[^\\]\\n]*\\]", fix_words, ""},	/* #symbol #ref */
+	{"\\s*\\[неопр\\.[^\\]\\n]*\\]", fix_words, ""},	/* #symbol #ref #supsub */
 	/* footnote marks "[5]", before "[" becomes "(" and R51 keeps it */
-	{"[ \\t]*(?<![A-Za-z0-9_])\\[\\s*\\d{1,3}(?:\\s*[,—–-]\\s*\\d{1,3})*\\s*\\]", fix_words, ""},	/* #ref #symbol */
+	{"[ \\t]*(?<![A-Za-z0-9_])\\[\\s*\\d{1,3}(?:\\s*[,—–-]\\s*\\d{1,3})*\\s*\\]", fix_words, ""},	/* #ref #symbol #supsub */
 	{"(?<=\\S) //(?= \\S)", fix_words, "."},	/* #ref #symbol */
 	{"(?<=\\S) / (?=(?i:под|пер|перевод|ред|сост|отв)\\b)", fix_words, ", "},	/* #ref #symbol */
 	{"(?<![\\p{L}.])СПб\\.?(?![\\p{L}])", fix_words_end, "Санкт-Петербург"},	/* #geo #abbr */
@@ -4505,9 +4505,9 @@ static const struct rule RULES[] = {
 	{"(?<![\\p{L}\\p{N}.])e\\. ?V(?:\\.|(?![\\p{L}\\p{N}]))", fix_words_end, "э фау"},	/* #latin #abbr */
 	{"(№\\s*\\d+)-(" R ")(?![\\p{L}\\p{N}])", fix_number_roman, NULL},	/* #code #roman */
 	{"(?<![\\p{N}])(\\d{1,4}) (?i:чел)\\.\\s*/\\s*км²", NULL,
-	 "\\1 человек на квадратный километр"},	/* #unit #geo #abbr */
+	 "\\1 человек на квадратный километр"},	/* #unit #geo #abbr #supsub */
 	{"(?<![\\p{L}])чел\\.\\s*/\\s*(?:км²|кв\\.\\s*км)", fix_words,
-	 "человек на квадратный километр"},	/* #unit #geo #abbr */
+	 "человек на квадратный километр"},	/* #unit #geo #abbr #supsub */
 	/* centuries */
 	{"(?<![\\p{L}])([Вв]о? )(" R ")(\\s*[—–-]\\s*)(начале|конце|середине|первой половине|"
 	 "второй половине) (" R ") (?:веков|вв\\.)", fix_century_span, NULL},	/* #century #roman #case */
@@ -4550,7 +4550,7 @@ static const struct rule RULES[] = {
 	{"(?<![\\p{L}\\p{N}])\\p{Latin}{2,}(?![\\p{L}\\p{N}])", fix_diacritic, NULL},	/* #latin */
 	{"(?<![\\p{L}])(ТЮЗ|МХАТ|ГУМ|ЦУМ|ВУЗ|МИД|ЗАГС)(?=[аеуы]\\p{Ll}?(?![\\p{L}]))",
 	 fix_word_acronym, NULL},	/* #acronym */
-	{"«([А-ЯЁ]\\p{Ll}+)(\\d{1,2})»", fix_name_digit, NULL},	/* #code #name */
+	{"«([А-ЯЁ]\\p{Ll}+)(\\d{1,2})»", fix_name_digit, NULL},	/* #code #name #supsub */
 	/* numbers */
 	{ADDR "([^;\\n]{0,40}?(?<![\\p{N}]))()", NULL, NULL},   /* placeholder, see HOUSE */	/* #address */
 	{"((?:19|20)\\d\\d)\\s*[—–-]\\s*(\\d{1,3})-(е|я|й)(?= (?:место|серия|сезон|эпизод|$))",
