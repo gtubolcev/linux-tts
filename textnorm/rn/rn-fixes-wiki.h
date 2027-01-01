@@ -1497,12 +1497,231 @@ static const struct rule RULES87[] = {
 	 "посёлке городского типа"},	/* #geo #abbr */
 };
 
+/* ---- R89: found by comparing with the NeMo tests ---- */
+
+static int word_in(const rn_str *w, const char *list)
+{
+	/* list: " a b c " */
+	rn_str l = {0}, k = {0};
+	int r = 0;
+	if (w->n && !rn_str_utf8(&l, list) && !rn_str_putc(&k, ' ') && !rn_str_put(&k, w->s, w->n) &&
+	    !rn_str_putc(&k, ' '))
+		for (size_t i = 0; !r && i + k.n <= l.n; i++)
+			r = !memcmp(l.s + i, k.s, k.n * sizeof *k.s);
+	rn_str_free(&l);
+	rn_str_free(&k);
+	return r;
+}
+
+/* the word before s[*at], lower-cased; a dot of an abbreviation ("тыс.") is skipped */
+static int sq_word_before(const uint32_t *s, size_t *at, rn_str *out)
+{
+	size_t e = *at;
+	while (e && (rn_py_isspace(s[e - 1]) || s[e - 1] == '.'))
+		e--;
+	size_t a = e;
+	while (a && rn_py_isalpha(s[a - 1]))
+		a--;
+	*at = a;
+	out->n = 0;
+	return rn_py_lower(s + a, e - a, out);
+}
+
+enum { SQ_NOMN, SQ_GENT, SQ_DATV, SQ_ACCS, SQ_LOCT, SQ_PNOMN, SQ_PGENT, SQ_PLOCT };
+
+/* the case of "м²" without a number by the word before it; -1: it has a number */
+static int square_case(const uint32_t *s, size_t start)
+{
+	size_t at = start;
+	rn_str w = {0};
+	int c = -1;
+	while (at && rn_py_isspace(s[at - 1]))
+		at--;
+	if (at && (rn_py_isdigit(s[at - 1]) || (s[at - 1] >= 0xBC && s[at - 1] <= 0xBE)))
+		return -1;
+	if (sq_word_before(s, &at, &w) < 0)
+		goto out;
+	if (word_in(&w, " тыс тысяч тысячи тысяча тысячу млн миллион миллиона миллионов млрд миллиард"
+	                " миллиарда миллиардов ")) {
+		while (at && rn_py_isspace(s[at - 1]))
+			at--;
+		c = at && rn_py_isdigit(s[at - 1]) ? -1 : SQ_PGENT;
+	} else if (word_in(&w, " два две три четыре пять шесть семь восемь девять десять двадцать"
+	                       " тридцать сорок пятьдесят сто двести триста "))
+		c = -1;
+	else if (word_in(&w, " несколько сотни сотен сотня десятки десятков много мало сколько"
+	                     " количество число тысячах тысячами миллионах миллионами миллиардах "))
+		c = SQ_PGENT;
+	else if (word_in(&w, " в во "))
+		c = SQ_PLOCT;
+	else if (word_in(&w, " на за через каждый один этот весь целый лишний свободный "))
+		c = SQ_ACCS;
+	else if (word_in(&w, " с со до от из без для около у вместо цена цену цены ценой цене стоимость"
+	                     " стоимостью стоимости одного каждого этого квадрата "))
+		c = SQ_GENT;
+	else if (word_in(&w, " к по одному каждому "))
+		c = SQ_DATV;
+	else if (word_in(&w, " одном каждом этом всём всем целом "))
+		c = SQ_LOCT;
+	else
+		c = SQ_PNOMN;
+out:
+	rn_str_free(&w);
+	return c;
+}
+
+static int put_square(rn_str *o, const uint32_t *unit, size_t n, int cube, int c)
+{
+	static const char *const ADJ[2][8] = {
+		{"квадратный", "квадратного", "квадратному", "квадратный", "квадратном", "квадратные",
+		 "квадратных", "квадратных"},
+		{"кубический", "кубического", "кубическому", "кубический", "кубическом", "кубические",
+		 "кубических", "кубических"}};
+	static const char *const END[8] = {"", "а", "у", "", "е", "ы", "ов", "ах"};
+	const char *noun = "метр";
+	if (n == 2)
+		noun = unit[0] == 0x441 ? "сантиметр" : unit[0] == 0x43A ? "километр" :
+		       unit[0] == 0x434 ? "дециметр" : "миллиметр";
+	return put(o, ADJ[cube][c]) < 0 || rn_str_putc(o, ' ') < 0 || put(o, noun) < 0 ? -1 :
+	       put(o, END[c]);
+}
+
+/* "цена за м²", "в м³/ч", "Площадь, кв. м": 1 numerator, 2 кв|куб, 3 unit, 4 unit, 5 ²|³, 6 per */
+static int fix_square(const rn_match *m, rn_str *o, void *ctx)
+{
+	(void)ctx;
+	int c = square_case(m->s, m->start[0]);
+	if (c < 0)
+		return keep(o, m);
+	int cube = has(m, 2) ? is(m, 2, "куб") : is(m, 5, "³");
+	size_t n;
+	const uint32_t *unit = rn_group(m, has(m, 3) ? 3 : 4, &n);
+	if (has(m, 1)) {
+		/* "кг/м³": the numerator is counted, the area follows "на" */
+		const char *num = is(m, 1, "кг") ? "килограмм" : is(m, 1, "мг") ? "миллиграмм" :
+		                  is(m, 1, "т") ? "тонн" : is(m, 1, "л") ? "литр" : "грамм";
+		const char *end = c == SQ_PLOCT ? "ах" : "ы";
+		if (put(o, num) < 0 || put(o, end) < 0 || put(o, " на ") < 0 ||
+		    put_square(o, unit, n, cube, SQ_ACCS) < 0)
+			return -1;
+	} else if (put_square(o, unit, n, cube, c) < 0) {
+		return -1;
+	}
+	if (!has(m, 6))
+		return 0;
+	return put(o, is(m, 6, "ч") ? " в час" : is(m, 6, "с") ? " в секунду" :
+	              is(m, 6, "мин") ? " в минуту" : is(m, 6, "сут") ? " в сутки" : " в год");
+}
+
+/* "руб./м²" → "руб. за квадратный метр" */
+static int fix_per_square(const rn_match *m, rn_str *o, void *ctx)
+{
+	(void)ctx;
+	size_t n;
+	const uint32_t *unit = rn_group(m, has(m, 2) ? 2 : 3, &n);
+	return gput(o, m, 1) < 0 || put(o, " за ") < 0 ? -1 : put_square(o, unit, n, 0, SQ_ACCS);
+}
+
+/* "XIX — нач. XX вв." → "девятнадцатого — начала двадцатого веков":
+ * 1 preposition, 2 first numeral, 3 dash, 4 part, 5 second numeral, 6 "вв."|"веков"… */
+static int fix_century_part(const rn_match *m, rn_str *o, void *ctx)
+{
+	(void)ctx;
+	long a = roman_of(m, 2), b = roman_of(m, 5);
+	if (a < 0 || b < 0 || a > 30 || b > 30)
+		return keep(o, m);
+	rn_str prep = {0}, part = {0};
+	size_t n;
+	const uint32_t *s = rn_group(m, 1, &n);
+	int r = -1;
+	if ((n && rn_py_lower(s, n, &prep) < 0) || !(s = rn_group(m, 4, &n)) ||
+	    rn_py_lower(s, n, &part) < 0)
+		goto out;
+	while (prep.n && rn_py_isspace(prep.s[prep.n - 1]))
+		prep.n--;
+	/* 0 gent, 1 loct, 2 datv */
+	int c = word_in(&prep, " в во ") ? 1 : word_in(&prep, " к ко ") ? 2 : 0;
+	static const char *const PART[5][3] = {
+		{"начала", "начале", "началу"},
+		{"середины", "середине", "середине"},
+		{"конца", "конце", "концу"},
+		{"первой половины", "первой половине", "первой половине"},
+		{"второй половины", "второй половине", "второй половине"}};
+	static const enum n2w_case CASE[3] = {N2W_GENT, N2W_LOCT, N2W_DATV};
+	int p = -1;
+	if (part.n && part.s[part.n - 1] == '.') {
+		if (part.s[0] == 0x43D)        /* нач. */
+			p = 0;
+		else if (part.s[0] == 0x441)   /* сер. */
+			p = 1;
+		else if (part.s[0] == 0x43A)   /* кон. */
+			p = 2;
+		else if (part.s[0] == '2' || (part.n > 1 && part.s[0] == 0x432 && part.s[1] == 0x442))
+			p = 4;                 /* вт. пол., втор. пол. */
+		else
+			p = 3;                 /* перв. пол. */
+	}
+	if (gput(o, m, 1) < 0 || ordv(o, a, CASE[c], N2W_MASC, 0) < 0 || put(o, " — ") < 0)
+		goto out;
+	if ((p < 0 ? gput(o, m, 4) : put(o, PART[p][c])) < 0 || rn_str_putc(o, ' ') < 0 ||
+	    ordv(o, b, N2W_GENT, N2W_MASC, 0) < 0)
+		goto out;
+	s = rn_group(m, 6, &n);
+	int dot = n && s[n - 1] == '.';
+	int two = n > 1 && s[0] == 0x432 && s[1] == 0x432;   /* вв. */
+	if (put(o, " ") < 0)
+		goto out;
+	if ((two ? put(o, "веков") : dot ? put(o, "века") : rn_str_put(o, s, n)) < 0)
+		goto out;
+	r = 0;
+	if (dot) {
+		/* the dot of the abbreviation also ends the sentence */
+		size_t e = m->end[0];
+		size_t k = e;
+		while (k < m->n && rn_py_isspace(m->s[k]))
+			k++;
+		if (k == m->n || (k > e && rn_py_isupper(m->s[k])))
+			r = rn_str_putc(o, '.');
+	}
+out:
+	rn_str_free(&prep);
+	rn_str_free(&part);
+	return r;
+}
+
+/* adjectives that make one word with the number before them: "4-х тактный" */
+#define COMPOUND "тактн|этажн|комнатн|цилиндров|литров|тонн|метров|километров|сантиметров|миллиметров|"\
+	"килограммов|кратн|разрядн|значн|струнн|фазн"
+#define COMPOUND_SG COMPOUND "|дверн|кол[её]сн|местн|летн|дневн|разов|ступенчат|полосн|уровнев|"\
+	"секционн|ядерн|сторонн|мерн|осн|часов|минутн|месячн|недельн|градусн|палубн|моторн|ярусн|камерн"
+
+static const struct rule RULES89[] = {
+	{"(?<![\\p{L}])((?:(?i:в|во|к|ко|с|со|от|до) )?)(?<![\\p{N}])([IVXL]+)(?![\\p{L}\\p{N}])"
+	 "( ?[—–-] ?)((?i:нач\\.|сер\\.|кон\\.|(?:перв|пер|1-й)\\. ?пол\\.|(?:втор|вт|2-й)\\. ?пол\\.)|"
+	 "начала|середины|конца|начале|середине|конце) ?([IVXL]+)(?![\\p{L}\\p{N}]) ?"
+	 "(вв\\.|веков|века|в\\.)", fix_century_part, NULL},	/* #century #roman #case */
+	{"(?<![\\p{L}\\p{N}.,])(\\d{1,3})-(?:х|ех|ёх|мя|ми|ти|но)[ -](?=(?:" COMPOUND_SG ")"
+	 "(?:ый|ий|ой|ая|яя|ое|ее|ого|его|ому|ему|ым|им|ом|ем|ую|юю|ые|ие|ыми|ими)(?![\\p{L}]))", NULL,
+	 "\\1-"},	/* #ordinal #number */
+	{"(?<![\\p{L}\\p{N}.,])(\\d{1,3})-(?:х|ех|ёх|мя|ми|ти)[ -](?=(?:" COMPOUND ")(?:ых|их)"
+	 "(?![\\p{L}]))", NULL, "\\1-"},	/* #ordinal #number */
+	{"(?<![\\p{L}\\p{N}.,])(\\d{1,3})-(?:ми|ти)[ -](?=(?:летн|дневн|разов|часов|минутн|месячн|недельн)"
+	 "(?:ых|их)(?![\\p{L}]))", NULL, "\\1-"},	/* #ordinal #number */
+	{"(?<![\\p{L}])(руб\\.|р\\.|₽|\\$|€|рублей|рубля|рубль|долларов|доллара|евро|[$€₽] ?\\d{1,9}(?:[.,]\\d{1,3})?) ?/ ?"
+	 "(?:кв\\. ?(мм|см|дм|км|м)(?![\\p{L}])|(мм|см|дм|км|м)²)(?![\\p{L}\\p{N}])", fix_per_square,
+	 NULL},	/* #money #unit */
+	{"(?<![\\p{L}\\p{N}_/·⋅*^\\\\])(?:(кг|мг|г|т|л)/)?"
+	 "(?:(кв|куб)\\. ?(мм|см|дм|км|м)(?![\\p{L}])|(мм|см|дм|км|м)([²³])(?![\\p{L}\\p{N}²³]))"
+	 "(?: ?/ ?(ч|с|мин|сут|год)(?![\\p{L}²³]))?", fix_square, NULL},	/* #unit #case #abbr */
+};
+
 #define NRULES83 (sizeof RULES83 / sizeof *RULES83)
 #define NRULES84 (sizeof RULES84 / sizeof *RULES84)
 #define NRULES85 (sizeof RULES85 / sizeof *RULES85)
 #define NRULES87 (sizeof RULES87 / sizeof *RULES87)
 #define NRULES88 (sizeof RULES88 / sizeof *RULES88)
-static rn_re RE83[NRULES83], RE84[NRULES84], RE85[NRULES85], RE87[NRULES87], RE88[NRULES88];
+#define NRULES89 (sizeof RULES89 / sizeof *RULES89)
+static rn_re RE83[NRULES83], RE84[NRULES84], RE85[NRULES85], RE87[NRULES87], RE88[NRULES88], RE89[NRULES89];
 static int failed_wiki;
 static pthread_once_t once_wiki = PTHREAD_ONCE_INIT;
 
@@ -1513,7 +1732,7 @@ static void compile_wiki(void)
 		rn_re *re;
 		size_t n;
 	} SET[] = {{RULES83, RE83, NRULES83}, {RULES84, RE84, NRULES84}, {RULES85, RE85, NRULES85},
-	           {RULES87, RE87, NRULES87}, {RULES88, RE88, NRULES88}};
+	           {RULES87, RE87, NRULES87}, {RULES88, RE88, NRULES88}, {RULES89, RE89, NRULES89}};
 	char err[320];
 	for (size_t k = 0; k < sizeof SET / sizeof *SET; k++)
 		for (size_t i = 0; i < SET[k].n; i++)
@@ -1541,6 +1760,8 @@ int rn_fix_wiki(const rn_str *in, rn_str *out)
 		r = apply(&RULES87[i], &RE87[i], &cur);
 	for (size_t i = 0; !r && (rn_fixes & RN_FIX_PHARM) && i < NRULES88; i++)
 		r = apply(&RULES88[i], &RE88[i], &cur);
+	for (size_t i = 0; !r && (rn_fixes & RN_FIX_NEMO) && i < NRULES89; i++)
+		r = apply(&RULES89[i], &RE89[i], &cur);
 	if (!r)
 		r = rn_str_put(out, cur.s, cur.n);
 	rn_str_free(&cur);

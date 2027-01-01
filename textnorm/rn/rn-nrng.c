@@ -112,6 +112,10 @@ static int range_repl(const rn_match *m, rn_str *o, const rn_unit **unit)
 	*unit = u;
 	if (!u)
 		return 0;
+	/* R89: "1 м² — 5 руб.": the "2" of "м2" does not start a range */
+	if ((rn_fixes & RN_FIX_NEMO) && ln == 1 && (left[0] == '2' || left[0] == '3') && left > T &&
+	    left[-1] == 0x43C)
+		return 0;
 	int fcase = -1;
 	size_t b = en + 40 < m->n ? en + 40 : m->n;
 	rn_tok *R = NULL;

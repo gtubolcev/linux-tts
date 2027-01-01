@@ -471,6 +471,10 @@ static void unit_lemma(rn_str *out, const char *lemma, const char *gender, const
 		if (g >= 0)
 			at = rn_gset_or(at, rn_gset1(g));
 	}
+	/* R89: "за 1 м²": the adjective of an inanimate noun, "квадратный метр", not "квадратного" */
+	if ((rn_fixes & RN_FIX_NEMO) && cmorphy3_gset_has(at, rn_g.accs) &&
+	    rn_has(npc.tag, rn_g.inan))
+		at = rn_gset_or(at, rn_gset1(rn_g.inan));
 	nx_safe_inflect(out, ap, at, adj);
 	nx_putc(out, ' ');
 	nx_put(out, nform.s, nform.n);

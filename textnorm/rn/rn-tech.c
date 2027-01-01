@@ -507,6 +507,10 @@ int rn_run_tech(const rn_str *in, rn_str *out)
 	int cyr = 0;
 	for (size_t k = 0; k < n && !cyr; k++)
 		cyr = is_cyr(s[k]);
+	/* R89: a line that is only a phone number has no Cyrillic either */
+	int latin = 0;
+	for (size_t k = 0; k < n && !latin; k++)
+		latin = (s[k] | 32) >= 'a' && (s[k] | 32) <= 'z';
 	while (i < n) {
 		/* R36: "$2 млн" → "2 млн $", "$105 000" → "105 000 $", "₽890 млрд" → "890 млрд ₽", "¥100" too: the
 		 * sign goes after the number and its magnitude word, so the currency agrees with
@@ -563,7 +567,8 @@ int rn_run_tech(const rn_str *in, rn_str *out)
 			}
 		}
 		/* R43: Russian phone numbers without "+"; R44: season "2024/25" → "2024–2025" */
-		if ((rn_fixes & RN_FIX_TECH_NUM) && cyr && rn_is_ascii_digit(s[i]) && (!i || !word_char(s[i - 1]))) {
+		if ((rn_fixes & RN_FIX_TECH_NUM) && (cyr || ((rn_fixes & RN_FIX_NEMO) && !latin)) &&
+		    rn_is_ascii_digit(s[i]) && (!i || !word_char(s[i - 1]))) {
 			size_t pe = phone_ru(s, n, i);
 			if (pe) {
 				if (rn_str_put(out, s + done, i - done) < 0 || put_phone_ru(out, s, i, pe) < 0)
