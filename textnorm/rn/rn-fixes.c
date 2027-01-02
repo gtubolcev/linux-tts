@@ -1296,39 +1296,6 @@ static int fix_champion_years(const rn_match *m, rn_str *o, void *ctx)
 	return ends_sentence(m, m->end[0]) ? rn_str_putc(o, '.') : 0;
 }
 
-/* "в сезоне 1998/99 и 2016/17": after the word the years are only named; 1: the word,
- * 2: the seasons */
-static int fix_season_named(const rn_match *m, rn_str *o, void *ctx)
-{
-	(void)ctx;
-	if (gput(o, m, 1) < 0)
-		return -1;
-	for (size_t i = m->start[2]; i < m->end[2];) {
-		long y = 0, z = 0;
-		size_t j = i, k;
-		for (; j < m->end[2] && rn_py_isdecimal(m->s[j]) && j - i < 9; j++)
-			y = y * 10 + rn_py_decimal(m->s[j]);
-		if (j == i) {
-			if (rn_str_putc(o, m->s[i++]) < 0)
-				return -1;
-			continue;
-		}
-		for (k = j + 1; k < m->end[2] && rn_py_isdecimal(m->s[k]) && k - j < 9; k++)
-			z = z * 10 + rn_py_decimal(m->s[k]);
-		int two = k - j - 1 == 2;
-		/* not a season: the digits stay for the other rules */
-		if (two ? (y + 1) % 100 != z && (y + 2) % 100 != z : z != y + 1) {
-			if (rn_str_put(o, m->s + i, k - i) < 0)
-				return -1;
-		} else if (cardv(o, y, N2W_NOMN, N2W_MASC) < 0 || put(o, " — ") < 0 ||
-		           (two && z < 10 && put(o, "ноль ") < 0) ||
-		           cardv(o, z, N2W_NOMN, N2W_MASC) < 0)
-			return -1;
-		i = k;
-	}
-	return 0;
-}
-
 /* "достигла #2": a place in a chart, neuter; ctx: the case */
 static int fix_chart_place(const rn_match *m, rn_str *o, void *ctx)
 {
@@ -1542,20 +1509,6 @@ static int fix_year_place(const rn_match *m, rn_str *o, void *ctx)
 	return 0;
 }
 
-/* "(1906—1968)", "(2014—2015)": the first and the last year */
-static int fix_year_span(const rn_match *m, rn_str *o, void *ctx)
-{
-	(void)ctx;
-	char num[16];
-	long a = number(m, 1, num, sizeof num), b = number(m, 2, num, sizeof num);
-	if (a >= b)
-		return keep(o, m);
-	if (rn_str_putc(o, '(') < 0 || ordv(o, a, N2W_NOMN, N2W_MASC, 0) < 0 || put(o, " — ") < 0 ||
-	    ordv(o, b, N2W_NOMN, N2W_MASC, 0) < 0)
-		return -1;
-	return rn_str_putc(o, ')');
-}
-
 /* "3 место", "4 серия" */
 static int fix_place(const rn_match *m, rn_str *o, void *ctx)
 {
@@ -1570,15 +1523,6 @@ static int fix_place(const rn_match *m, rn_str *o, void *ctx)
 	    rn_str_putc(o, ' ') < 0)
 		return -1;
 	return gput(o, m, 2);
-}
-
-/* "1-го заместителя", "21-го числа": an ordinal in the genitive */
-static int fix_go(const rn_match *m, rn_str *o, void *ctx)
-{
-	(void)ctx;
-	char num[16];
-	long v = number(m, 1, num, sizeof num);
-	return ordv(o, v, N2W_GENT, N2W_MASC, 0);
 }
 
 /* "1st", "2nd" in Russian text: agrees with the noun after it */
@@ -3125,23 +3069,6 @@ static int fix_arc_minutes(const rn_match *m, rn_str *o, void *ctx)
 	                   : counted(v, " угловая минута", " угловые минуты", " угловых минут"));
 }
 
-/* "20th Century Fox" in English words */
-static int fix_ordinal_english_words(const rn_match *m, rn_str *o, void *ctx)
-{
-	(void)ctx;
-	static const char *const O[] = {
-		"zeroth", "first", "second", "third", "fourth", "fifth", "sixth", "seventh",
-		"eighth", "ninth", "tenth", "eleventh", "twelfth", "thirteenth", "fourteenth",
-		"fifteenth", "sixteenth", "seventeenth", "eighteenth", "nineteenth",
-		"twentieth", "twenty first", "twenty second", "twenty third", "twenty fourth",
-		"twenty fifth", "twenty sixth", "twenty seventh", "twenty eighth",
-		"twenty ninth", "thirtieth", "thirty first",
-	};
-	char num[16];
-	long v = number(m, 1, num, sizeof num);
-	return v > 31 ? keep(o, m) : put(o, O[v]);
-}
-
 /* "+14,1m" of a star */
 static int fix_magnitude(const rn_match *m, rn_str *o, void *ctx)
 {
@@ -4099,7 +4026,6 @@ static const struct rule RULES[] = {
 	{"(?<![\\p{N}.,])([348])\\s?[xх×]\\s?(100|200|400|800|1500)(?=\\s?(?:м(?![\\p{L}²³])|метр|вольн|комплексн))", NULL, "\\1 по \\2"},	/* #sport */
 	{"(?<![\\p{N}.,])(\\d{1,2})\\s?[xх×]\\s?(\\d{1,3})-фн(?![\\p{L}])", fix_pounders, NULL},	/* #military #unit */
 	{"(?<![\\p{L}\\p{N}.,])(\\d{1,4})-(мм|см|км|кг|фн)(?![\\p{L}\\p{N}²³/])(?=((?:\\s?(?:и|,|—|–)\\s?\\d{1,4}(?:,\\d+)?-(?:мм|см|км|кг|фн)(?![\\p{L}\\p{N}]))*))", fix_unit_adjective, NULL},	/* #unit #case */
-	{"([$€£])\\s?(\\d+(?:[.,]\\d+)?)\\s?M(?![\\p{L}\\p{N}])", NULL, "\\1\\2 млн"},	/* #money */
 	{"([$€£])\\s?(\\d+(?:[.,]\\d+)?)\\s?(?:B|bn)(?![\\p{L}\\p{N}])", NULL, "\\1\\2 млрд"},	/* #money */
 	{"([$€£])\\s?(\\d+(?:[.,]\\d+)?)\\s((?:миллион|миллиард|триллион|тысяч)(?:а|ов|и)?)(?![\\p{L}])(?!\\s(?:долл|евро|фунт|[СС]ША))", fix_money_words, NULL},	/* #money */
 	{"[$€£]\\s?(?=\\d[\\d., \\x{A0}]*\\s(?:долл|евро|фунт))", fix_words, ""},	/* #money #symbol */
@@ -4120,7 +4046,6 @@ static const struct rule RULES[] = {
 	{"(?<![\\p{L}])на м(?:²|2(?!\\d))", fix_words, "на квадратный метр"},	/* #unit #abbr #supsub */
 	{"(?<![\\p{L}])на м(?:³|3(?!\\d))", fix_words, "на кубический метр"},	/* #unit #abbr #supsub */
 	{"(?<![\\p{L}])чел(?=\\s?/\\s?км)", fix_words, "чел."},	/* #unit #geo #abbr */
-	{"(?<=\\d )м\\s?/\\s?сек\\.(?=\\s+[а-яё]|\\s*[,;)])", fix_words, "м/с"},	/* #unit */
 	{"(?<=\\d )м\\s?/\\s?сек(?![\\p{L}])", fix_words, "м/с"},	/* #unit */
 	{"(?<![\\p{L}])([Пп])раслав\\.(?=\\s\\*)", NULL, "\\1раславянское"},	/* #abbr */
 	{"(?<![\\p{L}])(км|метрах|метров|к|на) (СВ|СЗ|ЮВ|ЮЗ)(?![\\p{L}])", fix_compass, NULL},	/* #geo #abbr */
@@ -4168,7 +4093,6 @@ static const struct rule RULES[] = {
 	{"(?<![\\p{L}])Bd\\.?\\s?(?=\\d+\\s?[—–-]\\s?\\d)", fix_words, "тома "},	/* #ref #latin */
 	{"(?<![\\p{L}])Bd\\.?\\s?(?=\\d)", fix_words, "том "},	/* #ref #latin */
 	{"(?<![\\p{L}])Nr\\.\\s?(?=\\d)", fix_words, "номер "},	/* #ref #latin */
-	{"(?<![\\p{L}])([Пп])ер\\.(?=\\sс\\s)", NULL, "\\1еревод"},	/* #ref #abbr */
 	{"((?<![\\p{L}])[Сс]\\s\\d{1,2}-го\\s(?:\\p{Ll}+\\.?\\s){0,2}?)изд\\.", NULL, "\\1издания"},	/* #ref #abbr */
 	{"(?<![\\p{L}])subsp\\.", fix_words, "подвид"},	/* #science #latin */
 	{"(?<![\\p{L}])s\\.\\s?l\\.(?![\\p{L}])", fix_words_end, "сенсу лато"},	/* #science #latin */
@@ -4204,7 +4128,6 @@ static const struct rule RULES[] = {
 	{"(\\d+(?:[.,]\\d+)?)\\s?[′']\\s?[×x]\\s?(\\d+(?:[.,]\\d+)?)\\s?[′'](?![\\p{L}\\p{N}])", fix_arc_minutes, NULL},	/* #science #geo */
 	{"(?<![\\p{L}])Z(?=[а-яё]{2})", fix_words, "З"},	/* #latin #symbol */
 	{"(?<![\\p{L}\\p{N}])PS/?(?=[1-5](?![\\p{L}\\p{N}]))", fix_words, "пи эс "},	/* #tech #latin */
-	{"(?<![\\p{L}\\p{N}.,])(\\d{1,2})(?:st|nd|rd|th)(?=\\s[A-Za-z])", fix_ordinal_english_words, NULL},	/* #latin #ordinal */
 	{"(?<=[а-яё] )c(?= \\d)", fix_words, "с"},	/* #symbol */
 	{"\\{\\s*(\\d[\\d\\s,.…]*?)\\s*\\}", NULL, "\\1"},	/* #symbol */
 	{"(№\\s?\\d{1,3}) (?=(?:19|20)\\d\\d(?![\\p{N}]))", NULL, "\\1, "},	/* #ref */
@@ -4230,7 +4153,6 @@ static const struct rule RULES[] = {
 	{"((?<![\\p{L}])(?i:приз|гонорар|штраф|взнос) )(\\d{1,3}(?:[ .]\\d{3})+|\\d{1,8}) (?=(?:долларов|рублей|фунтов|евро)(?![\\p{L}]))", fix_nom_sum, NULL},	/* #case #money */
 	{"((?<![\\p{L}])(?i:оценк)\\p{Ll}* )(\\d{1,2}(?:, \\d{1,2})+ и \\d{1,2})(?![\\p{N}]|[.,]\\d)", fix_nom_list, NULL},	/* #case */
 	{"((?<![\\p{L}])(?i:из которых|из них|из не[её]) )(\\d{1,6}),(\\d{1,2}) ?(км²|км|м²|га|%)(?![\\p{L}\\p{N}²³/])", fix_nom_decimal, NULL},	/* #case #unit #supsub */
-	{"((?<![\\p{L}])(?i:площад)\\p{Ll}* ?[:—–-]? ?\\d+(?:,\\d+)?),(?= ?(?:км|м)²)", NULL, "\\1"},	/* #unit #geo #symbol #supsub */
 	{"(?<![\\p{L}\\p{N}.])С(\\d{1,2})(?![\\p{L}\\p{N}-]|[.,]\\d)", NULL, "эс \\1"},	/* #chem */
 	{"(?<![\\p{N}.,])(\\d{2}),\\s?([XY]{2,4})(?![\\p{L}])", fix_karyotype, NULL},	/* #chem */
 	{"(?<![\\p{N}/.,])(?!1\\s?/)(100|\\d{1,2}(?:[.,]\\d)?)\\s?/\\s?100(?![\\p{N}/]|[.,]\\d|\\s?мм)", NULL, "\\1 из 100"},	/* #fraction */
@@ -4252,7 +4174,6 @@ static const struct rule RULES[] = {
 	{"(?<![\\p{N}.,/:-])(\\d{4})\\s?[-—–]\\s?наст\\.\\s?(?:время|вр\\.)", NULL, "\\1 — настоящее время"},	/* #year #abbr #range */
 	{"((?i:тротил|заряд)\\p{Ll}*[^.\\n]{0,20}?\\d+) г(?=\\.)", NULL, "\\1 грамм"},	/* #unit #military */
 	{"(?<![\\p{L}])([Сс] )((?:19|20)\\d\\d)(?= [—–] )", fix_ordinal_as, "gmy"},	/* #year #case */
-	{"(?<![\\p{L}])([Сс] )((?:19|20)\\d\\d)(?= по н\\.)", fix_ordinal_as, "gmy"},	/* #year #case */
 	{"((?<![\\p{L}])[Вв] [0-2]?\\d\\.[0-5]\\d и )([0-2]?\\d)\\.([0-5]\\d)(?![\\p{N}])", NULL, "\\1\\2:\\3"},	/* #time */
 	{"((?i:чемпионат|кубк|кубок|первенств|олимпиад|универсиад)\\p{Ll}*(?: (?:мира|Европы|\\p{Lu}\\p{Ll}+)){0,2} )((?:19|20)\\d\\d)(?![\\p{N}\\p{L}]|\\s?[-—–/.,]\\s?\\d| и \\d| (?:год|гг?\\.))", fix_ordinal_as, "gm"},	/* #sport #year */
 	{"((?i:чемпион)\\p{Ll}*(?: (?:мира|Европы|\\p{Lu}\\p{Ll}+)){0,2} )((?:19|20)\\d\\d) и ((?:19|20)\\d\\d) гг?\\.", fix_champion_years, NULL},	/* #sport #year */
@@ -4427,7 +4348,6 @@ static const struct rule RULES[] = {
 	{"(?<![\\p{L}])[СC]\\.\\s*(?=\\d)(\\d+\\s*[—–-]\\s*\\d+)", fix_pages_range, NULL},	/* #ref */
 	{"(?<![\\p{L}])pp\\.\\s*(?=\\d)", fix_words, "страницы "},	/* #ref */
 	{"(?<![\\p{L}])p\\.\\s*(?=\\d)", fix_words, "страница "},	/* #ref */
-	{"(?<![\\p{L}])vol\\.\\s*(?=[\\dIVX])", fix_words, "том "},	/* #ref #latin */
 	{"(?<![\\p{L}])vs\\.?(?![\\p{L}])", fix_words, "против"},	/* #latin #abbr */
 	/* eingetragener Verein, "V" is not the Roman five */
 	{"(?<![\\p{L}\\p{N}.])e\\. ?V(?:\\.|(?![\\p{L}\\p{N}]))", fix_words_end, "э фау"},	/* #latin #abbr */
@@ -4486,13 +4406,11 @@ static const struct rule RULES[] = {
 	{"((?:19|20)\\d\\d)\\s*[—–-]\\s*(\\d{1,3})() (серия|место|сезон|эпизод)(?![\\p{L}])",
 	 fix_year_place, NULL},	/* #sport #year */
 	{"(?<![\\p{L}\\p{N}.,—–/№-])(\\d{1,3}) (место|серия)(?![\\p{L}])", fix_place, NULL},	/* #ordinal */
-	{"(?<![\\p{L}\\p{N}.,—–/№-])(\\d{1,2})-го(?![\\p{L}])", fix_go, NULL},	/* #ordinal #case */
 	{"(?<![\\p{L}\\p{N}.,])(\\d{1,3})(?:st|nd|rd|th)(?![\\p{L}\\p{N}])", fix_english_ordinal,
 	 NULL},	/* #latin #ordinal */
 	{"(?<![\\p{L}\\p{N}.,:/№—–-])(?<!\\p{N} )(\\d{1,4}) "
 	 "([а-яё]{3,})(?![\\p{L}-])", fix_paucal, NULL},	/* #case */
 	{"\\((\\d{3,4}) г\\.\\)", fix_year_bracket, NULL},	/* #year */
-	{"\\((1\\d{3}|20\\d\\d)\\s*[—–-]\\s*(1\\d{3}|20\\d\\d)\\)", fix_year_span, NULL},	/* #year #range */
 	{"(?<![\\p{L}\\p{N}.,:/№—–-])(1[5-9]\\d\\d|20\\d\\d)\\s*[—–-]\\s*(1[5-9]\\d\\d|20\\d\\d)"
 	 "(?=\\s*(?:[.;)]|$))", fix_bare_years, NULL},	/* #year #range */
 	{"(?<![\\p{L}\\p{N}])((?:\\d+\\s*[—–-]\\s*)?)(\\d{1,4}) г(?:\\.(?!\\s?г\\.)|(?=[,;)]))",
@@ -4506,7 +4424,6 @@ static const struct rule RULES[] = {
 	{"(?<![\\p{L}])(?:н/в|н\\.\\s?в\\.)(?![\\p{L}])", fix_words_end, "настоящее время"},	/* #abbr #year */
 	{"(?<![\\p{N}.,])(\\d{1,5})-лети(\\p{Ll}+)", fix_anniversary, NULL},	/* #number #case */
 	{"(?<![\\p{N}.,/])(\\d{1,2}[.,]\\d)\\s*/\\s*(10|100|5)(?![\\p{N}/]|[.,]\\p{N})", fix_mark, NULL},	/* #fraction */
-	{"((?<![\\p{L}])(?i:сезон)\\p{Ll}* )((?:19|20)\\d\\d/\\d\\d(?:(?:, | и )(?:19|20)\\d\\d/\\d\\d)*)(?![\\p{N}/]|[.,]\\d)(?! ?(?:год|гг?\\.))", fix_season_named, NULL},	/* #sport #year */
 	{"(?<![\\p{N}/.,])((?:19|20)\\d\\d)/((?:19|20)?\\d\\d)(?![\\p{N}/.,]\\d)(?![\\p{N}/])", fix_season,
 	 NULL},	/* #sport #year */
 	{"\\(\\s*(\\d{1,6})\\s*%\\s*\\)", fix_percent_bracket, NULL},	/* #fraction #symbol */
