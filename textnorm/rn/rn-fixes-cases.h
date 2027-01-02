@@ -1005,6 +1005,7 @@ static int fix_per_unit(const rn_match *m, rn_str *o, void *ctx)
 		{"т", "тонна", "тонны", "тонн"},
 		{"человек", "человек", "человека", "человек"},
 		{"чел.", "человек", "человека", "человек"},
+		{"чел", "человек", "человека", "человек"},
 	}, PER[] = {
 		{"см", " на квадратный сантиметр", " на кубический сантиметр", ""},
 		{"км", " на квадратный километр", " на кубический километр", ""},
@@ -1038,12 +1039,25 @@ static int fix_money_short(const rn_match *m, rn_str *o, void *ctx)
 	const char *name = c == U'£' ? "фунтов" : c == U'€' ? "евро" : "долларов";
 	char num[24];
 	long v = case_number(m, 2, num, sizeof num);
-	const char *scale = is(m, 4, "bn")
+	const char *scale = is(m, 4, "bn") || is(m, 4, "B")
 	        ? has(m, 3) ? " миллиарда " : counted(v, " миллиард ", " миллиарда ", " миллиардов ")
 	        : has(m, 3) ? " миллиона " : counted(v, " миллион ", " миллиона ", " миллионов ");
 	if (put_template(m, o, has(m, 3) ? "$2,$3" : "$2") < 0 || put(o, scale) < 0)
 		return -1;
 	return put(o, name);
+}
+
+/* "ОКБ-52", "СКБ": the design bureaus; 1: the name, 2: the number */
+static int fix_bureau(const rn_match *m, rn_str *o, void *ctx)
+{
+	(void)ctx;
+	if (put(o, is(m, 1, "ОКБ") ? "о ка бэ" : "эс ка бэ") < 0)
+		return -1;
+	if (!has(m, 2))
+		return 0;
+	char num[16];
+	long v = number(m, 2, num, sizeof num);
+	return rn_str_putc(o, ' ') < 0 ? -1 : cardv(o, v, N2W_NOMN, N2W_MASC);
 }
 
 /* "€ 2 500" → "2500 евро"; 1: the sign, 2: the number with spaces */
@@ -1316,7 +1330,7 @@ static const struct {
 	  "с {o:gm:1} года по настоящее время{.}"),	/* #year #range #case #abbr */
 
 	/* units and money */
-	{"([£€$]) ?(\\d+)(?:[.,](\\d+))? ?(m|M|bn)" NOT_WORD_AFTER, fix_money_short, NULL},	/* #money */
+	{"([£€$]) ?(\\d+)(?:[.,](\\d+))? ?(m|M|B|bn)" NOT_WORD_AFTER, fix_money_short, NULL},	/* #money */
 	{"([£€$]) ?(\\d{1,3}(?:[  ]\\d{3})+)(?![\\d]|[.,]\\d| ?(?:тыс|млн|млрд))",
 	 fix_money_groups, NULL},	/* #money #number */
 	T("((?<![\\p{L}])[Вв] )([2-6]) ч\\.(?= \\((?:двух|тр[её]х|четыр[её]х|\\d)? ?част| [—–] "
@@ -1337,9 +1351,8 @@ static const struct {
 	T("(\\d) ?°\\s?[CС](?= в )", "$1 градусов Цельсия"),	/* #unit #case */
 	T("((?i:осадк)\\p{Ll}* )(\\d+)" DASH "(\\d+) мм\\.?",
 	  "$1{c:nm:2} — {c:nm:3} {w:3:миллиметр|миллиметра|миллиметров}"),	/* #range #unit #case */
-	{"((?<![\\d.,])(\\d+)(?:[.,](\\d+))? ?)(ккал|кал|кДж|МДж|Дж|кВт|Вт|мг|кг|г|т|человек|чел\\.)"
-	 " ?/ ?((?:с|к)?м[²³23]|моль)(?![\\p{L}\\p{N}])", fix_per_unit, NULL},	/* #unit #abbr #supsub */
-	T("(, )кг ?/ ?см[²2](?![\\p{L}\\p{N}])", "$1килограммы на квадратный сантиметр"),	/* #unit #supsub */
+	{"((?<![\\d.,])(\\d+)(?:[.,](\\d+))? ?)(ккал|кал|кДж|МДж|Дж|кВт|Вт|мг|кг|г|т|человек|чел\\.?)"
+	 " ?/ ?((?:с|к)?м[²³23]|кв\\. ?км|моль)(?![\\p{L}\\p{N}])", fix_per_unit, NULL},	/* #unit #abbr #supsub */
 	T("(, )км/ч(?![\\p{L}\\p{N}])", "$1километров в час"),	/* #unit */
 
 	/* abbreviations */
@@ -1368,10 +1381,7 @@ static const struct {
 	T("/н\\. ?д\\.", ", нет данных{.}"),	/* #abbr */
 	T("(№ ?\\d+)сс(?![\\p{L}])", "$1 эс эс"),	/* #code */
 	T("((?<![\\p{L}])[Лл]\\.[^\\n]{0,40}?\\d) ?об\\.(?![\\p{L}])", "$1 оборот{.}"),	/* #ref #abbr */
-	T("(?<![\\p{L}])ОКБ-(\\d{1,4})" NOT_WORD_AFTER, "о ка бэ {c:nm:1}"),	/* #acronym #military */
-	T("(?<![\\p{L}])ОКБ(?![\\p{L}])", "о ка бэ"),	/* #acronym #military */
-	T("(?<![\\p{L}])СКБ-(\\d{1,4})" NOT_WORD_AFTER, "эс ка бэ {c:nm:1}"),	/* #acronym #military */
-	T("(?<![\\p{L}])СКБ(?![\\p{L}])", "эс ка бэ"),	/* #acronym #military */
+	{"(?<![\\p{L}])(ОКБ|СКБ)(?:-(\\d{1,4})" NOT_WORD_AFTER ")?(?![\\p{L}])", fix_bureau, NULL},	/* #military #acronym #number */
 	T("(?<![\\p{L}])БАМ(а|у|ом|е)?(?![\\p{L}])", "Бам$1"),	/* #acronym #geo */
 	{"(\\d{1,2}) кв\\. (раунд|заезд|этап|тур)(а|у|ом|е)?(?![\\p{L}])", fix_qualifying, NULL},	/* #sport #abbr */
 	T("(?<![\\p{L}])ГН(?![\\p{L}])", "гэ эн"),	/* #acronym */

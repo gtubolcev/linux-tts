@@ -117,7 +117,8 @@ static int fix_abbr_number(const rn_match *m, rn_str *o, void *ctx)
 	for (size_t i = m->start[0]; i < m->end[0]; i++)
 		for (const uint32_t *v = U"АЕЁИОУЫЭЮЯ"; *v; v++)
 			vowel |= m->s[i] == *v;
-	if (vowel && !is(m, 0, "СО") && !is(m, 0, "ОЦ"))
+	/* СКБ has its own rule, said letter by letter */
+	if ((vowel && !is(m, 0, "СО") && !is(m, 0, "ОЦ")) || is(m, 0, "СКБ"))
 		return keep(o, m);
 	return put_abbr(m, o, m->start[0], m->end[0]);
 }
@@ -1595,7 +1596,13 @@ static int fix_square(const rn_match *m, rn_str *o, void *ctx)
 	int c = square_case(m->s, m->start[0]);
 	if (c < 0)
 		return keep(o, m);
-	int cube = has(m, 2) ? is(m, 2, "куб") : is(m, 5, "³");
+	/* a plain digit is a power only after "на" or a mass: "на см2", "кг/м3" */
+	size_t at = m->start[0];
+	if (has(m, 5) && (is(m, 5, "2") || is(m, 5, "3")) && !has(m, 1) &&
+	    !(at >= 3 && (m->s[at - 3] == U'н' || m->s[at - 3] == U'Н') &&
+	      m->s[at - 2] == U'а' && m->s[at - 1] == U' '))
+		return keep(o, m);
+	int cube = has(m, 2) ? is(m, 2, "куб") : is(m, 5, "³") || is(m, 5, "3");
 	size_t n;
 	const uint32_t *unit = rn_group(m, has(m, 3) ? 3 : 4, &n);
 	if (has(m, 1)) {
@@ -1713,7 +1720,7 @@ static const struct rule RULES89[] = {
 	 "(?:кв\\. ?(мм|см|дм|км|м)(?![\\p{L}])|(мм|см|дм|км|м)²)(?![\\p{L}\\p{N}])", fix_per_square,
 	 NULL},	/* #money #unit #supsub */
 	{"(?<![\\p{L}\\p{N}_/·⋅*^\\\\])(?:(кг|мг|г|т|л)/)?"
-	 "(?:(кв|куб)\\. ?(мм|см|дм|км|м)(?![\\p{L}])|(мм|см|дм|км|м)([²³])(?![\\p{L}\\p{N}²³]))"
+	 "(?:(кв|куб)\\. ?(мм|см|дм|км|м)(?![\\p{L}])|(мм|см|дм|км|м)([²³23])(?![\\p{L}\\p{N}²³]|[.,]\\p{N}))"
 	 "(?: ?/ ?(ч|с|мин|сут|год)(?![\\p{L}²³]))?", fix_square, NULL},	/* #unit #case #abbr #supsub */
 };
 
