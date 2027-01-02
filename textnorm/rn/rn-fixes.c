@@ -918,47 +918,6 @@ static int fix_function(const rn_match *m, rn_str *o, void *ctx)
 	return put(o, is(m, 2, "x") ? "икс" : is(m, 2, "y") ? "игрек" : is(m, 2, "t") ? "тэ" : "эн");
 }
 
-/* "August 1, 2017" → "August first, twenty seventeen", which is then read as English */
-static int fix_english_date(const rn_match *m, rn_str *o, void *ctx)
-{
-	(void)ctx;
-	static const char *const DAY[] = {"first", "second", "third", "fourth", "fifth", "sixth",
-		"seventh", "eighth", "ninth", "tenth", "eleventh", "twelfth", "thirteenth",
-		"fourteenth", "fifteenth", "sixteenth", "seventeenth", "eighteenth", "nineteenth",
-		"twentieth"};
-	static const char *const ONE[] = {"", "one", "two", "three", "four", "five", "six",
-		"seven", "eight", "nine", "ten", "eleven", "twelve", "thirteen", "fourteen",
-		"fifteen", "sixteen", "seventeen", "eighteen", "nineteen"};
-	static const char *const TEN[] = {"", "", "twenty", "thirty", "forty", "fifty", "sixty",
-		"seventy", "eighty", "ninety"};
-	char num[16];
-	long d = number(m, 2, num, sizeof num), y = number(m, 3, num, sizeof num);
-	if (d < 1 || d > 31)
-		return keep(o, m);
-	if (gput(o, m, 1) < 0 || rn_str_putc(o, ' ') < 0)
-		return -1;
-	const char *tens = d == 30 ? "thirtieth" : d > 30 ? "thirty " : d > 20 ? "twenty " : "";
-	if (put(o, tens) < 0 || (d != 30 && put(o, DAY[(d <= 20 ? d : d % 10) - 1]) < 0))
-		return -1;
-	long hi = y / 100, lo = y % 100;
-	if (put(o, ", ") < 0)
-		return -1;
-	if (y >= 2000 && y < 2010) {
-		if (put(o, "two thousand ") < 0 || put(o, ONE[lo]) < 0)
-			return -1;
-		return 0;
-	}
-	if (put(o, hi < 20 ? ONE[hi] : "twenty") < 0 || rn_str_putc(o, ' ') < 0)
-		return -1;
-	if (!lo)
-		return put(o, "hundred");
-	if (lo < 20)
-		return (lo < 10 && put(o, "oh ") < 0) ? -1 : put(o, ONE[lo]);
-	if (put(o, TEN[lo / 10]) < 0 || (lo % 10 && (rn_str_putc(o, ' ') < 0 || put(o, ONE[lo % 10]) < 0)))
-		return -1;
-	return 0;
-}
-
 /* "гл. ред. хим. лит." */
 static int fix_chief_editorial(const rn_match *m, rn_str *o, void *ctx)
 {
@@ -4246,8 +4205,6 @@ static const struct rule RULES[] = {
 	{"(?<![\\p{L}])Z(?=[а-яё]{2})", fix_words, "З"},	/* #latin #symbol */
 	{"(?<![\\p{L}\\p{N}])PS/?(?=[1-5](?![\\p{L}\\p{N}]))", fix_words, "пи эс "},	/* #tech #latin */
 	{"(?<![\\p{L}\\p{N}.,])(\\d{1,2})(?:st|nd|rd|th)(?=\\s[A-Za-z])", fix_ordinal_english_words, NULL},	/* #latin #ordinal */
-	{"(?<=\\d )(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\\.?(?= (?:19|20)\\d\\d)", fix_mapped,
-	 "|Jan=января|Feb=февраля|Mar=марта|Apr=апреля|May=мая|Jun=июня|Jul=июля|Aug=августа|Sep=сентября|Oct=октября|Nov=ноября|Dec=декабря|"},	/* #date #latin */
 	{"(?<=[а-яё] )c(?= \\d)", fix_words, "с"},	/* #symbol */
 	{"\\{\\s*(\\d[\\d\\s,.…]*?)\\s*\\}", NULL, "\\1"},	/* #symbol */
 	{"(№\\s?\\d{1,3}) (?=(?:19|20)\\d\\d(?![\\p{N}]))", NULL, "\\1, "},	/* #ref */
@@ -4331,7 +4288,6 @@ static const struct rule RULES[] = {
 	{"((?i:самол[её]ты|л[её]тчики|бойцы|солдаты|командир\\p{Ll}*|штаб\\p{Ll}*) )(\\d{1,4}) ((?:авиа)?(?:отряда|полка|дивизии|бригады|корпуса|батальона|эскадрильи|армии|флотилии))(?![\\p{L}])", fix_unit_number, NULL},	/* #military #ordinal #case */
 	{"((?<![\\p{L}])(?i:имени|им\\.) )([IVXL]+)(?= \\p{Ll})", fix_name_of, NULL},	/* #roman #name #case #ordinal */
 	{"((?i:выпада)\\p{Ll}{0,4} )(\\d{1,5})\\s?[—–-]\\s?(\\d{1,5}) мм(?![\\p{L}])", fix_nominative_range, NULL},	/* #range #case #unit */
-	{"([A-Za-z]{2,} )(\\d{1,2})(?= (?:января|февраля|марта|апреля|мая|июня|июля|августа|сентября|октября|ноября|декабря) (?:19|20)\\d\\d)", fix_ordinal_as, "gn"},	/* #date #latin */
 	{"((?i:мест)\\p{Ll}{0,3} )с (\\d{1,3}) по (\\d{1,3})(?![\\p{N}\\p{L}])", fix_places, NULL},	/* #sport #case #ordinal */
 	{"((?<![\\p{L}])(?:за|За) )(\\d{1,3})\\s?[—–-]\\s?(\\d{1,3})-е( мест)", fix_places, NULL},	/* #sport #range #ordinal */
 	{"(?<![\\p{N}.,/:-])()(\\d{1,3})-е( места)(?![\\p{L}])", fix_ordinal_as, "np"},	/* #sport #range #ordinal */
@@ -4391,7 +4347,6 @@ static const struct rule RULES[] = {
 	{"(?<![\\p{L}\\p{N}])([ВвКкСс]) (?=2-?(?:м|му|го|й|е|я|ю|ой|ом|ым|ых|ые)(?![\\p{L}\\p{N}])|"
 	 "II(?![IVXL\\p{L}\\p{N}])|втор(?:ой|ом|ого|ому|ым|ую|ая|ое|ые|ых)(?![\\p{L}]))", NULL, "\\1о "},	/* #ordinal #case */
 	{"[↗↘]\\s*(?=\\d)", fix_words, ""},	/* #symbol */
-	{"(?<![\\p{Latin}\\p{N}])c(?= \\d{1,2} " MONTH ")", fix_words, "с"},	/* #symbol #date */
 	{"\\s*\\[неопр\\.[^\\]\\n]*\\]", fix_words, ""},	/* #symbol #ref #supsub */
 	/* footnote marks "[5]", before "[" becomes "(" and R51 keeps it */
 	{"[ \\t]*(?<![A-Za-z0-9_])\\[\\s*\\d{1,3}(?:\\s*[,—–-]\\s*\\d{1,3})*\\s*\\]", fix_words, ""},	/* #ref #symbol #supsub */
@@ -4450,8 +4405,6 @@ static const struct rule RULES[] = {
 	{"(?<![\\p{L}\\p{N}:.,])(\\d{1,3}):(\\d)(?![\\p{N}:]|[.,]\\p{N})", fix_score, NULL},	/* #sport */
 	{"(?<![\\p{L}\\p{N}])([fg])\\(([xytn])\\)", fix_function, NULL},	/* #science */
 	{"(?<=\\p{Cyrillic}) ?→ ?(?=\\p{Cyrillic})", fix_words, " — "},	/* #symbol */
-	{"(?<![\\p{L}])(January|February|March|April|May|June|July|August|September|October|"
-	 "November|December) (\\d{1,2}), (1[6-9]\\d\\d|20\\d\\d)(?![\\p{N}])", fix_english_date, NULL},	/* #date #latin */
 	{"(?<![\\p{L}])St\\.(?= \\p{Lu}\\p{Ll})", fix_words, "Saint"},	/* #latin #abbr #name */
 	{"((?:[Зз]рител(?:ей|и)|[Пп]осещаемость|[Вв]местимость)\\s*[:—–-]?\\s*\\d{1,3}),(?=\\d{3}(?!\\p{N}))",
 	 NULL, "\\1"},	/* #number */

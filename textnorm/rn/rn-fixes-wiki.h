@@ -393,7 +393,8 @@ static const struct rule RULES83[] = {
 	 fix_double_index, NULL},	/* #code */
 	{"(?<![\\p{L}])Бр-(?=\\d)", fix_words, "бэ-эр-"},	/* #code */
 	{"(?<=[а-яёА-ЯЁ»”\")]) c(?= [«\"(]?[А-Яа-яЁё])", fix_latin_c, NULL},	/* #symbol */
-	{"(?<![\\p{L}\\p{N}])C(?= \\d{1,2}(?:-го)? " WIKI_MONTH ")", fix_words, "с"},	/* #symbol #date */
+	{"(?<![\\p{L}\\p{N}])[cC](?= \\d{1,2}(?:-го)?(?:(?: по | ?[—–-] ?)\\d{1,2}(?:-го)?)? "
+	 WIKI_MONTH ")", fix_words, "с"},	/* #symbol #date */
 	/* zeros that are part of a name */
 	{"(?<![\\p{L}\\p{N}])([А-ЯЁ]{1,3}|[A-Z]{1,6})(0\\d{1,5})([А-ЯЁ]{0,3})(?![\\p{L}\\p{N}])",
 	 fix_zero_glued, NULL},	/* #code #number */

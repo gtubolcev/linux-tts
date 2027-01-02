@@ -266,6 +266,64 @@ static int fix_old_style_months(const rn_match *m, rn_str *o, void *ctx)
 	return rn_str_putc(o, ' ') < 0 || gput(o, m, 5) < 0 ? -1 : rn_str_putc(o, ')');
 }
 
+/* ---- English month names ---- */
+
+#define EN_FULL "January|February|March|April|May|June|July|August|September|October|" \
+	"November|December"
+#define EN_SHORT "(?:Jan|Feb|Mar|Apr|Jun|Jul|Aug|Sept|Sep|Oct|Nov|Dec)\\.?"
+
+/* "August 1, 2017", "Aug. 1 2017" → "August first, twenty seventeen", which is then read
+ * as English; 1: the month, 2: the day, 3: the year */
+static int fix_english_date(const rn_match *m, rn_str *o, void *ctx)
+{
+	(void)ctx;
+	static const char *const MONTH_EN[] = {"January", "February", "March", "April", "May",
+		"June", "July", "August", "September", "October", "November", "December"};
+	static const char *const DAY[] = {"first", "second", "third", "fourth", "fifth", "sixth",
+		"seventh", "eighth", "ninth", "tenth", "eleventh", "twelfth", "thirteenth",
+		"fourteenth", "fifteenth", "sixteenth", "seventeenth", "eighteenth", "nineteenth",
+		"twentieth"};
+	static const char *const ONE[] = {"", "one", "two", "three", "four", "five", "six",
+		"seven", "eight", "nine", "ten", "eleven", "twelve", "thirteen", "fourteen",
+		"fifteen", "sixteen", "seventeen", "eighteen", "nineteen"};
+	static const char *const TEN[] = {"", "", "twenty", "thirty", "forty", "fifty", "sixty",
+		"seventy", "eighty", "ninety"};
+	char num[16];
+	long d = number(m, 2, num, sizeof num), y = number(m, 3, num, sizeof num);
+	if (d < 1 || d > 31)
+		return keep(o, m);
+	/* the month in full, whatever was written */
+	int mo = 0;
+	for (; mo < 11; mo++) {
+		const uint32_t *s = m->s + m->start[1];
+		if (s[0] == (uint32_t)MONTH_EN[mo][0] && s[1] == (uint32_t)MONTH_EN[mo][1] &&
+		    s[2] == (uint32_t)MONTH_EN[mo][2])
+			break;
+	}
+	if (put(o, MONTH_EN[mo]) < 0 || rn_str_putc(o, ' ') < 0)
+		return -1;
+	const char *tens = d == 30 ? "thirtieth" : d > 30 ? "thirty " : d > 20 ? "twenty " : "";
+	if (put(o, tens) < 0 || (d != 30 && put(o, DAY[(d <= 20 ? d : d % 10) - 1]) < 0))
+		return -1;
+	long hi = y / 100, lo = y % 100;
+	if (put(o, ", ") < 0)
+		return -1;
+	if (y >= 2000 && y < 2010) {
+		if (put(o, "two thousand ") < 0 || put(o, ONE[lo]) < 0)
+			return -1;
+		return 0;
+	}
+	if (put(o, hi < 20 ? ONE[hi] : "twenty") < 0 || rn_str_putc(o, ' ') < 0)
+		return -1;
+	if (!lo)
+		return put(o, "hundred");
+	if (lo < 20)
+		return (lo < 10 && put(o, "oh ") < 0) ? -1 : put(o, ONE[lo]);
+	if (put(o, TEN[lo / 10]) < 0 || (lo % 10 && (rn_str_putc(o, ' ') < 0 || put(o, ONE[lo % 10]) < 0)))
+		return -1;
+	return 0;
+}
+
 /* "Июнь 2, 2011"; 1: the month, 2: the day, 3: the year */
 static int fix_month_first(const rn_match *m, rn_str *o, void *ctx)
 {
@@ -292,6 +350,22 @@ static int fix_month_first(const rn_match *m, rn_str *o, void *ctx)
 static int put_end(rn_str *o, const rn_match *m)
 {
 	return m->s[m->end[0] - 1] == '.' && ends_sentence(m, m->end[0]) ? rn_str_putc(o, '.') : 0;
+}
+
+/* "Retrieved 3 May 2019" once the month is Russian: after an English word nothing else gives
+ * the day its case or the year its "года"; 1: the word, 2: day, 3: month, 4: year */
+static int fix_date_after_latin(const rn_match *m, rn_str *o, void *ctx)
+{
+	(void)ctx;
+	char num[16];
+	long d = number(m, 2, num, sizeof num), y = number(m, 4, num, sizeof num);
+	if (d < 1 || d > 31)
+		return keep(o, m);
+	if (gput(o, m, 1) < 0 || ordv(o, d, N2W_GENT, N2W_NEUT, 0) < 0 || rn_str_putc(o, ' ') < 0 ||
+	    gput(o, m, 3) < 0 || rn_str_putc(o, ' ') < 0 ||
+	    ordv(o, y, N2W_GENT, N2W_MASC, 0) < 0 || put(o, " года") < 0)
+		return -1;
+	return put_end(o, m);
 }
 
 /* "в марте 1857", "май 2024 г." → "… года"; 1: the month with its space, 2: the year */
@@ -412,6 +486,19 @@ static const struct rule DATE_RULES[] = {
 	{"(?<![\\p{N}.,/:-])(\\d{1,2})(?:\\. ?(" DATE_ROMAN ")\\. ?| (" DATE_ROMAN ") "
 	 "(?=(?:1\\d|20)\\d\\d ?(?:год[ау]?(?![\\p{L}])|г\\.)))((?:1\\d|20)\\d\\d)(?![\\p{N}])",
 	 fix_roman_date, NULL},	/* #date #roman */
+	/* English month names. Day first, "15 Jun. 2006", "1 August 2017": the month in Russian.
+	 * Month first, "Aug 1, 2017": all of it in English */
+	{"(?<=\\d )(" EN_FULL "|" EN_SHORT ")(?= (?:19|20)\\d\\d)", fix_mapped,
+	 "|January=января|February=февраля|March=марта|April=апреля|May=мая|June=июня|July=июля|"
+	 "August=августа|September=сентября|October=октября|November=ноября|December=декабря|"
+	 "Jan=января|Feb=февраля|Mar=марта|Apr=апреля|Jun=июня|Jul=июля|Aug=августа|Sept=сентября|"
+	 "Sep=сентября|Oct=октября|Nov=ноября|Dec=декабря|Jan.=января|Feb.=февраля|Mar.=марта|"
+	 "Apr.=апреля|Jun.=июня|Jul.=июля|Aug.=августа|Sept.=сентября|Sep.=сентября|"
+	 "Oct.=октября|Nov.=ноября|Dec.=декабря|"},	/* #date #latin */
+	{"(?<![\\p{L}])(" EN_FULL "|" EN_SHORT ") (\\d{1,2}),? (1[6-9]\\d\\d|20\\d\\d)(?![\\p{N}])",
+	 fix_english_date, NULL},	/* #date #latin */
+	{"([A-Za-z]{2,}:? )(\\d{1,2}) (" MONTH ") ((?:19|20)\\d\\d)(?: ?(?:года(?![\\p{L}])|"
+	 "г(?![\\p{L}])\\.?))?(?![\\p{N}])", fix_date_after_latin, NULL},	/* #date #latin */
 	/* month and year */
 	{"((?<![\\p{L}])(?i:с|со|по|до|в|во|к|ко|от|после|за|на|для) )?(?<![\\p{N}.,/:№-])(?<!№ )"
 	 "(?<![\\p{L}\\p{N}][./-])(0[1-9]|1[0-2])([./])((?:19|20)\\d\\d)(?: ?(?:года(?![\\p{L}])|"
