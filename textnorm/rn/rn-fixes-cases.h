@@ -1047,6 +1047,33 @@ static int fix_money_short(const rn_match *m, rn_str *o, void *ctx)
 	return put(o, name);
 }
 
+/* "Mk IIa": the mark is a number, the letter is read by its name */
+static int fix_mark_number(const rn_match *m, rn_str *o, void *ctx)
+{
+	(void)ctx;
+	long v = roman_of(m, 1);
+	if (v < 0)
+		return keep(o, m);
+	if (put(o, "марк ") < 0 || cardv(o, v, N2W_NOMN, N2W_MASC) < 0)
+		return -1;
+	if (!has(m, 2))
+		return 0;
+	return put(o, is(m, 2, "a") ? " а" : " бэ");
+}
+
+/* "2019/20 учебном году": both years agree with the adjective */
+static int fix_study_year(const rn_match *m, rn_str *o, void *ctx)
+{
+	(void)ctx;
+	enum n2w_case c = is(m, 3, "ый") ? N2W_NOMN : is(m, 3, "ого") ? N2W_GENT :
+	                  is(m, 3, "ому") ? N2W_DATV : is(m, 3, "ым") ? N2W_ABLT : N2W_LOCT;
+	char num[16];
+	long a = number(m, 1, num, sizeof num), b = number(m, 2, num, sizeof num);
+	if (ordv(o, a, c, N2W_MASC, 0) < 0 || put(o, " — ") < 0 || ordv(o, b, c, N2W_MASC, 0) < 0)
+		return -1;
+	return put(o, " ");
+}
+
 /* "ОКБ-52", "СКБ": the design bureaus; 1: the name, 2: the number */
 static int fix_bureau(const rn_match *m, rn_str *o, void *ctx)
 {
@@ -1276,9 +1303,7 @@ static const struct {
 	 fix_ruler_digit, NULL},	/* #roman #name #case */
 	T("((?<![\\p{L}])[А-ЯЁ][а-яё]{2,}-)([IVX]{1,4})(?![\\p{L}\\p{N}-])", "$1{c:nm:2}"),	/* #roman #name */
 	T("((?i:век)\\p{Ll}*)-((?:1\\d|20)\\d0-(?:е|х)(?![\\p{L}]))", "$1 — $2"),	/* #century #year #symbol */
-	T("(?<![\\p{L}])(?:Mark|Mk\\.?) ?([IVXL]+)a" NOT_WORD_AFTER, "марк {c:nm:1} а"),	/* #roman #code #military */
-	T("(?<![\\p{L}])(?:Mark|Mk\\.?) ?([IVXL]+)b" NOT_WORD_AFTER, "марк {c:nm:1} бэ"),	/* #roman #code #military */
-	T("(?<![\\p{L}])(?:Mark|Mk\\.?) ?([IVXL]+)" NOT_WORD_AFTER, "марк {c:nm:1}"),	/* #roman #code #military */
+	{"(?<![\\p{L}])(?:Mark|Mk\\.?) ?([IVXL]+)([ab])?" NOT_WORD_AFTER, fix_mark_number, NULL},	/* #roman #code #military */
 	{NOT_WORD_BEFORE "((?:[Вв]о?|[Кк]о?|[Сс]о?|[Дд]о) )?([IVX]{1,4}) тыс\\.(?![\\p{L}])",
 	 fix_millennium, NULL},	/* #century #roman #case */
 	T(NOT_WORD_BEFORE "([IVXL]+)(?= и (?:начала|конца|середины|первой половины|"
@@ -1293,9 +1318,8 @@ static const struct {
 	  "$1{o:lm:2} $3 {o:lm:4} "),	/* #year #case */
 	T("(?<![\\p{N}/.,])(" YEAR ")/(" YEAR ")(?= [—–-] \\d{1,2} место)",
 	  "{o:nm:1} — {o:nm:2}"),	/* #year #sport */
-	T("(?<![\\p{N}/.,])(" YEAR ")/(\\d\\d) (?=учебный(?![\\p{L}]))", "{o:nm:1} — {o:nm:2} "),	/* #year #range #case */
-	T("(?<![\\p{N}/.,])(" YEAR ")/(\\d\\d) (?=учебном(?![\\p{L}]))", "{o:lm:1} — {o:lm:2} "),	/* #year #range #case */
-	T("(?<![\\p{N}/.,])(" YEAR ")/(\\d\\d) (?=учебного(?![\\p{L}]))", "{o:gm:1} — {o:gm:2} "),	/* #year #range #case */
+	{"(?<![\\p{N}/.,])(" YEAR ")/(\\d\\d) (?=учебн(ый|ого|ому|ым|ом)(?![\\p{L}]))",
+	 fix_study_year, NULL},	/* #year #range #case */
 	T("(?<![\\p{N}\\p{L}])—(?=(?:1[5-9]|20)\\d\\d(?![\\d]|[.,]\\d))", "— "),	/* #symbol */
 	T("(:\\s)—(?=\\d)", "$1— "),	/* #symbol */
 	{BORN_HEAD "(?:(\\d{1,2})(?: ?[\\[(](\\d{1,2})[\\])])? (" MONTH_GENITIVE ")"
@@ -1366,9 +1390,8 @@ static const struct {
 	  "{c:nm:1} {m:2} {c:nm:3}"),	/* #roman #code */
 	T("(?<![\\p{L}\\p{N}.,])(\\d{1,2})([ab])" DASH "(\\d{1,2})([ab])" NOT_WORD_AFTER,
 	  "{c:nm:1} {m:2} — {c:nm:3} {m:4}"),	/* #code #range */
-	T(NOT_WORD_BEFORE "DES(?![\\p{L}\\p{N}-])", "ди и эс"),	/* #tech #acronym #latin */
-	T(NOT_WORD_BEFORE "AES(?![\\p{L}\\p{N}-])", "эй и эс"),	/* #tech #acronym #latin */
-	T(NOT_WORD_BEFORE "RSA(?![\\p{L}\\p{N}-])", "ар эс эй"),	/* #tech #acronym #latin */
+	{NOT_WORD_BEFORE "(DES|AES|RSA)(?![\\p{L}\\p{N}-])", fix_mapped,
+	 "|DES=ди и эс|AES=эй и эс|RSA=ар эс эй|"},	/* #tech #acronym #latin */
 	T("(?<![А-ЯЁ]\\. )([А-ЯЁ][а-яё]+, )([А-ЯЁ])\\. (Р)\\.", "$1{s:2} {s:3}."),	/* #name */
 	/* "Белоцерковская Г. Независимый…": the initial closes the name */
 	T("((?<![\\p{L}])[А-ЯЁ][а-яё]+(?:-[А-ЯЁ][а-яё]+)?"
@@ -1399,8 +1422,6 @@ static const struct {
 	{NOT_WORD_BEFORE ELEMENT "(?:, " ELEMENT ")+" NOT_WORD_AFTER, fix_elements, NULL},	/* #chem */
 	T(NOT_WORD_BEFORE "C#" NOT_WORD_AFTER, "си шарп"),	/* #tech #latin */
 	T(NOT_WORD_BEFORE "F#" NOT_WORD_AFTER, "эф шарп"),	/* #tech #latin */
-	T("(?<![\\p{L}])BAFTA(?![\\p{L}])", "бафта"),	/* #latin #acronym */
-	T("(?<![\\p{L}])ERTFLIX(?![\\p{L}])", "эртфликс"),	/* #latin #acronym */
 	T("((?:ИАТА|IATA|ИКАО|ICAO)(?: код)?:? )([A-Z]{3,4})" NOT_WORD_AFTER, "$1{s:2}"),	/* #code #latin #geo */
 
 	{"(\\d{1,3}) Ф\\. (?=[А-ЯЁ][а-яё]{2,})", fix_letter_f, NULL},	/* #name */
