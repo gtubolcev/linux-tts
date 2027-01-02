@@ -433,30 +433,6 @@ static int put_month(rn_str *o, const rn_match *m, int g, int nominative)
 	return put(o, nominative ? MONTH_NOM[v - 1] : MONTH_GEN[v - 1]);
 }
 
-/* "2 апр.", "14 апр. был матч" → "2 апреля"; 1: the day, 2: the short month */
-static int fix_short_month(const rn_match *m, rn_str *o, void *ctx)
-{
-	(void)ctx;
-	static const char *const SHORT[] = {"янв", "фев", "мар", "апр", "ма", "июн", "июл", "авг",
-		"сен", "окт", "ноя", "дек"};
-	if (gput(o, m, 1) < 0 || rn_str_putc(o, ' ') < 0)
-		return -1;
-	for (int i = 0; i < 12; i++) {
-		rn_str s = {0};
-		if (rn_str_utf8(&s, SHORT[i]) < 0)
-			return -1;
-		int same = i != 4 && m->end[2] - m->start[2] >= s.n &&
-		           !memcmp(m->s + m->start[2], s.s, s.n * 4);
-		rn_str_free(&s);
-		if (same) {
-			if (put(o, MONTH_GEN[i]) < 0)
-				return -1;
-			return ends_sentence(m, m->end[0]) ? rn_str_putc(o, '.') : 0;
-		}
-	}
-	return keep(o, m);
-}
-
 /* ISO 8601: 1 year, 2 month, 3 day, 4 hours, 5 minutes, 6 seconds, 7 zone */
 static int fix_iso_time(const rn_match *m, rn_str *o, void *ctx)
 {
@@ -1333,8 +1309,6 @@ static const struct {
 	T("((?<![\\p{L}])[Вв]о? )(\\d0)[—–-](\\d0)(?:-[ех])? (?=годы|гг\\.)",
 	  "$1{p:nm:2} — {p:nm:3} "),	/* #year #range #case */
 	{"(\\d г\\. (?:до )?н\\. ?э\\. ?[—–-] ?)(\\d{1,4}) г\\.(?![\\p{L}])", fix_bc_range, NULL},	/* #year #range */
-	{"(?<![\\d.,])(\\d{1,2}) ((?:янв|февр?|мар|апр|авг|сент?|окт|нояб?|дек)\\.)",
-	 fix_short_month, NULL},	/* #date #abbr */
 	T("((?:19|20)\\d\\d)" DASH "((?:19|20)\\d\\d), ((?:19|20)\\d\\d)" DASH "н\\. ?в\\.?"
 	  "(?![\\p{L}])", "с {o:gm:1} по {o:nm:2} и с {o:gm:3} по настоящее время{.}"),	/* #year #range #case */
 	T("(?<!января |февраля |марта |апреля |мая |июня |июля |августа |сентября |октября |"

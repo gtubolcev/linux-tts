@@ -379,15 +379,85 @@ static int fix_month_words(const rn_match *m, rn_str *o, void *ctx)
 	return put_end(o, m);
 }
 
+/* the month in the case its preposition asks for; mo from 0. No preposition, "по", "за",
+ * "на": nominative */
+static const char *month_after(const struct word *w, int mo)
+{
+	static const char *const LOCT[] = {"январе", "феврале", "марте", "апреле", "мае", "июне",
+		"июле", "августе", "сентябре", "октябре", "ноябре", "декабре"};
+	static const char *const DATV[] = {"январю", "февралю", "марту", "апрелю", "маю", "июню",
+		"июлю", "августу", "сентябрю", "октябрю", "ноябрю", "декабрю"};
+	if (!w || word_is(w, " по за на "))
+		return MONTH_NOM[mo];
+	if (word_is(w, " в во "))
+		return LOCT[mo];
+	return word_is(w, " к ко ") ? DATV[mo] : MONTH_GEN[mo];
+}
+
+#define SHORT_MONTH "янв|февр|фев|мар|апр|июн|июл|авг|сент|сен|окт|нояб|ноя|дек"
+
+/* the month a short name stands for, from 0; -1 for none */
+static int short_month(const rn_match *m, int g)
+{
+	static const char *const STEM[] = {"янв", "фев", "мар", "апр", "май", "июн", "июл", "авг",
+		"сен", "окт", "ноя", "дек"};
+	if (m->end[g] - m->start[g] < 3)
+		return -1;
+	uint32_t w[3];
+	for (int k = 0; k < 3; k++) {
+		w[k] = m->s[m->start[g] + k];
+		if (w[k] >= U'А' && w[k] <= U'Я')
+			w[k] += 32;
+	}
+	for (int i = 0; i < 12; i++) {
+		rn_str s = {0};
+		if (rn_str_utf8(&s, STEM[i]) < 0)
+			return -1;
+		int same = !memcmp(w, s.s, sizeof w);
+		rn_str_free(&s);
+		if (same)
+			return i;
+	}
+	return -1;
+}
+
+/* "2 апр.", "14 июл. был матч" → "2 апреля"; 1: the day, 2: the short month */
+static int fix_short_month(const rn_match *m, rn_str *o, void *ctx)
+{
+	(void)ctx;
+	int mo = short_month(m, 2);
+	if (mo < 0)
+		return keep(o, m);
+	if (gput(o, m, 1) < 0 || rn_str_putc(o, ' ') < 0 || put(o, MONTH_GEN[mo]) < 0)
+		return -1;
+	return put_end(o, m);
+}
+
+/* "в янв. 2024 года", "Сент. 2024", "янв.—март 2024": the word in full, in the case the
+ * preposition asks for; the rule for "month year" goes on from there. 1: the preposition with
+ * its space, 2: the short month */
+static int fix_short_month_year(const rn_match *m, rn_str *o, void *ctx)
+{
+	(void)ctx;
+	int mo = short_month(m, 2);
+	struct word w;
+	if (mo < 0 || (has(m, 1) && !word_before(m, m->start[2], &w)))
+		return keep(o, m);
+	if (has(m, 1) && gput(o, m, 1) < 0)
+		return -1;
+	size_t at = o->n;
+	if (put(o, month_after(has(m, 1) ? &w : NULL, mo)) < 0)
+		return -1;
+	if (m->s[m->start[2]] >= U'А' && m->s[m->start[2]] <= U'Я')
+		o->s[at] -= 32;
+	return m->end[0] < m->n && rn_py_isdecimal(m->s[m->end[0]]) ? rn_str_putc(o, ' ') : 0;
+}
+
 /* "в 01.1946", "к 05.2024 года", "05.2024"; 1: the preposition with its space, 2: the month,
  * 3: the separator, 4: the year. The preposition gives the case of the month. */
 static int fix_month_numeric(const rn_match *m, rn_str *o, void *ctx)
 {
 	(void)ctx;
-	static const char *const LOCT[] = {"январе", "феврале", "марте", "апреле", "мае", "июне",
-		"июле", "августе", "сентябре", "октябре", "ноябре", "декабре"};
-	static const char *const DATV[] = {"январю", "февралю", "марту", "апрелю", "маю", "июню",
-		"июлю", "августу", "сентябрю", "октябрю", "ноябрю", "декабрю"};
 	struct word w = {0};
 	/* the preposition is the word before the month */
 	if (has(m, 1) && !word_before(m, m->start[2], &w))
@@ -397,10 +467,7 @@ static int fix_month_numeric(const rn_match *m, rn_str *o, void *ctx)
 		return keep(o, m);
 	char num[16];
 	long mo = number(m, 2, num, sizeof num), y = number(m, 4, num, sizeof num);
-	const char *month = !has(m, 1) || word_is(&w, " по за на ") ? MONTH_NOM[mo - 1]
-	                    : word_is(&w, " в во ")                 ? LOCT[mo - 1]
-	                    : word_is(&w, " к ко ")                 ? DATV[mo - 1]
-	                                                            : MONTH_GEN[mo - 1];
+	const char *month = month_after(has(m, 1) ? &w : NULL, (int)mo - 1);
 	if (has(m, 1) && gput(o, m, 1) < 0)
 		return -1;
 	if (put(o, month) < 0 || rn_str_putc(o, ' ') < 0 ||
@@ -455,6 +522,13 @@ static int fix_until_now(const rn_match *m, rn_str *o, void *ctx)
 #define DATE_YEAR "(?: (" YEAR ")(?![\\p{L}\\p{N}]| ?(?:год|г\\.|гг)))?"
 
 static const struct rule DATE_RULES[] = {
+	/* a short month: after a day, and before a year or in a range that ends with one;
+	 * first, so that every rule below sees the month in full */
+	{"(?<![\\d.,])(\\d{1,2}) ((?:" SHORT_MONTH ")\\.)", fix_short_month, NULL},	/* #date #abbr */
+	{"((?<![\\p{L}])(?i:с|со|по|до|в|во|к|ко|от|после|за|на|для) )?(?<![\\p{L}\\p{N}])(?<!\\d )"
+	 "((?i:" SHORT_MONTH "))(?![\\p{L}])\\.?(?= ?(?:19|20)\\d\\d(?![\\p{N}])| ?\\d{3} ?г"
+	 "|(?: ?[—–-] ?| по )(?:(?i:" SHORT_MONTH ")\\.?|" MONTH_ANY ") (?:19|20)\\d\\d)",
+	 fix_short_month_year, NULL},	/* #date #abbr #case */
 	/* old and new style: "с 10 (22) по 15 (27) апреля", "10—15 (22—27) апреля",
 	 * "2 [14] сентября 1917", "2/14 сентября", "1 (14 февраля)", "12 (24).03.1877",
 	 * "25 октября (7 ноября)" */
